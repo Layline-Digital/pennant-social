@@ -3,7 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PENNANT :: SOCIAL BROADCASTER</title>
+  <title>Pennant: Social Broadcaster</title>
+  <meta name="description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+  <meta name="author" content="Alan Woodyard" />
+  <meta property="og:title" content="Pennant: Social Broadcaster" />
+  <meta property="og:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://app.pennant.laylinedigital.com" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Pennant: Social Broadcaster" />
+  <meta name="twitter:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
   <style>
     /* ========================================================
        THEME DEFINITIONS: Slate Modern (Default), Paper Clean, CRT Retro
@@ -218,18 +227,19 @@
       font-family: var(--mono);
       font-weight: 600;
     }
-    .status-pending { border-color: var(--amber); color: var(--amber); }
-    .status-published { border-color: var(--primary); color: var(--primary); }
+    .status-pending, .status-processing, .status-partial { border-color: var(--amber); color: var(--amber); }
+    .status-published, .status-dispatched { border-color: var(--primary); color: var(--primary); }
+    .status-draft { border-color: var(--dim); color: var(--dim); }
     .status-failed { border-color: var(--red); color: var(--red); }
   </style>
-  <script defer src="https://analytics.alanwoodyard.com/script.js" data-website-id="d69b4ff8-938d-41d0-87dd-090a902bc8a8"></script>
+  <script defer src="/stats/script.js" data-website-id="d69b4ff8-938d-41d0-87dd-090a902bc8a8" data-host-url="/stats" onerror="this.onerror=null;var s=document.createElement('script');s.defer=true;s.src='https://analytics.alanwoodyard.com/script.js';s.setAttribute('data-website-id','d69b4ff8-938d-41d0-87dd-090a902bc8a8');document.head.appendChild(s);"></script>
 </head>
 <body>
 
   <header>
     <div>
-      <h1 style="font-size: 1.35rem; font-weight: 800; letter-spacing: -0.5px;">PENNANT <span style="font-size: 0.8rem; font-weight: 400; color: var(--dim);">:: SOVEREIGN BROADCASTER</span></h1>
-      <div style="font-size: 0.8rem; color: var(--dim); font-family: var(--mono);">ACTIVITYPUB / ATPROTO / NOSTR</div>
+      <h1 style="font-size: 1.35rem; font-weight: 800; letter-spacing: -0.5px;">PENNANT <span style="font-size: 0.8rem; font-weight: 400; color: var(--dim);">:: QUAD-PROTOCOL BROADCASTER</span></h1>
+      <div style="font-size: 0.8rem; color: var(--dim); font-family: var(--mono);">BLUESKY / MASTODON / NOSTR / MATRIX</div>
     </div>
 
     <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
@@ -292,7 +302,7 @@
         </div>
         <label style="display:flex; align-items:center; gap:6px; margin-top:8px; font-size:12px; color:#2cee88; cursor:pointer;">
           <input type="checkbox" id="sched-edge-sync" checked style="cursor:pointer;" />
-          <span>Unattended Edge Sync (Cloudflare Relay — runs 24/7 while laptop is asleep)</span>
+          <span>Unattended Edge Sync: Cloudflare Relay keeps future jobs queued while this laptop sleeps</span>
         </label>
       </div>
 
@@ -482,7 +492,8 @@
 
         const meta = document.createElement('div');
         meta.style.cssText = 'font-size: 0.8rem; color: var(--dim); margin-top: 0.35rem; font-family: var(--mono);';
-        const status = ['pending', 'processing', 'published', 'failed'].includes(item.status) ? item.status : 'unknown';
+        const known = ['draft', 'pending', 'staging', 'processing', 'dispatched', 'published', 'partial', 'failed', 'synced_edge', 'cancelled'];
+        const status = known.includes(item.status) ? item.status : 'unknown';
         const pill = document.createElement('span');
         pill.className = `status-pill status-${status}`;
         pill.textContent = status;
@@ -541,7 +552,7 @@
           <span style="font-size: 10px; color: #8899a6; background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 4px;">Public Beta Evaluation</span>
         </div>
         <p style="font-size: 12px; color: #b0bec5; line-height: 1.4; margin: 0 0 10px 0;">
-          Get notified when native macOS and Linux builds are released and when new protocol features land. Zero tracking, no spam.
+          Get notified when native macOS and Linux builds are released and when new protocol features land. Mail is limited to those release notes.
         </p>
         <div style="display: flex; gap: 8px;">
           <input type="email" id="pennant-sub-email" placeholder="you@domain.com" style="flex: 1; padding: 7px 10px; background: #0a1118; border: 1px solid #1e2d3d; border-radius: 4px; color: #fff; font-size: 12px; outline: none;" />

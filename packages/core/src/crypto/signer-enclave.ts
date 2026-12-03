@@ -1,11 +1,11 @@
 ﻿/**
- * Pennant Hoist - Sovereign Cryptographic Signer Enclave
+ * Pennant Hoist - Local Cryptographic Signer Enclave
  *
  * Implements local Schnorr signature generation (NIP-01 / BIP-340),
  * Bech32 key codecs (NIP-19), NIP-46 Remote Bunker parsing,
  * and ephemeral zero-leakage memory scrubbing.
  *
- * Copyright (c) 2026 Layline Digital. MIT License.
+ * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  */
 
 import crypto from 'node:crypto';

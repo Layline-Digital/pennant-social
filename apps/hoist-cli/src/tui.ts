@@ -149,7 +149,7 @@ export class HoistTUI {
     out += '| |_) |  _| |  \\| |  \\| | / _ \\ |  \\| | | |   | |_| | | | | |\\___ \\ | |  \n';
     out += '|  __/| |___| |\\  | |\\  |/ ___ \\| |\\  | | |   |  _  | |_| | | ___) || |  \n';
     out += '|_|   |_____|_| \\_|_| \\_/_/   \\_\\_| \\_| |_|   |_| |_|\\___/___|____/ |_|  \x1b[0m\n';
-    out += '\x1b[90mSovereign Quad-Protocol Command Console :: Layline Digital :: MIT License\x1b[0m\n\n';
+    out += '\x1b[90mQuad-Protocol Command Console :: Alan Woodyard :: MIT License\x1b[0m\n\n';
 
     // System Telemetry (Exactly 78 cols)
     out += '┌── SYSTEM TELEMETRY ────────────────────────────────────────────────────────┐\n';

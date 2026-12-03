@@ -7,7 +7,7 @@
  * 3. End-to-end edge synchronization bridge (syncJobToEdge, SQLite state transitions)
  * 4. Remote edge relay job polling and ledger reconciliation (reconcileEdgeJob)
  *
- * Copyright (c) 2026 Layline Digital. MIT License.
+ * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  */
 
 import assert from 'node:assert';
@@ -73,7 +73,7 @@ async function runEdgeBridgeTests() {
   // ===========================================================================
   console.log('>>> [2/5] Testing Zero-Custody Nostr Kind 1 Note Pre-Signing...');
 
-  const testMessage = 'Sovereign fleet broadcast scheduled via Cloudflare Edge Relay.';
+  const testMessage = 'Fleet broadcast scheduled via Cloudflare Edge Relay.';
   const scheduledTime = '2026-10-26T15:00:00.000Z';
   const scheduledUnix = Math.floor(new Date(scheduledTime).getTime() / 1000);
 

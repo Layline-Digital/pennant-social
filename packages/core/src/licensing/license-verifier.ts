@@ -4,7 +4,7 @@
  * Validates Ed25519/HMAC signed serial keys issued via Stripe checkout webhooks.
  * Allows graceful offline grace-period verification for standalone desktop installs.
  *
- * Copyright (c) 2026 Layline Digital. MIT License.
+ * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  */
 
 import crypto from 'node:crypto';

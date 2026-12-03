@@ -215,7 +215,7 @@ async function runLauncherCliTests() {
 
     webProcess.stdout.on('data', (chunk) => {
       stdoutData += chunk.toString();
-      if (!webStarted && stdoutData.includes(`[PENNANT] Sovereign Fleet Console Active: http://localhost:${DEFAULT_TEST_PORT}/`)) {
+      if (!webStarted && stdoutData.includes(`[PENNANT] Fleet Console Active: http://localhost:${DEFAULT_TEST_PORT}/`)) {
         webStarted = true;
         clearTimeout(timeout);
         assert.strictEqual(stdoutData.includes('Launching default browser'), false, 'Should not attempt browser launch when NO_BROWSER is set');

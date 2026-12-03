@@ -183,7 +183,17 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 </style>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pennant Hoist  &mdash;  Operations Deck</title>
+  <title>Pennant Hoist: Operations Deck</title>
+  <meta name="description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+  <meta name="author" content="Alan Woodyard" />
+  <meta property="og:title" content="Pennant Hoist: Operations Deck" />
+  <meta property="og:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://app.pennant.laylinedigital.com" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Pennant Hoist: Operations Deck" />
+  <meta name="twitter:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=JetBrains+Mono:wght@700;800&display=swap" rel="preload" as="style" onload="this.onload=null;this.rel='stylesheet'">
@@ -1039,7 +1049,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
     }
   </style>
 
-  <script defer src="https://analytics.alanwoodyard.com/script.js" data-website-id="d69b4ff8-938d-41d0-87dd-090a902bc8a8"></script>
+  <script defer src="/stats/script.js" data-website-id="d69b4ff8-938d-41d0-87dd-090a902bc8a8" data-host-url="/stats" onerror="this.onerror=null;var s=document.createElement('script');s.defer=true;s.src='https://analytics.alanwoodyard.com/script.js';s.setAttribute('data-website-id','d69b4ff8-938d-41d0-87dd-090a902bc8a8');document.head.appendChild(s);"></script>
 <style>
   /* Responsive Mobile Header & Modal Constraints */
   @media (max-width: 768px) {
@@ -1859,7 +1869,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
                 <select id="input-acct-bus" style="background:#111319; border:1px solid #2b313d; color:#00ffaa; padding:7px; font-size:12px; font-family:var(--font-mono); border-radius:2px;">
                   <option value="bluesky">ATProto (Bluesky)</option>
                   <option value="mastodon">ActivityPub (Mastodon)</option>
-                  <option value="nostr">Nostr (Sovereign Key / nsec)</option>
+                  <option value="nostr">Nostr nsec key</option>
                 </select>
               </div>
 
@@ -2547,10 +2557,10 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
     manualModal.addEventListener('click', (e) => { if (e.target === manualModal) closeManual(); });
 
     document.getElementById('btn-open-inapp-manual').addEventListener('click', () => {
-        manualTitle.innerText = '// OPERATIONS MANUAL // PENNANT HOIST v0.2.9';
+        manualTitle.innerText = '// OPERATIONS MANUAL // PENNANT HOIST v0.3.0';
         manualBody.innerHTML = `
-          <h2>1. Sovereign Architecture & Zero Telemetry</h2>
-          <p>Pennant Hoist is an institutional-grade, local-first broadcasting command deck for ATProto (Bluesky), ActivityPub (Mastodon), and Nostr. Your signing keys, tokens, and passphrases remain locked strictly in your local memory session (<code>SessionVault</code>) and are never exposed to remote telemetry or third-party cloud analytics.</p>
+          <h2>1. Local Architecture</h2>
+          <p>Pennant Hoist is a local-first command deck for Bluesky, Mastodon, Nostr, and Matrix. Signing keys, tokens, and passphrases stay in SessionVault on this workstation. Page view counts use the first-party /stats proxy and do not receive those credentials.</p>
 
           <h2>2. Deck Layout & Column Management</h2>
           <p>• <b>Mounting Streams</b>: Click <code>+ ADD COLUMN</code> to attach timeline feeds, notifications, search streams, or your <b>Outbox Delivery Queue</b>.<br/>
@@ -2558,27 +2568,27 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
           • <b>Nostr Stream Controls</b>: Nostr firehose streams can be paused or resumed dynamically using the header pause button.</p>
 
           <h2>3. Media Airlock Pipeline</h2>
-          <p>Attached images are processed through the local Media Airlock. Image payloads are staged to <code>.cache/staged_media/</code> to ensure zero command-line buffer bottlenecks, while BlurHash placeholders are computed to maintain layout stability (Zero Cumulative Layout Shift).</p>
+          <p>Attached images are processed through the local Media Airlock. Image payloads are staged to <code>.cache/staged_media/</code>, and BlurHash placeholders are computed before upload.</p>
 
           <h2>4. Durable SQLite WAL Outbox</h2>
-          <p>All outgoing broadcasts are committed to an ACID-compliant SQLite WAL database (<code>pennant.db</code>). If an upstream relay or instance experiences downtime, exponential backoff retries preserve the broadcast until receipt confirmation is logged.</p>
+          <p>Outgoing broadcasts are committed to a SQLite WAL database, <code>pennant.db</code>. If a relay or instance is down, backoff retries keep the broadcast until a receipt is logged.</p>
 
-          <h2>5. Keyboard Shortcuts (Power Cockpit)</h2>
-          <p>• <code>N</code> — Open Composer drawer<br/>
-          • <code>Esc</code> — Dismiss any open modal, drawer, or inspector<br/>
-          • <code>1</code> – <code>9</code> — Scroll deck horizontally to focus column 1 through 9<br/>
-          • <code>J</code> / <code>K</code> — Move focus down / up across feed cards in active column<br/>
-          • <code>R</code> — Reply to focused card<br/>
-          • <code>L</code> — Like / favorite focused card</p>
+          <h2>5. Keyboard Shortcuts</h2>
+          <p>• <code>N</code>: Open Composer drawer<br/>
+          • <code>Esc</code>: Dismiss any open modal, drawer, or inspector<br/>
+          • <code>1</code>-<code>9</code>: Scroll deck horizontally to focus column 1 through 9<br/>
+          • <code>J</code> / <code>K</code>: Move focus down / up across feed cards in active column<br/>
+          • <code>R</code>: Reply to focused card<br/>
+          • <code>L</code>: Like / favorite focused card</p>
 `;
         manualModal.style.display = 'flex';
       });
 
     document.getElementById('btn-open-inapp-faq').addEventListener('click', () => {
-        manualTitle.innerText = '// FAQ & TROUBLESHOOTING // PENNANT HOIST v0.2.9';
+        manualTitle.innerText = '// FAQ & TROUBLESHOOTING // PENNANT HOIST v0.3.0';
         manualBody.innerHTML = `
           <h2>Q: Where are my keys and credentials stored?</h2>
-          <p>Credentials live in your local environment file (<code>.env.broadcaster</code>) and are hydrated into in-memory storage (<code>SessionVault</code>) upon startup. They never leave your device.</p>
+          <p>Credentials live in the local <code>.env.broadcaster</code> file and are loaded into SessionVault at startup. They stay on this workstation.</p>
 
           <h2>Q: How does the Outbox Delivery Queue work?</h2>
           <p>When you click <code>TRANSMIT RECORD</code>, jobs are enqueued into SQLite with status <code>pending</code>. The scheduler transitions them to <code>processing</code>, stages media to disk, broadcasts to your armed protocols, and logs the receipt as <code>dispatched</code>. If an endpoint fails, the error is recorded under <code>last_error</code>.</p>
@@ -2595,8 +2605,8 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
           <h2>Q: How does the Scroll Lock Pill work?</h2>
           <p>When you scroll down past the top of any column, real-time incoming cards are safely paused into memory. Clicking the floating pill or scrolling back to the top flushes them in without interrupting your reading.</p>
 
-          <h2>Q: What is the Nostr Sovereign Covenant?</h2>
-          <p>Before arming the Nostr rocker switch, operators review and acknowledge the local cryptographic signing covenant, ensuring zero-custody key management.</p>
+          <h2>Q: What is the Nostr key custody notice?</h2>
+          <p>Before you enable Nostr, Pennant asks you to confirm two facts: signed events cannot be recalled from relays, and your nsec stays on this workstation while notes are signed locally.</p>
 `;
         manualModal.style.display = 'flex';
       });
@@ -4354,8 +4364,8 @@ function saveColumnInspector() {
             <span class="kb-key-badge">N</span>
           </div>
           <div class="kb-shortcut-row">
-            <span class="kb-key-desc">Jump to Column 1–9</span>
-            <span class="kb-key-badge">1 – 9</span>
+            <span class="kb-key-desc">Jump to Column 1-9</span>
+            <span class="kb-key-badge">1-9</span>
           </div>
           <div class="kb-shortcut-row">
             <span class="kb-key-desc">Select Next Post</span>

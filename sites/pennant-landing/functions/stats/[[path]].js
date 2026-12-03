@@ -2,7 +2,7 @@ const UMAMI_ORIGIN = "https://analytics.alanwoodyard.com";
 
 function edgeHeaders(request) {
   const headers = {
-    "X-Telemetry-Mode": "sovereign-first-party",
+    "X-Telemetry-Mode": "first-party",
   };
   const cf = request && request.cf ? request.cf : {};
   if (cf.colo) headers["X-Edge-Colo"] = cf.colo;

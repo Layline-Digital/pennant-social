@@ -1,6 +1,8 @@
 # Quickstart Guide: Pennant Hoist v0.2.9
 
-Pennant Hoist is a local-first, sovereign multi-protocol command deck engineered for ATProto (Bluesky), ActivityPub (Mastodon), and Nostr.
+Pennant Hoist is a local-first command deck for broadcasting to Bluesky, Mastodon, Nostr, and Matrix.
+
+Author: Alan Woodyard
 
 ---
 
@@ -39,6 +41,6 @@ The command console will boot and bind loopback to **http://127.0.0.1:7420**.
 1. **Mount Columns**: Click `+ ADD COLUMN` to mount your feeds (e.g., Bluesky Home, Nostr Firehose, Mentions, or Outbox Delivery Queue).
 2. **Reorder Streams**: Use `◀` and `▶` on any column header to rearrange your deck layout.
 3. **Open Composer**: Press `N` on your keyboard or click `+ NEW BROADCAST`.
-4. **Arm Protocol Switches**: Toggle your egress targets (ATProto, Mastodon, Nostr).
+4. **Arm Protocol Switches**: Toggle Bluesky, Mastodon, Nostr, and Matrix.
 5. **Stage Attachments**: Click `ATTACH MEDIA` or drop an image into the airlock dropzone.
 6. **Transmit**: Click `TRANSMIT RECORD` to write to the SQLite WAL queue and fan-out across protocols.

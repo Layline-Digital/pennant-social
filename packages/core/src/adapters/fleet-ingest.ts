@@ -1,6 +1,7 @@
 ﻿import type { IncomingMessage, ServerResponse } from 'node:http';
 import type Database from 'better-sqlite3';
 import type { BroadcastDaemon } from '../queue/broadcast-daemon.ts';
+import { validateQuadPayload } from '../fleet/fleet-command.ts';
 
 export interface IngestBroadcastPayload {
   source?: string; // Arbitrary source name (e.g. 'cms', 'rss-bot', 'ci-runner')
@@ -39,7 +40,24 @@ export function handleBroadcastIngestRequest(
         return;
       }
 
-      const scheduledFor = payload.scheduledFor || new Date().toISOString();
+      const validated = validateQuadPayload('ingest', {
+        profileId: payload.profileId,
+        message: payload.message,
+        targets: payload.targets,
+        url: payload.url,
+        scheduledFor: payload.scheduledFor,
+        contentWarning: payload.contentWarning,
+        tags: payload.tags,
+        source: payload.source,
+      });
+      if (!validated.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Bad Request', errors: validated.errors, protocols: validated.protocols }));
+        return;
+      }
+
+      payload.targets = validated.job?.targets || payload.targets;
+      const scheduledFor = validated.scheduledFor || payload.scheduledFor || new Date().toISOString();
       const payloadJson = JSON.stringify({
         source: payload.source || 'external-webhook',
         profileId: payload.profileId,

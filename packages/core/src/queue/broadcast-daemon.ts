@@ -110,7 +110,7 @@ export class BroadcastDaemon {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS broadcast_queue (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        status TEXT NOT NULL CHECK(status IN ('pending', 'staging', 'dispatched', 'partial', 'failed', 'synced_edge')),
+        status TEXT NOT NULL CHECK(status IN ('draft', 'pending', 'staging', 'processing', 'dispatched', 'published', 'partial', 'failed', 'synced_edge', 'cancelled')),
         scheduled_for TEXT NOT NULL,
         payload_json TEXT NOT NULL,
         attempts INTEGER NOT NULL DEFAULT 0,

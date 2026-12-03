@@ -4,7 +4,7 @@
  * Implements `pennant queue sync-edge [--job <id>]` to manually push or audit
  * edge synchronization with Cloudflare Workers relay.
  *
- * Copyright (c) 2026 Layline Digital. MIT License.
+ * Copyright (c) 2026 Alan Woodyard. MIT License.
  */
 
 import Database from 'better-sqlite3';

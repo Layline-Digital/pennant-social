@@ -27,6 +27,13 @@ import { BroadcastDaemon } from './packages/core/src/queue/broadcast-daemon.ts';
 import { globalStreamHub } from './packages/core/src/adapters/stream-hub.ts';
 import { handleFleetIngestRequest } from './packages/core/src/adapters/fleet-ingest.ts';
 import {
+  handleFleetHttp,
+  runFleetCli,
+  transitionQueueStatus,
+  ensureFleetQueueStatuses,
+  QUAD_PROTOCOLS,
+} from './packages/core/src/fleet/fleet-command.ts';
+import {
   syncJobToEdge,
   reconcileEdgeJob,
   ensureBroadcastQueueEdgeSchema,
@@ -70,6 +77,12 @@ export function parseLauncherFlags(args = process.argv.slice(2), env = process.e
 }
 
 const flags = parseLauncherFlags();
+const FLEET_CLI_MODE = ['draft', 'schedule', 'blast'].includes(process.argv[2]);
+
+function bootLog(message) {
+  if (FLEET_CLI_MODE) console.error(message);
+  else console.log(message);
+}
 
 const IS_TUI_MODE = flags.isTui;
 const IS_DAEMON_MODE = flags.isDaemon;
@@ -199,7 +212,7 @@ if (broadcasterEnvPath) {
       }
     }
     globalSessionVault.loadFromEnv(broadcasterEnvPath);
-    console.log(`[VAULT] Hydrated in-memory session vault from ${path.basename(broadcasterEnvPath)} (${globalSessionVault.getProfileCount()} profiles)`);
+    bootLog(`[VAULT] Hydrated in-memory session vault from ${path.basename(broadcasterEnvPath)} (${globalSessionVault.getProfileCount()} profiles)`);
   } catch (e) {
     console.warn('[VAULT] Could not load .env.broadcaster:', e.message);
   }
@@ -220,7 +233,8 @@ if (db) {
       sessionVault: globalSessionVault,
       mediaAirlock,
     });
-    console.log('[DAEMON] SQLite Broadcast Queue & Ledger Daemon active');
+    ensureFleetQueueStatuses(db);
+    bootLog('[DAEMON] SQLite Broadcast Queue & Ledger Daemon active');
   } catch (e) {
     console.warn('[DAEMON] Failed to initialize BroadcastDaemon:', e.message);
   }
@@ -295,6 +309,17 @@ function isSameOriginRequest(req) {
 // 4. Background Dispatch Worker & Edge Relay Synchronization (Runs every 30 seconds)
 let lastEdgePollTime = 0;
 
+function applyQueueStatus(id, fromStatus, toStatus, extraSql = '', extraParams = []) {
+  const gate = transitionQueueStatus(fromStatus, toStatus);
+  if (!gate.ok) return gate;
+  try {
+    db.prepare(`UPDATE broadcast_queue SET status = ?${extraSql} WHERE id = ?`).run(toStatus, ...extraParams, id);
+    return { ok: true, from: fromStatus, to: toStatus };
+  } catch (err) {
+    return { ok: false, from: fromStatus, to: toStatus, error: err.message };
+  }
+}
+
 async function runSchedulerTick() {
   if (!db) return;
   try {
@@ -305,7 +330,17 @@ async function runSchedulerTick() {
 
     for (const item of pending) {
       console.log(`[PENNANT SCHEDULER] Dispatching post #${item.id} for [${item.account}]...`);
-      db.prepare("UPDATE broadcast_queue SET status = 'processing' WHERE id = ?").run(item.id);
+      const fromStatus = item.status || 'pending';
+      let workingStatus = 'processing';
+      let started = applyQueueStatus(item.id, fromStatus, 'processing');
+      if (!started.ok) {
+        workingStatus = 'staging';
+        started = applyQueueStatus(item.id, fromStatus, 'staging');
+      }
+      if (!started.ok) {
+        console.error(`[PENNANT SCHEDULER] Post #${item.id} cannot leave ${fromStatus}: ${started.error}`);
+        continue;
+      }
 
       const isWin = os.platform() === 'win32';
       const cmd = isWin ? "powershell.exe" : "pwsh";
@@ -345,7 +380,7 @@ async function runSchedulerTick() {
           runner = spawn(cmd, args);
         } catch (spawnErr) {
           console.error('[SPAWN SYNC ERROR]', spawnErr.message);
-          db.prepare("UPDATE broadcast_queue SET status = 'failed', last_error = ? WHERE id = ?").run(spawnErr.message, item.id);
+          applyQueueStatus(item.id, workingStatus, 'failed', ', last_error = ?', [spawnErr.message]);
           continue;
         }
       let stdout = "";
@@ -357,22 +392,32 @@ async function runSchedulerTick() {
       let runnerError = '';
       runner.on("error", (err) => {
         runnerError = err.message;
-        db.prepare(
-          "UPDATE broadcast_queue SET status = 'failed', last_error = ? WHERE id = ?"
-        ).run(runnerError, item.id);
+        applyQueueStatus(item.id, workingStatus, 'failed', ', last_error = ?', [runnerError]);
       });
 
       runner.on("close", (code) => {
         if (code === 0) {
-          console.log(`[PENNANT SCHEDULER] Post #${item.id} published successfully!`);
-          db.prepare(
-            "UPDATE broadcast_queue SET status = 'published', published_at = ?, receipts = ? WHERE id = ?"
-          ).run(new Date().toISOString(), stdout.trim(), item.id);
+          console.log(`[PENNANT SCHEDULER] Post #${item.id} dispatched successfully.`);
+          const publishedAt = new Date().toISOString();
+          const finished = applyQueueStatus(
+            item.id,
+            workingStatus,
+            'dispatched',
+            ', published_at = ?, receipts = ?',
+            [publishedAt, stdout.trim()]
+          );
+          if (!finished.ok) {
+            applyQueueStatus(item.id, workingStatus, 'dispatched');
+          }
         } else {
           console.error(`[PENNANT SCHEDULER] Post #${item.id} exit code ${code}`);
-          db.prepare(
-            "UPDATE broadcast_queue SET status = 'failed', last_error = ? WHERE id = ?"
-          ).run(runnerError || stderr.trim() || stdout.trim(), item.id);
+          applyQueueStatus(
+            item.id,
+            workingStatus,
+            'failed',
+            ', last_error = ?',
+            [runnerError || stderr.trim() || stdout.trim()]
+          );
         }
       });
     }
@@ -454,11 +499,22 @@ const server = http.createServer((req, res) => {
       platform: os.platform(),
       identitiesCount: getProfiles().length,
       vaultProfilesCount: globalSessionVault.getProfileCount(),
-      activeStreamsCount: globalSessionVault.getActiveStreamCount()
+      activeStreamsCount: globalSessionVault.getActiveStreamCount(),
+      quadProtocols: QUAD_PROTOCOLS,
+      fleet: {
+        draft: '/api/fleet/draft',
+        schedule: '/api/fleet/schedule',
+        blast: '/api/fleet/blast',
+        status: '/api/fleet/status'
+      }
     }));
     return;
   }
 
+
+    if (handleFleetHttp(req, res, db, parsedUrl.pathname, { port: PORT })) {
+      return;
+    }
 
     // Downstream Fleet Ingestion Harness Route
     if (parsedUrl.pathname === '/api/ingest/fleet' || parsedUrl.pathname === '/api/ingest/broadcast') {
@@ -560,7 +616,21 @@ const server = http.createServer((req, res) => {
         res.end(JSON.stringify({ ...job, ledger }));
         return;
       }
+
+      if (!db) {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'The schedule database is unavailable.' }));
+        return;
+      }
+      const jobs = db.prepare('SELECT * FROM broadcast_queue ORDER BY id DESC LIMIT 100').all();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, jobs }));
+      return;
     }
+
+    res.writeHead(405, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Method not allowed' }));
+    return;
   }
 
   if (parsedUrl.pathname === '/api/broadcast/ledger' && req.method === 'GET') {
@@ -812,13 +882,25 @@ const server = http.createServer((req, res) => {
         return;
       }
       const id = parsedUrl.searchParams.get('id');
-      if (id && db) {
-        db.prepare("DELETE FROM broadcast_queue WHERE id = ?").run(id);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ deleted: id }));
+      if (!id) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Query parameter id is required.' }));
         return;
       }
+      if (!db) {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'The schedule database is unavailable.' }));
+        return;
+      }
+      db.prepare("DELETE FROM broadcast_queue WHERE id = ?").run(id);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deleted: id }));
+      return;
     }
+
+    res.writeHead(405, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Method not allowed' }));
+    return;
   }
 
   // Serve built production web app from apps/hoist-web/dist if present, or dashboard.html fallback
@@ -886,7 +968,7 @@ export function startServer(customPort = PORT, customHost = HOST) {
 
       // Default mode: boot web console and open default browser
       const webUrl = `http://${customHost === '0.0.0.0' ? 'localhost' : customHost}:${customPort}/`;
-      console.log(`[PENNANT] Sovereign Fleet Console Active: ${webUrl}`);
+      console.log(`[PENNANT] Fleet Console Active: ${webUrl}`);
       console.log(`          Browser Path: ${BROWSER_PATH || 'System Default'}`);
       console.log(`          Profile Root: ${PROFILE_ROOT}`);
       console.log(`          Database:     ${DB_PATH}`);
@@ -917,6 +999,10 @@ if (isDirectExecution) {
         process.exit(1);
       });
     });
+  } else if (cliArgs[0] === 'draft' || cliArgs[0] === 'schedule' || cliArgs[0] === 'blast') {
+    const result = runFleetCli(cliArgs, db || null);
+    console.log(JSON.stringify(result));
+    process.exit(result.ok ? 0 : 1);
   } else {
     startServer();
   }

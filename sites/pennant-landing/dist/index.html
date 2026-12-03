@@ -3,7 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pennant Social â€” Unified Multi-Protocol Command Deck</title>
+  <title>Pennant Social: Quad-Protocol Command Deck</title>
+  <meta name="description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+  <meta name="author" content="Alan Woodyard" />
+  <meta property="og:title" content="Pennant Social: Quad-Protocol Command Deck" />
+  <meta property="og:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://pennant.laylinedigital.com" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Pennant Social: Quad-Protocol Command Deck" />
+  <meta name="twitter:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
   <style>
     :root {
       --bg: #0b0d11;
@@ -204,7 +213,7 @@
     <a href="#" class="brand">
       <div class="flag"></div>
       <div class="brand-title">PENNANT SOCIAL</div>
-      <span class="badge">v0.2.5</span>
+      <span class="badge">v0.3.0</span>
     </a>
     <div class="nav-links">
       <a href="/github" class="nav-link track-link">GitHub</a>
@@ -217,7 +226,7 @@
   <section class="hero">
     <div id="hero-tag" class="hero-tag">MULTI-PROTOCOL BROADCASTING & OPERATIONS</div>
     <h1 id="hero-headline">Mission control for the open social web.</h1>
-    <p id="hero-subtitle" class="subtitle">Broadcast, schedule, and monitor concurrently across Bluesky, Mastodon, and Nostr from a single high-performance deck. Available as a dedicated desktop workstation or multi-seat team fleet.</p>
+    <p id="hero-subtitle" class="subtitle">Broadcast, schedule, and monitor Bluesky, Mastodon, Nostr, and Matrix from one local deck. Install the desktop app or open the browser deck.</p>
     
         <div class="cta-group">
       <a href="https://app.pennant.laylinedigital.com" target="_blank" rel="noopener noreferrer" class="btn-primary" style="background: linear-gradient(180deg, #10b981 0%, #059669 100%); border-color: #047857; text-decoration: none; cursor: pointer;"><span>LAUNCH WEB DECK &#8599;</span><span style="opacity:0.8; font-size:10px;">BROWSER & MOBILE</span></a>
@@ -242,7 +251,7 @@
           <span style="font-size: 10px; color: #94a3b8; background: rgba(255,255,255,0.06); padding: 2px 8px; border-radius: 4px;">Public Beta Evaluation</span>
         </div>
         <p style="font-size: 13px; color: #cbd5e1; line-height: 1.45; margin: 0 0 12px 0;">
-          Get release updates when native macOS and Linux builds land, and when new protocol engines deploy. Zero tracking, no spam.
+          Get release updates when native macOS and Linux builds land, and when new protocol engines deploy. Mail is limited to those release notes.
         </p>
         <div style="display: flex; gap: 8px;">
           <input type="email" id="landing-sub-email" placeholder="you@domain.com" style="flex: 1; padding: 10px 12px; background: #071018; border: 1px solid #1e293b; border-radius: 5px; color: #ffffff; font-size: 13px; outline: none;" />
@@ -298,11 +307,11 @@
   <section class="grid">
     <div class="card">
       <div class="card-title">// UNIFIED PROTOCOL BUS</div>
-      <div class="card-p">Native direct integration with ATProto, ActivityPub, and Nostr. Transmit across all networks concurrently with protocol-specific character limits, thread splitting, and automated mention/link facets.</div>
+      <div class="card-p">Direct dispatch for Bluesky, Mastodon, Nostr, and Matrix. Each network keeps its own length limit, thread split, and mention handling.</div>
     </div>
     <div class="card">
       <div class="card-title">// MEDIA AIRLOCK PIPELINE</div>
-      <div class="card-p">Drop media to pre-stage immediately. Computes SHA-256 hashes and BlurHash placeholders locally, pre-uploading directly to native protocol endpoints with zero third-party cloud bandwidth fees.</div>
+      <div class="card-p">Drop media to pre-stage on this workstation. Pennant computes SHA-256 hashes and BlurHash placeholders locally, then uploads straight to the protocol host.</div>
     </div>
     <div class="card">
       <div class="card-title">// SQLITE WAL DURABILITY</div>
@@ -317,7 +326,7 @@
         Frequently Asked Questions
       </h2>
       <div style="width: 80px; height: 3px; background-color: #F6C343; margin: 0 auto 16px auto; border-radius: 2px;"></div>
-      <p style="color: #94a3b8; font-size: 15px; margin: 0;">Everything you need to know about Pennant Hoist and sovereign protocol broadcasting.</p>
+      <p style="color: #94a3b8; font-size: 15px; margin: 0;">Everything you need to know about Pennant Hoist and local protocol broadcasting.</p>
     </div>
 
     <div style="display: flex; flex-direction: column; gap: 16px;">
@@ -337,7 +346,7 @@
           <span style="color: #F6C343; font-size: 18px;">+</span>
         </summary>
         <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6; margin: 14px 0 0 0;">
-          Your secrets never leave your hardware. Nostr private keys (<code>nsec</code>), Mastodon access tokens, and Bluesky app passwords stay in an isolated, memory-scrubbed local keystore. There are no analytics pings, no telemetry trackers, and zero central SaaS middleman servers.
+          Private keys stay on this workstation. Bluesky app passwords, Mastodon access tokens, and Nostr nsec keys remain in the local keystore. Page view counts use the first-party /stats proxy and do not receive those credentials.
         </p>
       </details>
 
@@ -347,7 +356,7 @@
           <span style="color: #F6C343; font-size: 18px;">+</span>
         </summary>
         <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6; margin: 14px 0 0 0;">
-          The Pennant composer features an adaptive constraint solver. As you type, dynamic meters evaluate ATProto's 300-grapheme ceiling, Mastodon's 500-character limit, and Nostr note specifications in real time, notifying you if a payload exceeds any armed station's limits before firing.
+          The composer checks each network as you type. Bluesky allows 300 graphemes, Mastodon 500 characters, Nostr 1000 characters, and Matrix 4000 characters. Pennant warns you before a payload is queued.
         </p>
       </details>
 
@@ -357,13 +366,13 @@
           <span style="color: #F6C343; font-size: 18px;">+</span>
         </summary>
         <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6; margin: 14px 0 0 0;">
-          Through the <strong>Media Airlock</strong> engine. Attachments are hashed with SHA-256 and uploaded straight from your local client to destination protocol endpoints (Bluesky PDS, Mastodon instance storage, or Blossom servers) with zero intermediate proxy hops.
+          Through the <strong>Media Airlock</strong>. Attachments are hashed with SHA-256 and uploaded from this workstation to the Bluesky PDS, Mastodon media storage, Blossom, or Matrix MXC.
         </p>
       </details>
     </div>
   </section>
 <footer>
-    <div>Layline Digital &copy; 2026 // Open Core MIT License</div>
+    <div>Alan Woodyard / Layline Digital &copy; 2026 // MIT License</div>
     <div>NIP-05: pennant@laylinedigital.com</div>
   </footer>
 
@@ -374,12 +383,12 @@
         'A': {
           tag: 'MULTI-PROTOCOL BROADCASTING & OPERATIONS',
           headline: 'Mission control for the open social web.',
-          subtitle: 'Broadcast, schedule, and monitor concurrently across Bluesky, Mastodon, and Nostr from a single high-performance deck. Available as a dedicated desktop workstation or multi-seat team fleet.'
+          subtitle: 'Broadcast, schedule, and monitor Bluesky, Mastodon, Nostr, and Matrix from one local deck. Install the desktop app or open the browser deck.'
         },
         'B': {
           tag: 'UNIFIED COMMAND DECK',
           headline: 'One deck. Every open network.',
-          subtitle: 'Engineered for high-volume publishing across Bluesky, Mastodon, and Nostr. Concurrent multi-network dispatch, zero-delay media staging, and durable queueing built for solo operators and media teams.'
+          subtitle: 'Scheduled publishing across Bluesky, Mastodon, Nostr, and Matrix. Concurrent dispatch, local media staging, and a durable queue for one operator or a small team.'
         }
       };
 

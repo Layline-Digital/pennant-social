@@ -14,3 +14,8 @@
 1. In the composer, toggle NOSTR to arm it.
 2. Paste your nsec1 private key or 32-byte hex key.
 3. Notes sign locally in the memory enclave and publish to relays.
+
+## 4. Matrix
+1. On your homeserver, create an access token for the account that should post.
+2. Set `MATRIX_HOMESERVER`, `MATRIX_ROOM_ID`, and `MATRIX_TOKEN` for the profile.
+3. Pennant sends `m.room.message` to that room with the bearer token. The token stays in local memory.

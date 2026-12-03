@@ -235,7 +235,7 @@
               type="checkbox"
               bind:checked={syncToEdge}
             />
-            <span>Unattended Edge Sync (Cloudflare Relay — runs 24/7 while laptop is asleep)</span>
+            <span>Unattended Edge Sync: Cloudflare Relay keeps future jobs queued while this laptop sleeps</span>
           </label>
         </div>
 

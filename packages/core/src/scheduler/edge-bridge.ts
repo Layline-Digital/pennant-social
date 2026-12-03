@@ -1,5 +1,5 @@
 /**
- * Pennant Hoist - Sovereign Cloud Edge Relay Scheduler Bridge
+ * Pennant Hoist - Cloud Edge Relay Scheduler Bridge
  *
  * Integrates local SQLite outbox queue (pennant.db) with unattended Cloudflare Workers
  * edge relay (pennant-relay-worker).
@@ -9,7 +9,7 @@
  * 2. Bluesky: Scoped app-passwords encrypted locally using AES-256-GCM WebCrypto with RELAY_ENCRYPTION_KEY.
  * 3. Mastodon: Handled natively via Publish-FleetBroadcast.ps1 with instance-side scheduling.
  *
- * Copyright (c) 2026 Layline Digital. MIT License.
+ * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  */
 
 import crypto from 'node:crypto';

@@ -3,7 +3,7 @@
  * @license MIT
  *
  * Open Core Interface for Pennant Hoist Licensing.
- * Community Edition is 100% sovereign, perpetual, and locally unlocked.
+ * Community Edition stays unlocked on this workstation and does not expire.
  */
 
 export interface LicenseStatus {
@@ -26,7 +26,7 @@ export interface ILicenseEnclave {
 
 /**
  * Default Open Core Enclave
- * Always active with full local sovereignty.
+ * Always active for local use.
  */
 export class CommunityLicenseEnclave implements ILicenseEnclave {
   async verifyLicense(): Promise<LicenseStatus> {
