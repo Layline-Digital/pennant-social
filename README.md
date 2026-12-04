@@ -62,5 +62,18 @@ HTTP on `127.0.0.1:7420`:
 - **SQLite WAL Durability:** Scheduled dispatches and ledger records persist in a local SQLite WAL database, in `broadcast_queue` and `broadcast_ledger`, without a remote database.
 - **Adaptive Constraints:** Real-time grapheme, character, and HTML checks. Bluesky allows 300 graphemes, Mastodon 500 characters, Nostr 1000 characters, and Matrix 4000 characters.
 
+## Broadcast script
+
+`Publish-FleetBroadcast.ps1` can post one message to Mastodon, Bluesky, Nostr, and Matrix. Author: Alan Woodyard.
+
+Pass `-DryRun` to print the prepared payload and skip every network post. Do not run the script without `-DryRun` unless you intend to publish.
+
+- `-Account` selects the credential prefix in `.env.broadcaster`. Default: `pennant`.
+- `-Message` is the post text. Required.
+- `-Url` appends a link when the message does not already contain it.
+- `-ImagePath` attaches a local image on Mastodon.
+- `-ScheduledAt` sets a Mastodon schedule time.
+- `-Targets` accepts `mastodon`, `bluesky`, `nostr`, and `matrix`. The default list is mastodon, bluesky, and nostr.
+
 ## License
 Open Core licensed under the MIT License.

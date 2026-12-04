@@ -1,8 +1,25 @@
 ﻿<#
 .SYNOPSIS
-    Publish-FleetBroadcast.ps1 - Sovereign Fleet Multi-Protocol Broadcaster
+    Post one fleet message to Mastodon, Bluesky, Nostr, and Matrix.
 .DESCRIPTION
-    Dispatches broadcasts across ActivityPub, ATProto, and Nostr using .env.broadcaster.
+    Reads credentials from .env.broadcaster and posts -Message to the selected targets.
+    -DryRun prints the prepared payload and does not send.
+    Author: Alan Woodyard.
+.PARAMETER Account
+    Credential prefix in .env.broadcaster. Default: pennant.
+.PARAMETER Message
+    Post text. Required.
+.PARAMETER Url
+    Optional link. Appended when the message does not already contain it.
+.PARAMETER ImagePath
+    Optional local image attached to the Mastodon post.
+.PARAMETER ScheduledAt
+    Optional Mastodon scheduled_at value.
+.PARAMETER Targets
+    One or more of mastodon, bluesky, nostr, and matrix.
+    Default: mastodon, bluesky, nostr.
+.PARAMETER DryRun
+    Print the payload and skip every network post.
 #>
 [CmdletBinding()]
 param(
