@@ -12,4 +12,6 @@ export * from './adapters/stream-hub.ts';
 export * from './adapters/fleet-ingest.ts';
 export * from './fleet/fleet-command.ts';
 export * from './scheduler/edge-bridge.ts';
+export * from './settings/preferences.ts';
+export * from './attribution/protocol-badge.ts';
 

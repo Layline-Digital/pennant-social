@@ -14,6 +14,7 @@ import {
   renderMatrixHtml,
   calculateThreadSplit,
 } from '../apps/hoist-web/src/components/composer/composer-state.ts';
+import { attributionLine } from '../packages/core/src/attribution/protocol-badge.ts';
 
 async function runComposerStateTests() {
   console.log('[*] Testing Composer State Machine & Multi-Protocol Constraints...');
@@ -134,14 +135,14 @@ async function runComposerStateTests() {
 
   assert.ok(bskyOverrideVal);
   assert.ok(mastoBaseVal);
-  assert.strictEqual(bskyOverrideVal.effectiveText, 'Custom short text for Bluesky');
-  assert.strictEqual(mastoBaseVal.effectiveText, overLimitText);
+  assert.strictEqual(bskyOverrideVal.effectiveText, `Custom short text for Bluesky\n\n${attributionLine('bluesky')}`);
+  assert.strictEqual(mastoBaseVal.effectiveText, `${overLimitText}\n\n${attributionLine('mastodon')}`);
 
   // Clear override
   composer.clearCustomOverride('brand-alpha', 'bluesky');
   snap = composer.getSnapshot();
   const bskyClearedVal = snap.validations.find((v) => v.protocol === 'bluesky');
-  assert.strictEqual(bskyClearedVal?.effectiveText, overLimitText);
+  assert.strictEqual(bskyClearedVal?.effectiveText, `${overLimitText}\n\n${attributionLine('bluesky')}`);
 
   console.log('[+] PASS: Composer state machine unit tests clean.');
   console.log('[+] PASS: Grapheme counting, facet detection, and thread-split verified.');

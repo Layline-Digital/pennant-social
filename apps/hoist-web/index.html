@@ -1946,6 +1946,13 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
               <span style="font-size:11px; color:#cbd5e1; font-family:var(--font-mono);">Master Stream Audio Chimes:</span>
               <input type="checkbox" id="cfg-master-chime" style="accent-color:#00ffaa;" />
             </div>
+            <div class="config-row" style="margin-top:10px; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+              <span style="font-size:11px; color:#cbd5e1; font-family:var(--font-mono);">Attribution badge on new posts:</span>
+              <input type="checkbox" id="cfg-append-attribution-badge" checked style="accent-color:#00ffaa;" />
+            </div>
+            <div style="font-size:10px; color:#64748b; font-family:var(--font-mono); line-height:1.4; margin-top:4px;">
+              Free and single-account setups start with this on. The line credits Alan Woodyard and uses the Pennant handle for each network. Removing it on one post leaves this switch unchanged.
+            </div>
             <div class="config-row" style="margin-top:10px; display:flex; justify-content:space-between; align-items:center;">
               <span style="font-size:11px; color:#cbd5e1; font-family:var(--font-mono);">Firehose Ingestion Throttle (Pacing):</span>
               <select id="cfg-firehose-throttle" style="background:#090a0d; border:1px solid #283347; color:#00ffaa; padding:6px; font-size:11px; font-family:var(--font-mono); border-radius:2px;">
@@ -2161,6 +2168,10 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
               <div id="drop-indicator-overlay" style="display: none; position: absolute; inset: 0; background: rgba(0, 255, 170, 0.08); border: 2px dashed #00ffaa; border-radius: 4px; align-items: center; justify-content: center; color: #00ffaa; font-family: var(--font-col-header); font-size: 13px; font-weight: 700; pointer-events: none;">
                 DROP IMAGE OR VIDEO TO ATTACH
               </div>
+            </div>
+            <div id="attribution-badge-row" style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:6px; padding:6px 8px; border:1px solid #1e293b; background:#0c1018; border-radius:3px;">
+              <span style="font-family:var(--font-mono); font-size:11px; color:#cbd5e1;">via Pennant by Alan Woodyard</span>
+              <button type="button" id="btn-dismiss-attribution" style="background:#1e2638; border:1px solid #3b4b6b; color:#cbd5e1; font-family:var(--font-col-header); font-size:10px; font-weight:700; padding:4px 8px; border-radius:2px; cursor:pointer;">REMOVE FROM THIS POST</button>
             </div>
 
             
@@ -2624,6 +2635,89 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
     
   // Global Composer Cleanup
   
+  // Attribution badge: free and single-account setups default on.
+  window.pennantAttributionDismissed = false;
+
+  function pennantPreferenceContext() {
+    var tier = 'free';
+    try {
+      tier = (localStorage.getItem('pennant_license_tier') || 'free').trim().toLowerCase();
+    } catch (e) {}
+    var accountCount = 1;
+    try {
+      var rawAccounts = localStorage.getItem('pennant_accounts');
+      if (rawAccounts) {
+        var parsedAccounts = JSON.parse(rawAccounts);
+        if (Array.isArray(parsedAccounts)) accountCount = parsedAccounts.length;
+      }
+    } catch (e) {}
+    return { tier: tier, accountCount: accountCount };
+  }
+
+  function pennantBadgeDefault(ctx) {
+    var freeTiers = {
+      '': true,
+      free: true,
+      community: true,
+      community_open_core: true,
+      open: true,
+      open_core: true,
+      none: true
+    };
+    if (freeTiers[ctx.tier] || ctx.accountCount <= 1) return true;
+    return false;
+  }
+
+  function loadAppendAttributionBadge() {
+    var fallback = pennantBadgeDefault(pennantPreferenceContext());
+    try {
+      var raw = localStorage.getItem('pennant_preferences');
+      if (!raw) return fallback;
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.appendAttributionBadge === 'boolean') return parsed.appendAttributionBadge;
+    } catch (e) {}
+    return fallback;
+  }
+
+  function saveAppendAttributionBadge(enabled) {
+    var current = {};
+    try {
+      var raw = localStorage.getItem('pennant_preferences');
+      if (raw) current = JSON.parse(raw) || {};
+    } catch (e) {
+      current = {};
+    }
+    current.appendAttributionBadge = !!enabled;
+    localStorage.setItem('pennant_preferences', JSON.stringify(current));
+  }
+
+  function pennantAttributionLine(label) {
+    return 'via ' + label + ' by Alan Woodyard';
+  }
+
+  function pennantOutboundCopies(body) {
+    var labels = {
+      bluesky: '@pennant.laylinedigital.com',
+      mastodon: '@pennant@social.pennant.laylinedigital.com',
+      nostr: 'nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m',
+      matrix: '@pennant:laylinedigital.com',
+      x: '@pennant'
+    };
+    var copies = {};
+    Object.keys(labels).forEach(function(protocol) {
+      var line = pennantAttributionLine(labels[protocol]);
+      copies[protocol] = body ? (body + '\n\n' + line) : line;
+    });
+    return copies;
+  }
+
+  function refreshAttributionBadgeRow() {
+    var row = document.getElementById('attribution-badge-row');
+    if (!row) return;
+    var show = loadAppendAttributionBadge() && !window.pennantAttributionDismissed;
+    row.style.display = show ? 'flex' : 'none';
+  }
+
   // Global Composer Cleanup & Reset
   window.resetComposerState = function() {
     window.currentStagedMedia = null;
@@ -2658,13 +2752,40 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
       textEl.value = '';
       textEl.focus();
     }
+    window.pennantAttributionDismissed = false;
+    refreshAttributionBadgeRow();
   };
 var composerDrawer = window.composerDrawer || document.getElementById('composer-drawer');
     const settingsDrawer = document.getElementById('settings-drawer');
     document.getElementById('btn-open-composer').addEventListener('click', () => { window.openComposer(); });
     document.getElementById('btn-open-settings').addEventListener('click', () => {
+      const badgeBox = document.getElementById('cfg-append-attribution-badge');
+      if (badgeBox) badgeBox.checked = loadAppendAttributionBadge();
       settingsDrawer.style.display = 'flex';
     });
+    const badgeBox = document.getElementById('cfg-append-attribution-badge');
+    if (badgeBox) {
+      badgeBox.checked = loadAppendAttributionBadge();
+      badgeBox.addEventListener('change', () => {
+        saveAppendAttributionBadge(badgeBox.checked);
+      });
+    }
+    const saveSettingsBtn = document.getElementById('btn-save-settings');
+    if (saveSettingsBtn) {
+      saveSettingsBtn.addEventListener('click', () => {
+        const box = document.getElementById('cfg-append-attribution-badge');
+        if (box) saveAppendAttributionBadge(box.checked);
+        settingsDrawer.style.display = 'none';
+      });
+    }
+    const dismissAttributionBtn = document.getElementById('btn-dismiss-attribution');
+    if (dismissAttributionBtn) {
+      dismissAttributionBtn.addEventListener('click', () => {
+        window.pennantAttributionDismissed = true;
+        refreshAttributionBadgeRow();
+      });
+    }
+    refreshAttributionBadgeRow();
     document.getElementById('btn-close-settings').addEventListener('click', () => {
       settingsDrawer.style.display = 'none';
     });
@@ -2709,6 +2830,18 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
 
       if (schedVal && isEdgeSync) {
         payload.sync_to_edge = true;
+      }
+
+      const includeAttribution = loadAppendAttributionBadge() && !window.pennantAttributionDismissed;
+      payload.attributionIncluded = includeAttribution;
+      payload.attributionAuthor = 'Alan Woodyard';
+      payload.appendAttributionBadge = loadAppendAttributionBadge();
+      if (includeAttribution) {
+        const outbound = pennantOutboundCopies(text);
+        payload.outbound = outbound;
+        if (activeBays.length === 1 && outbound[activeBays[0]]) {
+          payload.message = outbound[activeBays[0]];
+        }
       }
 
       try {
