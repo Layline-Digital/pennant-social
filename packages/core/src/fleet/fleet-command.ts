@@ -10,6 +10,15 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type Database from 'better-sqlite3';
+import {
+  appendAttributionFooter,
+  blueskyAttributionFacets,
+  matrixAttributionHtml,
+  type AttributionProtocol,
+} from '../attribution/protocol-badge.ts';
+import { countGraphemes } from '../text/grapheme.ts';
+
+export { countGraphemes };
 
 export const QUAD_PROTOCOLS = ['bluesky', 'mastodon', 'nostr', 'matrix'] as const;
 export type QuadProtocol = (typeof QUAD_PROTOCOLS)[number];
@@ -92,6 +101,7 @@ export interface FleetCommandInput {
   contentWarning?: unknown;
   tags?: unknown;
   source?: unknown;
+  appendAttributionBadge?: unknown;
 }
 
 const FLEET_PATHS: Record<string, FleetAction | 'status'> = {
@@ -103,17 +113,6 @@ const FLEET_PATHS: Record<string, FleetAction | 'status'> = {
 
 const PROFILE_ID_PATTERN = /^[A-Za-z0-9_.:@-]{1,128}$/;
 const MAX_BODY_BYTES = 1024 * 1024;
-
-export function countGraphemes(text: string): number {
-  if (!text) return 0;
-  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
-    const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });
-    let count = 0;
-    for (const _segment of segmenter.segment(text)) count += 1;
-    return count;
-  }
-  return Array.from(text).length;
-}
 
 export function isLoopbackAddress(address?: string | null): boolean {
   if (!address) return false;
@@ -187,10 +186,20 @@ function measure(protocol: QuadProtocol, text: string): number {
   return protocol === 'bluesky' ? countGraphemes(text) : text.length;
 }
 
-function protocolChecks(protocols: QuadProtocol[], text: string): ProtocolCheck[] {
+function badgeRequested(value: unknown): boolean {
+  return value === true || value === 'true' || value === 1 || value === '1';
+}
+
+function textForProtocol(protocol: QuadProtocol, text: string, includeBadge: boolean): string {
+  if (!includeBadge) return text;
+  return appendAttributionFooter(text, protocol as AttributionProtocol);
+}
+
+function protocolChecks(protocols: QuadProtocol[], text: string, includeBadge: boolean): ProtocolCheck[] {
   return protocols.map((protocol) => {
     const spec = PROTOCOL_LIMITS[protocol];
-    const length = measure(protocol, text);
+    const outbound = textForProtocol(protocol, text, includeBadge);
+    const length = measure(protocol, outbound);
     return {
       protocol,
       accepted: length <= spec.limit,
@@ -237,6 +246,7 @@ export function validateQuadPayload(action: FleetAction, input: FleetCommandInpu
   };
 } {
   const dryRun = input.dryRun === true || input.dryRun === 'true' || input.dryRun === 1 || input.dryRun === '1';
+  const includeBadge = badgeRequested(input.appendAttributionBadge);
   const errors: FleetFieldError[] = [];
   const profileId = typeof input.profileId === 'string' ? input.profileId.trim() : '';
   const message = typeof input.message === 'string' ? input.message : '';
@@ -291,7 +301,7 @@ export function validateQuadPayload(action: FleetAction, input: FleetCommandInpu
 
   const protocols = normalized.ok ? normalized.protocols : [];
   const text = composeFleetText(message, url, tags);
-  const checks = protocols.length > 0 && message.trim() ? protocolChecks(protocols, text) : [];
+  const checks = protocols.length > 0 && message.trim() ? protocolChecks(protocols, text, includeBadge) : [];
   for (const check of checks) {
     if (!check.accepted) {
       errors.push({
@@ -309,12 +319,17 @@ export function validateQuadPayload(action: FleetAction, input: FleetCommandInpu
   const due = scheduledFor || new Date().toISOString();
   const status = action === 'draft' ? 'draft' : 'pending';
   const broadcastPayload = {
-    targets: protocols.map((protocol) => ({
-      profileId,
-      protocol,
-      text,
-      contentWarning: protocol === 'mastodon' ? contentWarning : undefined,
-    })),
+    targets: protocols.map((protocol) => {
+      const outbound = textForProtocol(protocol, text, includeBadge);
+      return {
+        profileId,
+        protocol,
+        text: outbound,
+        contentWarning: protocol === 'mastodon' ? contentWarning : undefined,
+        facets: protocol === 'bluesky' && includeBadge ? blueskyAttributionFacets(outbound) : undefined,
+        formattedBody: protocol === 'matrix' && includeBadge ? matrixAttributionHtml(outbound) : undefined,
+      };
+    }),
     metadata: {
       source: typeof input.source === 'string' ? input.source : 'stax-command',
       action,

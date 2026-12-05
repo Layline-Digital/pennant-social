@@ -20,6 +20,10 @@
     type ComposerSnapshot,
   } from './composer-state.ts';
   import type { PreStagedMedia } from '../../../../../packages/core/src/adapters/media-airlock.ts';
+  import {
+    PreferencesStore,
+    preferenceContextFromStorage,
+  } from '../../../../../packages/core/src/settings/preferences.ts';
 
   export let availableProfiles: Array<{ id: string; name: string; protocols: string[] }> = [];
   export let initialTargets: TargetProfile[] = [];
@@ -30,6 +34,12 @@
     cancel: void;
   }>();
 
+  function storedAttributionBadge(): boolean {
+    if (typeof localStorage === 'undefined') return true;
+    const store = new PreferencesStore(localStorage, preferenceContextFromStorage(localStorage));
+    return store.load().appendAttributionBadge;
+  }
+
   const composer = new ComposerStateMachine({
     targets: initialTargets.length > 0
       ? initialTargets
@@ -38,6 +48,7 @@
           { profileId: 'default', protocol: 'mastodon' },
           { profileId: 'default', protocol: 'nostr' },
         ],
+    appendAttributionBadge: storedAttributionBadge(),
   });
 
   let snapshot: ComposerSnapshot = composer.getSnapshot();
@@ -143,6 +154,10 @@
 
   function removeMedia(idOrHash: string) {
     composer.removeMedia(idOrHash);
+  }
+
+  function dismissAttribution() {
+    composer.dismissAttribution();
   }
 
   function handleBroadcast() {
@@ -281,6 +296,15 @@
       on:input={handleInput}
     ></textarea>
   </div>
+
+  {#if snapshot.attributionIncluded}
+    <div class="attribution-row">
+      <span>via Pennant by Alan Woodyard</span>
+      <button type="button" class="btn-secondary" on:click={dismissAttribution}>
+        Remove from this post
+      </button>
+    </div>
+  {/if}
 
   <!-- Media Airlock Dropzone & Staged Asset Bounding Boxes (Zero-CLS) -->
   <div
@@ -545,6 +569,20 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
+  }
+
+  .attribution-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 14px 8px;
+    padding: 6px 8px;
+    border: 1px solid #1e293b;
+    background: #111827;
+    border-radius: 4px;
+    font-size: 12px;
+    color: #cbd5e1;
   }
 
   .textarea-container {

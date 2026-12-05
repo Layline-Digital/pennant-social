@@ -10,8 +10,18 @@
  */
 
 import type { PreStagedMedia } from '../../../../../packages/core/src/adapters/media-airlock.ts';
+import {
+  appendAttributionFooter,
+  blueskyAttributionFacets,
+  linkMatrixUserIds,
+  NETWORK_LIMITS,
+  type AttributionProtocol,
+} from '../../../../../packages/core/src/attribution/protocol-badge.ts';
+import { countGraphemes } from '../../../../../packages/core/src/text/grapheme.ts';
 
-export type TargetProtocol = 'bluesky' | 'mastodon' | 'nostr' | 'matrix';
+export { countGraphemes };
+
+export type TargetProtocol = 'bluesky' | 'mastodon' | 'nostr' | 'matrix' | 'x';
 
 export interface TargetProfile {
   profileId: string;
@@ -40,6 +50,7 @@ export interface ThreadPost {
   facets?: TextFacet[];
   media?: PreStagedMedia[];
   contentWarning?: string;
+  renderedHtml?: string;
 }
 
 export interface TargetValidation {
@@ -67,23 +78,9 @@ export interface ComposerSnapshot {
   syncToEdge: boolean;
   validations: TargetValidation[];
   isSubmittable: boolean;
-}
-
-/**
- * Counts unicode grapheme clusters accurately (e.g. multi-byte emojis, skin tones, ZWJ sequences)
- */
-export function countGraphemes(text: string): number {
-  if (!text) return 0;
-  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
-    const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' });
-    let count = 0;
-    for (const _ of segmenter.segment(text)) {
-      count++;
-    }
-    return count;
-  }
-  // Fallback for environments without Intl.Segmenter
-  return Array.from(text).length;
+  appendAttributionBadge: boolean;
+  attributionDismissed: boolean;
+  attributionIncluded: boolean;
 }
 
 /**
@@ -163,6 +160,8 @@ export function renderMatrixHtml(text: string): string {
   escaped = escaped.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
   // Italic *text*
   escaped = escaped.replace(/\*(.*?)\*/g, '<em>$1</em>');
+  escaped = linkMatrixUserIds(escaped);
+
   // Linebreaks to <br/>
   escaped = escaped.replace(/\n/g, '<br/>');
 
@@ -253,16 +252,20 @@ export class ComposerStateMachine {
   private contentWarning = '';
   private scheduledFor?: string;
   private syncToEdge = true;
+  private appendAttributionBadge = true;
+  private attributionDismissed = false;
   private listeners: Array<(snapshot: ComposerSnapshot) => void> = [];
 
   constructor(initial?: {
     baseText?: string;
     media?: PreStagedMedia[];
     targets?: TargetProfile[];
+    appendAttributionBadge?: boolean;
   }) {
     if (initial?.baseText) this.baseText = initial.baseText;
     if (initial?.media) this.media = [...initial.media];
     if (initial?.targets) this.targets = [...initial.targets];
+    if (initial?.appendAttributionBadge === false) this.appendAttributionBadge = false;
   }
 
   public subscribe(listener: (snapshot: ComposerSnapshot) => void): () => void {
@@ -392,41 +395,54 @@ export class ComposerStateMachine {
     return this.syncToEdge;
   }
 
+  public isAppendAttributionBadgeEnabled(): boolean {
+    return this.appendAttributionBadge;
+  }
+
+  public isAttributionIncluded(): boolean {
+    return this.appendAttributionBadge && !this.attributionDismissed;
+  }
+
+  /**
+   * Drops the footer on this draft only. The saved Settings value stays as it is.
+   */
+  public dismissAttribution(): void {
+    if (this.attributionDismissed) return;
+    this.attributionDismissed = true;
+    this.notify();
+  }
+
+  private resolveOutboundText(target: TargetProfile): string {
+    const raw = target.customTextOverride !== undefined
+      ? target.customTextOverride
+      : this.baseText;
+    const protocol = target.protocol as AttributionProtocol;
+    const withBadge = this.isAttributionIncluded()
+      ? appendAttributionFooter(raw, protocol)
+      : raw;
+    return target.protocol === 'nostr' ? mapNostrMentions(withBadge) : withBadge;
+  }
+
   /**
    * Calculates per-target constraints, character counts, and validity
    */
   public getValidationForTarget(target: TargetProfile): TargetValidation {
-    const effectiveText = target.customTextOverride !== undefined
-      ? target.customTextOverride
-      : this.baseText;
+    const effectiveText = this.resolveOutboundText(target);
+    const spec = NETWORK_LIMITS[target.protocol];
 
-    let limit = 500;
-    let length = 0;
+    let limit = spec.limit;
+    let length = spec.unit === 'grapheme' ? countGraphemes(effectiveText) : effectiveText.length;
     let renderedHtml: string | undefined;
     let facets: TextFacet[] | undefined;
 
-    switch (target.protocol) {
-      case 'bluesky':
-        limit = 300;
-        length = countGraphemes(effectiveText);
-        facets = detectFacets(effectiveText);
-        break;
+    if (target.protocol === 'bluesky') {
+      const detected = detectFacets(effectiveText);
+      const attribution = blueskyAttributionFacets(effectiveText) as TextFacet[];
+      facets = detected.length > 0 ? detected : attribution;
+    }
 
-      case 'mastodon':
-        limit = 500;
-        length = effectiveText.length;
-        break;
-
-      case 'nostr':
-        limit = 1000;
-        length = effectiveText.length;
-        break;
-
-      case 'matrix':
-        limit = 4000;
-        length = effectiveText.length;
-        renderedHtml = renderMatrixHtml(effectiveText);
-        break;
+    if (target.protocol === 'matrix') {
+      renderedHtml = renderMatrixHtml(effectiveText);
     }
 
     const remaining = limit - length;
@@ -472,9 +488,7 @@ export class ComposerStateMachine {
 
     for (const target of this.targets) {
       const validation = this.getValidationForTarget(target);
-      const effectiveText = target.customTextOverride !== undefined
-        ? target.customTextOverride
-        : this.baseText;
+      const effectiveText = validation.effectiveText;
 
       const posts = this.splitThread && validation.isOverLimit
         ? calculateThreadSplit(effectiveText, validation.limit, this.media, this.contentWarning)
@@ -485,7 +499,14 @@ export class ComposerStateMachine {
             facets: validation.facets,
             media: this.media,
             contentWarning: target.contentWarning || this.contentWarning || undefined,
+            renderedHtml: validation.renderedHtml,
           }];
+
+      if (target.protocol === 'matrix') {
+        for (const post of posts) {
+          post.renderedHtml = renderMatrixHtml(post.text);
+        }
+      }
 
       payloads.push({
         profileId: target.profileId,
@@ -516,6 +537,9 @@ export class ComposerStateMachine {
       syncToEdge: this.syncToEdge,
       validations,
       isSubmittable,
+      appendAttributionBadge: this.appendAttributionBadge,
+      attributionDismissed: this.attributionDismissed,
+      attributionIncluded: this.isAttributionIncluded(),
     };
   }
 }
