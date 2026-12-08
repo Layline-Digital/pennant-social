@@ -8,14 +8,21 @@
 import assert from 'node:assert';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { hashLocalFile, hashMediaSha256 } from '../src/crypto/session-vault.ts';
 import {
   PRODUCT_TIERS,
+  RUST_LOCAL_COMMANDS,
+  canonicalEntitlement,
   evaluateAccess,
   routeUpgradeCheckout,
   signEntitlement,
   verifyEntitlementOffline,
   type EntitlementClaims,
 } from '../src/licensing/entitlements.ts';
+import { checkQueueBatch, hashBroadcastMedia } from '../src/queue/broadcast-daemon.ts';
+import { countGraphemeBatch, measureLocalPost } from '../src/text/grapheme.ts';
 
 function keyPair(): { publicPem: string; privatePem: string } {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
@@ -223,6 +230,86 @@ async function main() {
   const web = routeUpgradeCheckout({ platform: 'web', tier: 'pennant-studio' });
   assert.strictEqual(web.channel, 'web');
   assert.strictEqual(web.commissionRate, 0);
+
+  assert.strictEqual(PRODUCT_TIERS['pennant-agency'].maxSeats, 5);
+  assert.deepStrictEqual(Object.values(RUST_LOCAL_COMMANDS), [
+    'hash_media_sha256',
+    'hash_media_file',
+    'check_queue_batch',
+    'verify_entitlement_offline',
+  ]);
+  assert.strictEqual(Object.values(RUST_LOCAL_COMMANDS).some((name) => name.includes('checkout')), false);
+
+  const fixedClaims = {
+    key: 'agency-5',
+    email: 'Desk@Example.com',
+    tier: 'pennant-agency' as const,
+    seats: 5,
+    expiresAt: '2027-06-01T00:00:00.000Z',
+    deployment: 'hosted' as const,
+  };
+  assert.strictEqual(canonicalEntitlement(fixedClaims), [
+    'pennant-entitlement-v1',
+    'pennant-agency',
+    'desk@example.com',
+    '5',
+    '2027-06-01T00:00:00.000Z',
+    'hosted',
+    'agency-5',
+  ].join('\n'));
+  const fixedKey = '8db109698ef51b8225b7f144395b27bec6ea2de6c7b1f3991b00b5ec454b5683';
+  const fixedSig = '938d80c5376af1a4514a4bad3691a380788be441649ecdf46e1583a38b3db77d516755ad0eb2153cb09029e48f534dc1c95186bb21586848121781f9133deb07';
+  const fixed = verifyEntitlementOffline({
+    claims: { ...fixedClaims, signature: fixedSig },
+    publicKey: fixedKey,
+    now: new Date('2026-12-08T00:00:00.000Z'),
+  });
+  assert.strictEqual(fixed.valid, true);
+  assert.strictEqual(fixed.maxSeats, 5);
+  assert.strictEqual(fixed.priceUsdPerYear, 149);
+  assert.strictEqual(fixed.localPosting, true);
+  assert.strictEqual(fixed.offline, true);
+
+  const abc = Buffer.from('abc');
+  assert.strictEqual(hashMediaSha256(abc), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pennant-hash-'));
+  const tempFile = path.join(tempDir, 'abc.txt');
+  fs.writeFileSync(tempFile, abc);
+  const fileHash = hashLocalFile(tempFile);
+  assert.strictEqual(fileHash.sha256, hashMediaSha256(abc));
+  assert.strictEqual(fileHash.bytes, 3);
+  fs.rmSync(tempDir, { recursive: true, force: true });
+
+  const hashedMedia = hashBroadcastMedia({
+    targets: [{
+      profileId: 'desk',
+      protocol: 'mastodon',
+      text: 'hello',
+      mediaFileBuffers: [{ bufferBase64: abc.toString('base64'), mimeType: 'text/plain' }],
+    }],
+  });
+  assert.strictEqual(hashedMedia.length, 1);
+  assert.strictEqual(hashedMedia[0].sha256, hashMediaSha256(abc));
+  assert.strictEqual(hashedMedia[0].bytes, 3);
+
+  assert.deepStrictEqual(countGraphemeBatch(['ab', 'e\u0301']), [2, 1]);
+  assert.strictEqual(measureLocalPost('mastodon', '👍').length, '👍'.length);
+  const batch = checkQueueBatch([
+    { protocol: 'bluesky', text: 'a'.repeat(301), scheduledFor: '2026-12-08T00:00:00.000Z' },
+    { protocol: 'mastodon', text: 'a'.repeat(500), scheduledFor: '2027-01-01T00:00:00.000Z' },
+    { protocol: 'bsky', text: '   ', scheduledFor: '2026-01-01T00:00:00.000Z' },
+  ], new Date('2026-12-08T12:00:00.000Z'));
+  assert.strictEqual(batch.checked, 3);
+  assert.strictEqual(batch.overLimit, 1);
+  assert.strictEqual(batch.empty, 1);
+  assert.strictEqual(batch.rows[0].due, true);
+  assert.strictEqual(batch.rows[0].overLimit, true);
+  assert.strictEqual(batch.rows[0].length, 301);
+  assert.strictEqual(batch.rows[0].limit, 300);
+  assert.strictEqual(batch.rows[1].due, false);
+  assert.strictEqual(batch.rows[1].overLimit, false);
+  assert.strictEqual(batch.rows[2].empty, true);
+  assert.strictEqual(batch.rows[2].protocol, 'bluesky');
 
   console.log('[+] PASS: Offline entitlement gates and US storefront routing verified.');
 }

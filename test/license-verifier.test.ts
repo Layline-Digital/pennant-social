@@ -1,7 +1,7 @@
 ﻿import assert from 'node:assert';
 import crypto from 'node:crypto';
 import { LicenseVerifier } from '../packages/core/src/licensing/license-verifier.ts';
-import { signEntitlement } from '../packages/core/src/licensing/entitlements.ts';
+import { routeUpgradeCheckout, signEntitlement } from '../packages/core/src/licensing/entitlements.ts';
 
 console.log('[*] Testing Stripe Annual License Verifier...');
 const verifier = new LicenseVerifier();
@@ -79,5 +79,29 @@ const overSeats = signedVerifier.verifyEntitlement({
 });
 assert.strictEqual(overSeats.valid, false);
 assert.ok(overSeats.reason?.includes('Seat count'));
+assert.strictEqual(signedVerifier.offlineCommand(), 'verify_entitlement_offline');
+
+const baseline = signedVerifier.verifyEntitlement({
+  key: '',
+  email: '',
+  tier: 'baseline',
+  seats: 1,
+  expiresAt: null,
+  deployment: 'local',
+});
+assert.strictEqual(baseline.valid, true);
+assert.strictEqual(baseline.localPosting, true);
+assert.strictEqual(baseline.priceUsdPerYear, 0);
+assert.strictEqual(baseline.maxSeats, 1);
+
+const iosAgency = routeUpgradeCheckout({
+  platform: 'ios',
+  storefront: 'USA',
+  tier: 'pennant-agency',
+});
+assert.strictEqual(iosAgency.channel, 'safari');
+assert.strictEqual(iosAgency.webLinked, true);
+assert.strictEqual(iosAgency.commissionRate, 0);
+assert.ok(iosAgency.url?.includes('tier=pennant-agency'));
 
 console.log('[+] PASS: Stripe annual licensing engine validated.');

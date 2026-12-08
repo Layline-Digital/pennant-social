@@ -96,6 +96,15 @@ export interface UpstreamAuthHeader {
  */
 const BECH32_ALPHABET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 
+export function hashMediaSha256(bytes: Buffer | Uint8Array): string {
+  return crypto.createHash('sha256').update(bytes).digest('hex');
+}
+
+export function hashLocalFile(filePath: string): { sha256: string; bytes: number } {
+  const data = fs.readFileSync(filePath);
+  return { sha256: hashMediaSha256(data), bytes: data.length };
+}
+
 function bech32Decode(str: string): { prefix: string; words: number[] } | null {
   const lower = str.toLowerCase();
   const sep = lower.lastIndexOf('1');
@@ -224,6 +233,10 @@ export class SessionVault {
 
   public getProfileCount(): number {
     return this.profiles.size;
+  }
+
+  public fingerprintLocalFile(filePath: string): { sha256: string; bytes: number } {
+    return hashLocalFile(filePath);
   }
 
   /**

@@ -53,6 +53,19 @@ const PROTOCOL_ALIASES: Record<string, ParityProtocol> = {
 
 export const WEB_LINKED_UPGRADE_URL = 'https://pennant.laylinedigital.com/buy';
 
+/**
+ * Command names the desktop shell can run for local hashing, queue checks,
+ * and offline Ed25519 verification. Checkout routing stays in this file.
+ */
+export const RUST_LOCAL_COMMANDS = {
+  hashMediaSha256: 'hash_media_sha256',
+  hashMediaFile: 'hash_media_file',
+  checkQueueBatch: 'check_queue_batch',
+  verifyEntitlementOffline: 'verify_entitlement_offline',
+} as const;
+
+export type RustLocalCommand = (typeof RUST_LOCAL_COMMANDS)[keyof typeof RUST_LOCAL_COMMANDS];
+
 export interface EntitlementClaims {
   key: string;
   email: string;

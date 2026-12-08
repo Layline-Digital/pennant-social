@@ -9,6 +9,7 @@
 
 import crypto from 'node:crypto';
 import {
+  RUST_LOCAL_COMMANDS,
   verifyEntitlementOffline,
   type EntitlementCheck,
   type EntitlementClaims,
@@ -42,6 +43,14 @@ export class LicenseVerifier {
       publicKey: this.publicKey,
       now,
     });
+  }
+
+  /**
+   * Desktop shell command for the same offline Ed25519 check.
+   * The Node verifier remains the source for baseline posting and seat caps.
+   */
+  public offlineCommand(): typeof RUST_LOCAL_COMMANDS.verifyEntitlementOffline {
+    return RUST_LOCAL_COMMANDS.verifyEntitlementOffline;
   }
 
   /**

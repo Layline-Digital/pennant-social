@@ -15,3 +15,58 @@ export function countGraphemes(text: string): number {
   }
   return Array.from(text).length;
 }
+
+export function countGraphemeBatch(texts: readonly string[]): number[] {
+  return texts.map((text) => countGraphemes(text));
+}
+
+export const LOCAL_POST_LIMITS = {
+  bluesky: { limit: 300, unit: 'grapheme' as const },
+  mastodon: { limit: 500, unit: 'char' as const },
+  nostr: { limit: 1000, unit: 'char' as const },
+  matrix: { limit: 4000, unit: 'char' as const },
+};
+
+const POST_ALIASES: Record<string, keyof typeof LOCAL_POST_LIMITS> = {
+  bluesky: 'bluesky',
+  bsky: 'bluesky',
+  atproto: 'bluesky',
+  mastodon: 'mastodon',
+  activitypub: 'mastodon',
+  nostr: 'nostr',
+  matrix: 'matrix',
+};
+
+export type LocalPostMeasure = {
+  protocol: keyof typeof LOCAL_POST_LIMITS | null;
+  length: number;
+  limit: number | null;
+  unit: 'grapheme' | 'char' | null;
+  overLimit: boolean;
+  empty: boolean;
+};
+
+export function measureLocalPost(protocol: string, text: string): LocalPostMeasure {
+  const canonical = POST_ALIASES[protocol.trim().toLowerCase()] ?? null;
+  const empty = text.trim().length === 0;
+  if (!canonical) {
+    return {
+      protocol: null,
+      length: text.length,
+      limit: null,
+      unit: null,
+      overLimit: false,
+      empty,
+    };
+  }
+  const spec = LOCAL_POST_LIMITS[canonical];
+  const length = spec.unit === 'grapheme' ? countGraphemeBatch([text])[0] : text.length;
+  return {
+    protocol: canonical,
+    length,
+    limit: spec.limit,
+    unit: spec.unit,
+    overLimit: length > spec.limit,
+    empty,
+  };
+}
