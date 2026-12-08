@@ -1,5 +1,7 @@
 ﻿import assert from 'node:assert';
+import crypto from 'node:crypto';
 import { LicenseVerifier } from '../packages/core/src/licensing/license-verifier.ts';
+import { signEntitlement } from '../packages/core/src/licensing/entitlements.ts';
 
 console.log('[*] Testing Stripe Annual License Verifier...');
 const verifier = new LicenseVerifier();
@@ -32,5 +34,50 @@ const expiredLicense = {
 const expiredRes = verifier.verifyLicense(expiredLicense);
 assert.strictEqual(expiredRes.valid, false, 'Expired license must fail verification');
 assert.ok(expiredRes.reason?.includes('expired'), 'Reason must specify expiration');
+
+console.log('[*] Testing offline Ed25519 studio and agency entitlements...');
+const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+const signedVerifier = new LicenseVerifier(publicPem);
+const studio = {
+  key: 'pennant-studio-2026',
+  email: 'owner@example.com',
+  tier: 'pennant-studio' as const,
+  seats: 1,
+  expiresAt: futureDate.toISOString(),
+  deployment: 'any' as const,
+};
+const studioCheck = signedVerifier.verifyEntitlement({
+  ...studio,
+  signature: signEntitlement(studio, privatePem),
+});
+assert.strictEqual(studioCheck.valid, true);
+assert.strictEqual(studioCheck.priceUsdPerYear, 49);
+assert.strictEqual(studioCheck.maxSeats, 1);
+assert.strictEqual(studioCheck.offline, true);
+assert.strictEqual(studioCheck.localPosting, true);
+
+const agency = {
+  key: 'pennant-agency-2026',
+  email: 'desk@example.com',
+  tier: 'pennant-agency' as const,
+  seats: 5,
+  expiresAt: futureDate.toISOString(),
+  deployment: 'hosted' as const,
+};
+const agencyCheck = signedVerifier.verifyLicense({
+  ...agency,
+  signature: signEntitlement(agency, privatePem),
+});
+assert.strictEqual(agencyCheck.valid, true);
+
+const overSeats = signedVerifier.verifyEntitlement({
+  ...agency,
+  seats: 6,
+  signature: signEntitlement({ ...agency, seats: 6 }, privatePem),
+});
+assert.strictEqual(overSeats.valid, false);
+assert.ok(overSeats.reason?.includes('Seat count'));
 
 console.log('[+] PASS: Stripe annual licensing engine validated.');

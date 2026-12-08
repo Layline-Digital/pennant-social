@@ -12,6 +12,11 @@
  * - Enforces zero layout shifts (CLS = 0) by pre-allocating card aspect-ratio bounding boxes using BlurHash.
  */
 
+import {
+  canonicalColumnProtocol,
+  type ParityProtocol,
+} from '../../../../../packages/core/src/licensing/entitlements.ts';
+
 export interface DeckMediaAttachment {
   url: string;
   previewUrl?: string;
@@ -25,7 +30,7 @@ export interface DeckMediaAttachment {
 export interface DeckPost {
   id: string;
   profileId: string;
-  protocol: 'mastodon' | 'atproto' | 'nostr' | 'matrix';
+  protocol: ParityProtocol;
   author: {
     name: string;
     handle: string;
@@ -46,7 +51,7 @@ export interface DeckColumn {
   id: string;
   profileId: string;
   title: string;
-  protocol: 'mastodon' | 'atproto' | 'nostr' | 'matrix';
+  protocol: ParityProtocol;
   icon?: string;
   unreadCount?: number;
   isLoading?: boolean;
@@ -185,17 +190,27 @@ export class DeckVirtualizer {
     }
   }
 
-  public setColumns(columns: DeckColumn[]): void {
-    this.columns = columns;
+  public setColumns(columns: Array<Omit<DeckColumn, 'protocol'> & { protocol: string }>): void {
+    this.columns = columns.map((column) => this.storeColumn(column));
   }
 
-  public addColumn(column: DeckColumn): void {
-    const existingIdx = this.columns.findIndex((c) => c.id === column.id);
+  public addColumn(column: Omit<DeckColumn, 'protocol'> & { protocol: string }): void {
+    const stored = this.storeColumn(column);
+    const existingIdx = this.columns.findIndex((c) => c.id === stored.id);
     if (existingIdx !== -1) {
-      this.columns[existingIdx] = column;
+      this.columns[existingIdx] = stored;
     } else {
-      this.columns.push(column);
+      this.columns.push(stored);
     }
+  }
+
+  private storeColumn(column: Omit<DeckColumn, 'protocol'> & { protocol: string }): DeckColumn {
+    const protocol = canonicalColumnProtocol(column.protocol);
+    if (!protocol) {
+      throw new Error(`Unsupported column protocol: ${column.protocol}`);
+    }
+    if (protocol === column.protocol) return column as DeckColumn;
+    return { ...column, protocol };
   }
 
   public removeColumn(columnId: string): boolean {

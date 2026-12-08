@@ -43,6 +43,9 @@ async function main() {
   assert.strictEqual(snap.appendAttributionBadge, true);
   assert.strictEqual(snap.attributionIncluded, true);
   assert.strictEqual(snap.attributionDismissed, false);
+  assert.strictEqual(snap.attributionLabel, 'Posted using @Pennant');
+  assert.strictEqual(snap.attributionAuthor, 'Alan Woodyard');
+  assert.strictEqual(snap.attributionAuthor.includes('Meridian'), false);
 
   const byProtocol = Object.fromEntries(snap.validations.map((item) => [item.protocol, item]));
   assert.ok(byProtocol.bluesky.effectiveText.endsWith(attributionLine('bluesky')));

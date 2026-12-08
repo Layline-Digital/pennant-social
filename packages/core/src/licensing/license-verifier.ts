@@ -8,13 +8,21 @@
  */
 
 import crypto from 'node:crypto';
+import {
+  verifyEntitlementOffline,
+  type EntitlementCheck,
+  type EntitlementClaims,
+  type ProductTierId,
+} from './entitlements.ts';
 
 export interface LicensePayload {
   key: string;
   email: string;
-  tier: 'solo' | 'pro' | 'deck' | 'fleet';
+  tier: 'solo' | 'pro' | 'deck' | 'fleet' | ProductTierId;
   expiresAt: string; // ISO-8601
   signature: string;
+  seats?: number;
+  deployment?: EntitlementClaims['deployment'];
 }
 
 export class LicenseVerifier {
@@ -25,9 +33,34 @@ export class LicenseVerifier {
   }
 
   /**
+   * Offline Ed25519 check for baseline, pennant-studio, and pennant-agency.
+   * Does not contact a network.
+   */
+  public verifyEntitlement(claims: EntitlementClaims, now = new Date()): EntitlementCheck {
+    return verifyEntitlementOffline({
+      claims,
+      publicKey: this.publicKey,
+      now,
+    });
+  }
+
+  /**
    * Verify license signature and expiration
    */
   public verifyLicense(license: LicensePayload): { valid: boolean; reason?: string } {
+    if (license && isProductTier(license.tier)) {
+      const checked = this.verifyEntitlement({
+        key: license.key,
+        email: license.email,
+        tier: license.tier,
+        seats: license.seats ?? Number.NaN,
+        expiresAt: license.expiresAt ?? null,
+        deployment: license.deployment ?? 'any',
+        signature: license.signature,
+      });
+      return { valid: checked.valid, reason: checked.reason };
+    }
+
     if (!license || !license.key || !license.expiresAt) {
       return { valid: false, reason: 'Malformed license payload' };
     }
@@ -55,4 +88,8 @@ export class LicenseVerifier {
 
     return { valid: false, reason: 'Cryptographic signature mismatch' };
   }
+}
+
+function isProductTier(tier: LicensePayload['tier']): tier is ProductTierId {
+  return tier === 'baseline' || tier === 'pennant-studio' || tier === 'pennant-agency';
 }
