@@ -1,0 +1,260 @@
+{
+  "attribution": "Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>",
+  "sha256": [
+    {
+      "label": "empty",
+      "utf8": "",
+      "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "label": "abc",
+      "utf8": "abc",
+      "digest": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      "bytes": 3
+    },
+    {
+      "label": "nist-448-bit",
+      "utf8": "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+      "digest": "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+      "bytes": 56
+    },
+    {
+      "label": "chunk-boundary",
+      "repeatByte": 97,
+      "times": 65537,
+      "digest": "008ffc88d3c96a9f307524eb361e47c5222a887fc45fa0c1fb8d429c5c23b430",
+      "bytes": 65537
+    }
+  ],
+  "ed25519": {
+    "publicKeyHex": "8db109698ef51b8225b7f144395b27bec6ea2de6c7b1f3991b00b5ec454b5683",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAjbEJaY71G4Ilt/FEOVsnvsbqLebHsfOZGwC17EVLVoM=\n-----END PUBLIC KEY-----\n",
+    "signatureHex": "938d80c5376af1a4514a4bad3691a380788be441649ecdf46e1583a38b3db77d516755ad0eb2153cb09029e48f534dc1c95186bb21586848121781f9133deb07",
+    "payload": "pennant-entitlement-v1\npennant-agency\ndesk@example.com\n5\n2027-06-01T00:00:00.000Z\nhosted\nagency-5",
+    "now": "2026-12-08T00:00:00.000Z",
+    "nowMs": 1796688000000,
+    "expiryMs": 1811808000000,
+    "claims": {
+      "key": "agency-5",
+      "email": "Desk@Example.com",
+      "tier": "pennant-agency",
+      "seats": 5,
+      "expiresAt": "2027-06-01T00:00:00.000Z",
+      "deployment": "hosted"
+    }
+  },
+  "graphemes": [
+    {
+      "label": "empty",
+      "text": "",
+      "count": 0
+    },
+    {
+      "label": "ascii",
+      "text": "abc",
+      "count": 3
+    },
+    {
+      "label": "combining-acute",
+      "text": "é",
+      "count": 1
+    },
+    {
+      "label": "precomposed-acute",
+      "text": "é",
+      "count": 1
+    },
+    {
+      "label": "crlf",
+      "text": "\r\n",
+      "count": 1
+    },
+    {
+      "label": "line-feed",
+      "text": "\n",
+      "count": 1
+    },
+    {
+      "label": "thumbs",
+      "text": "👍",
+      "count": 1
+    },
+    {
+      "label": "zwj-family",
+      "text": "👨‍👩‍👧‍👦",
+      "count": 1
+    },
+    {
+      "label": "skin-tone",
+      "text": "👋🏻",
+      "count": 1
+    },
+    {
+      "label": "regional-flag",
+      "text": "🇺🇸",
+      "count": 1
+    },
+    {
+      "label": "zwj-profession",
+      "text": "👩‍💻",
+      "count": 1
+    },
+    {
+      "label": "keycap",
+      "text": "1️⃣",
+      "count": 1
+    },
+    {
+      "label": "mixed-composer",
+      "text": "Pennant 🛰️ Fleet 👨‍👩‍👧‍👦",
+      "count": 17
+    },
+    {
+      "label": "double-combining",
+      "text": "é̂",
+      "count": 1
+    },
+    {
+      "label": "hangul-syllable",
+      "text": "각",
+      "count": 1
+    },
+    {
+      "label": "hangul-compatibility-jamo",
+      "text": "ㄱㅏㄱ",
+      "count": 3
+    },
+    {
+      "label": "hangul-conjoining",
+      "text": "각",
+      "count": 1
+    }
+  ],
+  "payloads": [
+    {
+      "label": "bluesky-combining",
+      "protocol": "bluesky",
+      "text": "é",
+      "length": 1,
+      "limit": 300,
+      "unit": "grapheme",
+      "overLimit": false,
+      "empty": false
+    },
+    {
+      "label": "mastodon-thumbs",
+      "protocol": "mastodon",
+      "text": "👍",
+      "length": 2,
+      "limit": 500,
+      "unit": "char",
+      "overLimit": false,
+      "empty": false
+    },
+    {
+      "label": "bluesky-blank",
+      "protocol": "bsky",
+      "text": "   ",
+      "length": 3,
+      "limit": 300,
+      "unit": "grapheme",
+      "overLimit": false,
+      "empty": true
+    },
+    {
+      "label": "bluesky-over-ascii",
+      "protocol": "bluesky",
+      "length": 301,
+      "limit": 300,
+      "unit": "grapheme",
+      "overLimit": true,
+      "empty": false,
+      "repeat": "a",
+      "times": 301
+    },
+    {
+      "label": "mastodon-at-limit",
+      "protocol": "activitypub",
+      "length": 500,
+      "limit": 500,
+      "unit": "char",
+      "overLimit": false,
+      "empty": false,
+      "repeat": "a",
+      "times": 500
+    },
+    {
+      "label": "bluesky-thumbs-limit",
+      "protocol": "atproto",
+      "length": 300,
+      "limit": 300,
+      "unit": "grapheme",
+      "overLimit": false,
+      "empty": false,
+      "repeat": "👍",
+      "times": 300
+    },
+    {
+      "label": "bluesky-thumbs-over",
+      "protocol": "bluesky",
+      "length": 301,
+      "limit": 300,
+      "unit": "grapheme",
+      "overLimit": true,
+      "empty": false,
+      "repeat": "👍",
+      "times": 301
+    },
+    {
+      "label": "matrix-family",
+      "protocol": "matrix",
+      "text": "👨‍👩‍👧‍👦",
+      "length": 11,
+      "limit": 4000,
+      "unit": "char",
+      "overLimit": false,
+      "empty": false
+    },
+    {
+      "label": "nostr-flag",
+      "protocol": "nostr",
+      "text": "🇺🇸",
+      "length": 4,
+      "limit": 1000,
+      "unit": "char",
+      "overLimit": false,
+      "empty": false
+    },
+    {
+      "label": "keycap-mastodon",
+      "protocol": "mastodon",
+      "text": "1️⃣",
+      "length": 3,
+      "limit": 500,
+      "unit": "char",
+      "overLimit": false,
+      "empty": false
+    },
+    {
+      "label": "crlf-bluesky",
+      "protocol": "bluesky",
+      "text": "\r\n",
+      "length": 1,
+      "limit": 300,
+      "unit": "grapheme",
+      "overLimit": false,
+      "empty": true
+    },
+    {
+      "label": "unknown-protocol",
+      "protocol": "x",
+      "text": "hi",
+      "length": 2,
+      "limit": null,
+      "unit": null,
+      "overLimit": false,
+      "empty": false
+    }
+  ]
+}

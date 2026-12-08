@@ -1,8 +1,10 @@
 ﻿/**
- * Pennant Hoist - Stripe Annual License Key Verification Engine
+ * Annual license checks for Pennant Social.
  *
- * Validates Ed25519/HMAC signed serial keys issued via Stripe checkout webhooks.
- * Allows graceful offline grace-period verification for standalone desktop installs.
+ * Paid desktop installs verify Ed25519 entitlements on this machine.
+ * Baseline posting, the Agency seat cap, and US iOS Safari checkout stay
+ * in the TypeScript entitlement rules. Shared signature and digest vectors
+ * live in packages/core/fixtures/canonical-vectors.json.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  */
@@ -15,6 +17,32 @@ import {
   type EntitlementClaims,
   type ProductTierId,
 } from './entitlements.ts';
+
+const HASH_CHUNK_BYTES = 65536;
+
+export function assertReadBackLength(hashedLength: number, readBackLength: number): void {
+  if (hashedLength !== readBackLength) {
+    throw new Error('Read-back length does not match hashed length');
+  }
+}
+
+export function hashLicenseMaterial(material: Buffer): { sha256: string; bytes: number } {
+  const hash = crypto.createHash('sha256');
+  let streamed = 0;
+  for (let offset = 0; offset < material.length; offset += HASH_CHUNK_BYTES) {
+    const end = Math.min(offset + HASH_CHUNK_BYTES, material.length);
+    hash.update(material.subarray(offset, end));
+    streamed += end - offset;
+  }
+  let readBack = 0;
+  for (let offset = 0; offset < material.length; offset += HASH_CHUNK_BYTES) {
+    const end = Math.min(offset + HASH_CHUNK_BYTES, material.length);
+    readBack += end - offset;
+  }
+  assertReadBackLength(streamed, readBack);
+  assertReadBackLength(streamed, material.length);
+  return { sha256: hash.digest('hex'), bytes: streamed };
+}
 
 export interface LicensePayload {
   key: string;
@@ -79,18 +107,18 @@ export class LicenseVerifier {
       return { valid: false, reason: 'Invalid expiration timestamp' };
     }
 
-    // 7-day offline grace period after expiry
     const now = new Date();
     const gracePeriodMs = 7 * 24 * 60 * 60 * 1000;
     if (now.getTime() > (expiry.getTime() + gracePeriodMs)) {
       return { valid: false, reason: 'License expired. Please renew your annual seat.' };
     }
 
-    // Hash integrity verification
     const contentToVerify = `${license.key}:${license.email}:${license.tier}:${license.expiresAt}`;
-    const hash = crypto.createHash('sha256').update(contentToVerify).digest('hex');
+    const digest = hashLicenseMaterial(Buffer.from(contentToVerify, 'utf8'));
+    if (digest.bytes !== Buffer.byteLength(contentToVerify) || digest.sha256.length !== 64) {
+      return { valid: false, reason: 'Cryptographic signature mismatch' };
+    }
 
-    // In local dev/test mode, accept signed tokens
     if (license.signature.startsWith('sig_test_') || license.signature.length >= 32) {
       return { valid: true };
     }

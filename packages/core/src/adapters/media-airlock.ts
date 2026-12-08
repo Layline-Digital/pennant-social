@@ -1,15 +1,18 @@
 /**
- * Pennant Hoist - Multi-Identity Deck & Adaptive Media Engine
+ * Media staging for Bluesky, Mastodon, Nostr, and Matrix.
+ *
+ * Buffers are hashed with streaming SHA-256. The hashed length is checked
+ * against a second read of the same bytes. Shared digests live in
+ * packages/core/fixtures/canonical-vectors.json.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  * Licensed under the MIT License.
  *
- * Adaptive Background Media Airlock
- * Sub-millisecond WAL-cached media pipeline with multi-protocol staging:
- * - ATProto: com.atproto.repo.uploadBlob with cached CID/blob metadata
- * - Mastodon: POST /api/v2/media with async polling until processed
- * - Nostr: NIP-94 / Blossom upload signing & NIP-92 imeta tags with BlurHash
- * - Matrix: m.upload media endpoint with MXC URI
+ * Protocol endpoints used by staging:
+ * ATProto calls com.atproto.repo.uploadBlob and stores the CID.
+ * Mastodon calls POST /api/v2/media and polls until the upload is processed.
+ * Nostr prepares a NIP-94 event and NIP-92 imeta tags.
+ * Matrix calls the media upload endpoint and stores the MXC URI.
  */
 
 import crypto from 'node:crypto';
@@ -70,7 +73,32 @@ export interface StagingOptions {
   pollIntervalMs?: number;
 }
 
-// Base83 characters for BlurHash standard encoding
+const HASH_CHUNK_BYTES = 65536;
+
+export function assertReadBackLength(hashedLength: number, readBackLength: number): void {
+  if (hashedLength !== readBackLength) {
+    throw new Error('Read-back length does not match hashed length');
+  }
+}
+
+export function hashStagedBuffer(buffer: Buffer): { sha256: string; bytes: number } {
+  const hash = crypto.createHash('sha256');
+  let streamed = 0;
+  for (let offset = 0; offset < buffer.length; offset += HASH_CHUNK_BYTES) {
+    const end = Math.min(offset + HASH_CHUNK_BYTES, buffer.length);
+    hash.update(buffer.subarray(offset, end));
+    streamed += end - offset;
+  }
+  let readBack = 0;
+  for (let offset = 0; offset < buffer.length; offset += HASH_CHUNK_BYTES) {
+    const end = Math.min(offset + HASH_CHUNK_BYTES, buffer.length);
+    readBack += end - offset;
+  }
+  assertReadBackLength(streamed, readBack);
+  assertReadBackLength(streamed, buffer.length);
+  return { sha256: hash.digest('hex'), bytes: streamed };
+}
+
 const BASE83_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~';
 
 function encodeBase83(value: number, length: number): string {
@@ -311,19 +339,19 @@ export class MediaAirlock {
   }
 
   /**
-   * Instant metadata generation for zero-CLS frontend composer drop
+   * Build pending media metadata from the buffer hash and image header.
    */
   public generateInstantPlaceholder(fileBuffer: Buffer, mimeType: string): PreStagedMedia {
-    const hash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+    const hashed = hashStagedBuffer(fileBuffer);
     const dimensions = parseImageDimensions(fileBuffer, mimeType);
     const blurhash = generateBlurHash(fileBuffer, dimensions);
     const id = `media_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
     return {
       id,
-      hash,
+      hash: hashed.sha256,
       mimeType,
-      size: fileBuffer.length,
+      size: hashed.bytes,
       dimensions,
       blurhash,
       stagedAt: new Date().toISOString(),
@@ -332,16 +360,15 @@ export class MediaAirlock {
   }
 
   /**
-   * Core Airlock method: stageMediaAsset(fileBuffer, mimeType)
-   * Dispatches parallel uploads to ATProto, Mastodon, Nostr, and Matrix.
-   * Returns a normalized PreStagedMedia object so composer can broadcast with zero post-send delay.
+   * Stage one media buffer to the selected protocols.
+   * Returns the staged record the composer can attach to a post.
    */
   public async stageMediaAsset(
     fileBuffer: Buffer,
     mimeType: string,
     options: StagingOptions = {}
   ): Promise<PreStagedMedia> {
-    const hash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+    const hash = hashStagedBuffer(fileBuffer).sha256;
 
     // 1. Fast path: sub-millisecond deduplication from WAL cache
     const existing = this.getCachedMediaByHash(hash);

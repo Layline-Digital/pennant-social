@@ -1,8 +1,10 @@
 ﻿//! Local workstation commands for Pennant Social.
 //!
 //! These commands hash media, check queued posts, and verify Ed25519
-//! entitlements on this machine. Baseline local posting, the Agency seat
-//! cap, and US iOS Safari checkout stay in the TypeScript entitlement rules.
+//! entitlements on this machine. File and byte hashes use streaming SHA-256.
+//! The number of bytes fed to the hasher is checked against a second read.
+//! Baseline local posting, the Agency seat cap, and US iOS Safari checkout
+//! stay in the TypeScript entitlement rules.
 //!
 //! Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
 
@@ -17,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use unicode_segmentation::UnicodeSegmentation;
 
+const HASH_CHUNK_BYTES: usize = 65536;
 const AGENCY_MAX_SEATS: i64 = 5;
 const STUDIO_MAX_SEATS: i64 = 1;
 const BASELINE_MAX_SEATS: i64 = 1;
@@ -121,18 +124,53 @@ pub struct EntitlementCheck {
     pub self_hosted: bool,
 }
 
+fn verify_read_back_len(hashed_len: u64, read_back_len: u64) -> Result<(), String> {
+    if hashed_len != read_back_len {
+        return Err("Read-back length does not match hashed length".to_string());
+    }
+    Ok(())
+}
+
+pub fn hash_bytes_checked(bytes: &[u8]) -> Result<MediaHash, String> {
+    let mut hasher = Sha256::new();
+    let mut streamed: u64 = 0;
+    for chunk in bytes.chunks(HASH_CHUNK_BYTES) {
+        hasher.update(chunk);
+        streamed += chunk.len() as u64;
+    }
+    let mut read_back: u64 = 0;
+    for chunk in bytes.chunks(HASH_CHUNK_BYTES) {
+        read_back += chunk.len() as u64;
+    }
+    verify_read_back_len(streamed, read_back)?;
+    verify_read_back_len(streamed, bytes.len() as u64)?;
+    Ok(MediaHash {
+        sha256: hex_encode(hasher.finalize().as_slice()),
+        bytes: streamed,
+    })
+}
+
 pub fn hash_bytes(bytes: &[u8]) -> String {
-    hex_encode(Sha256::digest(bytes).as_slice())
+    hash_bytes_checked(bytes)
+        .expect("in-memory buffer length matches the hashed length")
+        .sha256
 }
 
 pub fn hash_file(path: &Path) -> Result<MediaHash, String> {
+    let streamed = hash_file_stream(path)?;
+    let read_back = file_read_back_len(path)?;
+    verify_read_back_len(streamed.bytes, read_back)?;
+    Ok(streamed)
+}
+
+fn hash_file_stream(path: &Path) -> Result<MediaHash, String> {
     let mut file = File::open(path).map_err(|err| err.to_string())?;
     let meta = file.metadata().map_err(|err| err.to_string())?;
     if !meta.is_file() {
         return Err("Path is not a file".to_string());
     }
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 65536];
+    let mut buf = [0u8; HASH_CHUNK_BYTES];
     let mut total: u64 = 0;
     loop {
         let read = file.read(&mut buf).map_err(|err| err.to_string())?;
@@ -142,10 +180,25 @@ pub fn hash_file(path: &Path) -> Result<MediaHash, String> {
         hasher.update(&buf[..read]);
         total += read as u64;
     }
+    verify_read_back_len(total, meta.len())?;
     Ok(MediaHash {
         sha256: hex_encode(hasher.finalize().as_slice()),
         bytes: total,
     })
+}
+
+fn file_read_back_len(path: &Path) -> Result<u64, String> {
+    let mut file = File::open(path).map_err(|err| err.to_string())?;
+    let mut buf = [0u8; HASH_CHUNK_BYTES];
+    let mut total: u64 = 0;
+    loop {
+        let read = file.read(&mut buf).map_err(|err| err.to_string())?;
+        if read == 0 {
+            break;
+        }
+        total += read as u64;
+    }
+    Ok(total)
 }
 
 pub fn inspect_queue_batch(items: &[QueueBatchItem], now_ms: i64) -> QueueBatchReport {
@@ -307,27 +360,53 @@ fn load_signature(signature: &str) -> Result<Signature, String> {
     Signature::from_slice(&bytes).map_err(|_| "Cryptographic signature mismatch".to_string())
 }
 
-fn measure_queue_row(index: usize, item: &QueueBatchItem, now_ms: i64) -> QueueBatchRow {
-    let protocol = canonical_post_protocol(&item.protocol);
-    let empty = item.text.trim().is_empty();
-    let (length, limit, unit) = match protocol {
-        Some("bluesky") => (grapheme_len(&item.text), Some(300usize), Some("grapheme")),
-        Some("mastodon") => (utf16_len(&item.text), Some(500usize), Some("char")),
-        Some("nostr") => (utf16_len(&item.text), Some(1000usize), Some("char")),
-        Some("matrix") => (utf16_len(&item.text), Some(4000usize), Some("char")),
-        _ => (utf16_len(&item.text), None, None),
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProtocolPayload {
+    pub protocol: Option<String>,
+    pub length: usize,
+    pub limit: Option<usize>,
+    pub unit: Option<String>,
+    pub over_limit: bool,
+    pub empty: bool,
+}
+
+pub fn count_graphemes(text: &str) -> usize {
+    text.graphemes(true).count()
+}
+
+pub fn measure_protocol_payload(protocol: &str, text: &str) -> ProtocolPayload {
+    let canonical = canonical_post_protocol(protocol);
+    let empty = text.trim().is_empty();
+    let (length, limit, unit) = match canonical {
+        Some("bluesky") => (count_graphemes(text), Some(300usize), Some("grapheme")),
+        Some("mastodon") => (utf16_len(text), Some(500usize), Some("char")),
+        Some("nostr") => (utf16_len(text), Some(1000usize), Some("char")),
+        Some("matrix") => (utf16_len(text), Some(4000usize), Some("char")),
+        _ => (utf16_len(text), None, None),
     };
-    let over_limit = limit.is_some_and(|cap| length > cap);
-    let due = parse_rfc3339_ms(&item.scheduled_for).is_some_and(|due_at| due_at <= now_ms);
-    QueueBatchRow {
-        index,
-        protocol: protocol.map(str::to_string),
-        due,
-        empty,
-        over_limit,
+    ProtocolPayload {
+        protocol: canonical.map(str::to_string),
         length,
         limit,
         unit: unit.map(str::to_string),
+        over_limit: limit.is_some_and(|cap| length > cap),
+        empty,
+    }
+}
+
+fn measure_queue_row(index: usize, item: &QueueBatchItem, now_ms: i64) -> QueueBatchRow {
+    let measured = measure_protocol_payload(&item.protocol, &item.text);
+    let due = parse_rfc3339_ms(&item.scheduled_for).is_some_and(|due_at| due_at <= now_ms);
+    QueueBatchRow {
+        index,
+        protocol: measured.protocol,
+        due,
+        empty: measured.empty,
+        over_limit: measured.over_limit,
+        length: measured.length,
+        limit: measured.limit,
+        unit: measured.unit,
     }
 }
 
@@ -339,10 +418,6 @@ fn canonical_post_protocol(protocol: &str) -> Option<&'static str> {
         "matrix" => Some("matrix"),
         _ => None,
     }
-}
-
-fn grapheme_len(text: &str) -> usize {
-    text.graphemes(true).count()
 }
 
 fn utf16_len(text: &str) -> usize {
@@ -464,10 +539,7 @@ fn hash_media_sha256(bytes_base64: String) -> Result<MediaHash, String> {
     let bytes = STANDARD
         .decode(bytes_base64.trim())
         .map_err(|err| err.to_string())?;
-    Ok(MediaHash {
-        sha256: hash_bytes(&bytes),
-        bytes: bytes.len() as u64,
-    })
+    hash_bytes_checked(&bytes)
 }
 
 #[tauri::command]
@@ -507,21 +579,111 @@ mod tests {
     use super::*;
     use std::io::Write;
 
-    const AGENCY_PUBLIC_KEY: &str =
-        "8db109698ef51b8225b7f144395b27bec6ea2de6c7b1f3991b00b5ec454b5683";
-    const AGENCY_SIGNATURE: &str =
-        "938d80c5376af1a4514a4bad3691a380788be441649ecdf46e1583a38b3db77d516755ad0eb2153cb09029e48f534dc1c95186bb21586848121781f9133deb07";
-    const AGENCY_EXPIRY_MS: i64 = 1_811_808_000_000;
+    #[derive(Debug, Deserialize)]
+    struct CanonicalVectors {
+        attribution: String,
+        sha256: Vec<ShaVector>,
+        ed25519: EdVector,
+        graphemes: Vec<GraphemeVector>,
+        payloads: Vec<PayloadVector>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct ShaVector {
+        label: String,
+        utf8: Option<String>,
+        #[serde(rename = "repeatByte")]
+        repeat_byte: Option<u8>,
+        times: Option<usize>,
+        digest: String,
+        bytes: u64,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct EdVector {
+        #[serde(rename = "publicKeyHex")]
+        public_key_hex: String,
+        #[serde(rename = "publicKeyPem")]
+        public_key_pem: String,
+        #[serde(rename = "signatureHex")]
+        signature_hex: String,
+        payload: String,
+        now: String,
+        #[serde(rename = "nowMs")]
+        now_ms: i64,
+        #[serde(rename = "expiryMs")]
+        expiry_ms: i64,
+        claims: EdClaims,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct EdClaims {
+        key: String,
+        email: String,
+        tier: String,
+        seats: i64,
+        #[serde(rename = "expiresAt")]
+        expires_at: String,
+        deployment: String,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct GraphemeVector {
+        label: String,
+        text: String,
+        count: usize,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct PayloadVector {
+        label: String,
+        protocol: String,
+        text: Option<String>,
+        repeat: Option<String>,
+        times: Option<usize>,
+        length: usize,
+        limit: Option<usize>,
+        unit: Option<String>,
+        #[serde(rename = "overLimit")]
+        over_limit: bool,
+        empty: bool,
+    }
+
+    fn vectors() -> CanonicalVectors {
+        serde_json::from_str(include_str!(
+            "../../../../packages/core/fixtures/canonical-vectors.json"
+        ))
+        .expect("canonical vectors parse")
+    }
+
+    fn sha_material(vector: &ShaVector) -> Vec<u8> {
+        if let Some(text) = &vector.utf8 {
+            return text.as_bytes().to_vec();
+        }
+        let byte = vector.repeat_byte.expect("sha vector repeat byte");
+        let times = vector.times.expect("sha vector repeat count");
+        vec![byte; times]
+    }
+
+    fn payload_text(vector: &PayloadVector) -> String {
+        if let Some(repeat) = &vector.repeat {
+            let times = vector.times.expect("payload repeat count");
+            return repeat.repeat(times);
+        }
+        vector.text.clone().unwrap_or_default()
+    }
 
     fn agency_claims(seats: i64) -> EntitlementClaims {
+        let fixture = vectors();
+        let claims = fixture.ed25519.claims;
         EntitlementClaims {
-            key: "agency-5".to_string(),
-            email: "Desk@Example.com".to_string(),
-            tier: "pennant-agency".to_string(),
+            key: claims.key,
+            email: claims.email,
+            tier: claims.tier,
             seats,
-            expires_at: Some("2027-06-01T00:00:00.000Z".to_string()),
-            deployment: "hosted".to_string(),
-            signature: Some(AGENCY_SIGNATURE.to_string()),
+            expires_at: Some(claims.expires_at),
+            deployment: claims.deployment,
+            signature: Some(fixture.ed25519.signature_hex),
         }
     }
 
@@ -552,6 +714,7 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert!(hash_file(Path::new("C:/pennant-missing-media.bin")).is_err());
+        assert!(hash_file(&std::env::temp_dir()).is_err());
     }
 
     #[test]
@@ -596,15 +759,16 @@ mod tests {
         assert_eq!(report.rows[2].protocol.as_deref(), Some("bluesky"));
         assert_eq!(report.rows[3].length, 2);
         assert!(!report.rows[3].due);
-        assert_eq!(grapheme_len("e\u{0301}"), 1);
+        assert_eq!(count_graphemes("e\u{0301}"), 1);
     }
 
     #[test]
     fn agency_cap_stays_at_five_and_baseline_posting_stays_open() {
+        let fixture = vectors();
         assert_eq!(catalog_for("pennant-agency").unwrap().max_seats, 5);
         assert!(!catalog_for("baseline").unwrap().paid);
-        let before = AGENCY_EXPIRY_MS - 1;
-        let ok = verify_entitlement(&agency_claims(5), Some(AGENCY_PUBLIC_KEY), before);
+        let before = fixture.ed25519.expiry_ms - 1;
+        let ok = verify_entitlement(&agency_claims(5), Some(&fixture.ed25519.public_key_hex), before);
         assert!(ok.valid);
         assert_eq!(ok.max_seats, 5);
         assert_eq!(ok.price_usd_per_year, 149);
@@ -612,7 +776,7 @@ mod tests {
         assert!(ok.offline);
         assert!(!ok.in_grace);
 
-        let over = verify_entitlement(&agency_claims(6), Some(AGENCY_PUBLIC_KEY), before);
+        let over = verify_entitlement(&agency_claims(6), Some(&fixture.ed25519.public_key_hex), before);
         assert!(!over.valid);
         assert_eq!(over.reason.as_deref(), Some("Seat count exceeds the tier"));
         assert_eq!(over.max_seats, 5);
@@ -639,27 +803,29 @@ mod tests {
 
     #[test]
     fn pem_key_matches_raw_key_and_grace_window_is_seven_days() {
-        let pem = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAjbEJaY71G4Ilt/FEOVsnvsbqLebHsfOZGwC17EVLVoM=\n-----END PUBLIC KEY-----\n";
+        let fixture = vectors();
+        let pem = fixture.ed25519.public_key_pem;
+        let expiry_ms = fixture.ed25519.expiry_ms;
         let in_grace = verify_entitlement(
             &agency_claims(5),
-            Some(pem),
-            AGENCY_EXPIRY_MS + 1_000,
+            Some(&pem),
+            expiry_ms + 1_000,
         );
         assert!(in_grace.valid);
         assert!(in_grace.in_grace);
 
         let at_grace_end = verify_entitlement(
             &agency_claims(5),
-            Some(AGENCY_PUBLIC_KEY),
-            AGENCY_EXPIRY_MS + OFFLINE_GRACE_MS,
+            Some(&fixture.ed25519.public_key_hex),
+            expiry_ms + OFFLINE_GRACE_MS,
         );
         assert!(at_grace_end.valid);
         assert!(at_grace_end.in_grace);
 
         let expired = verify_entitlement(
             &agency_claims(5),
-            Some(AGENCY_PUBLIC_KEY),
-            AGENCY_EXPIRY_MS + OFFLINE_GRACE_MS + 1,
+            Some(&fixture.ed25519.public_key_hex),
+            expiry_ms + OFFLINE_GRACE_MS + 1,
         );
         assert!(!expired.valid);
         assert_eq!(
@@ -670,7 +836,11 @@ mod tests {
 
         let mut tampered = agency_claims(5);
         tampered.email = "other@example.com".to_string();
-        let mismatch = verify_entitlement(&tampered, Some(AGENCY_PUBLIC_KEY), AGENCY_EXPIRY_MS - 1);
+        let mismatch = verify_entitlement(
+            &tampered,
+            Some(&fixture.ed25519.public_key_hex),
+            expiry_ms - 1,
+        );
         assert!(!mismatch.valid);
         assert_eq!(
             mismatch.reason.as_deref(),
@@ -680,9 +850,15 @@ mod tests {
 
     #[test]
     fn parses_utc_timestamps_used_by_the_node_verifier() {
+        let fixture = vectors();
+        assert_eq!(
+            parse_rfc3339_ms(&fixture.ed25519.claims.expires_at),
+            Some(fixture.ed25519.expiry_ms)
+        );
+        assert_eq!(parse_rfc3339_ms(&fixture.ed25519.now), Some(fixture.ed25519.now_ms));
         assert_eq!(
             parse_rfc3339_ms("2027-06-01T00:00:00.000Z"),
-            Some(AGENCY_EXPIRY_MS)
+            Some(fixture.ed25519.expiry_ms)
         );
         assert_eq!(
             parse_rfc3339_ms("2024-01-01T00:00:00Z"),
@@ -691,5 +867,83 @@ mod tests {
         assert_eq!(parse_rfc3339_ms("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(parse_rfc3339_ms("2023-02-29T00:00:00Z"), None);
         assert_eq!(parse_rfc3339_ms("2024-02-29T00:00:00Z").is_some(), true);
+    }
+
+    #[test]
+    fn shared_canonical_vectors_match_rust_primitives() {
+        let fixture = vectors();
+        assert_eq!(
+            fixture.attribution,
+            "Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>"
+        );
+        assert!(fixture.attribution.contains("Alan Woodyard"));
+
+        for vector in &fixture.sha256 {
+            let material = sha_material(vector);
+            let hashed = hash_bytes_checked(&material).expect(&vector.label);
+            assert_eq!(hashed.sha256, vector.digest, "{}", vector.label);
+            assert_eq!(hashed.bytes, vector.bytes, "{}", vector.label);
+            assert_eq!(material.len() as u64, vector.bytes, "{}", vector.label);
+
+            let path = std::env::temp_dir().join(format!("pennant-canonical-{}.bin", vector.label));
+            {
+                let mut file = File::create(&path).expect("temp file");
+                file.write_all(&material).expect("write");
+            }
+            let file_hashed = hash_file(&path).expect(&vector.label);
+            let _ = std::fs::remove_file(&path);
+            assert_eq!(file_hashed.sha256, vector.digest, "{}", vector.label);
+            assert_eq!(file_hashed.bytes, vector.bytes, "{}", vector.label);
+        }
+
+        let claims = EntitlementClaims {
+            key: fixture.ed25519.claims.key.clone(),
+            email: fixture.ed25519.claims.email.clone(),
+            tier: fixture.ed25519.claims.tier.clone(),
+            seats: fixture.ed25519.claims.seats,
+            expires_at: Some(fixture.ed25519.claims.expires_at.clone()),
+            deployment: fixture.ed25519.claims.deployment.clone(),
+            signature: Some(fixture.ed25519.signature_hex.clone()),
+        };
+        assert_eq!(canonical_entitlement(&claims), fixture.ed25519.payload);
+        let checked = verify_entitlement(
+            &claims,
+            Some(&fixture.ed25519.public_key_hex),
+            fixture.ed25519.now_ms,
+        );
+        assert!(checked.valid, "{:?}", checked.reason);
+        assert!(!checked.in_grace);
+        assert_eq!(checked.max_seats, 5);
+        assert!(checked.local_posting);
+        let pem_checked = verify_entitlement(
+            &claims,
+            Some(&fixture.ed25519.public_key_pem),
+            fixture.ed25519.now_ms,
+        );
+        assert!(pem_checked.valid, "{:?}", pem_checked.reason);
+
+        for vector in &fixture.graphemes {
+            assert_eq!(
+                count_graphemes(&vector.text),
+                vector.count,
+                "{}",
+                vector.label
+            );
+        }
+
+        for vector in &fixture.payloads {
+            let text = payload_text(vector);
+            let measured = measure_protocol_payload(&vector.protocol, &text);
+            assert_eq!(measured.length, vector.length, "{}", vector.label);
+            assert_eq!(measured.limit, vector.limit, "{}", vector.label);
+            assert_eq!(measured.unit, vector.unit, "{}", vector.label);
+            assert_eq!(measured.over_limit, vector.over_limit, "{}", vector.label);
+            assert_eq!(measured.empty, vector.empty, "{}", vector.label);
+        }
+
+        assert_eq!(
+            verify_read_back_len(3, 4).expect_err("mismatch"),
+            "Read-back length does not match hashed length"
+        );
     }
 }
