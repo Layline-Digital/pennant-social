@@ -12,6 +12,8 @@ export interface LicenseFeatures {
   cloudMultiWorkstationSync: boolean;
   headlessDaemonWorker: boolean;
   wormAuditLogging: boolean;
+  localPosting: boolean;
+  selfHosted: boolean;
 }
 
 export interface LicenseStatus {
@@ -46,7 +48,9 @@ export class CommercialLicenseEnclave {
             mediaAirlock: true,
             cloudMultiWorkstationSync: isFleet,
             headlessDaemonWorker: isFleet,
-            wormAuditLogging: isFleet
+            wormAuditLogging: isFleet,
+            localPosting: true,
+            selfHosted: true,
           }
         };
       }
@@ -65,7 +69,9 @@ export class CommercialLicenseEnclave {
           mediaAirlock: true,
           cloudMultiWorkstationSync: true,
           headlessDaemonWorker: true,
-          wormAuditLogging: true
+          wormAuditLogging: true,
+          localPosting: true,
+          selfHosted: true,
         }
       };
     }
@@ -81,7 +87,9 @@ export class CommercialLicenseEnclave {
         mediaAirlock: true,
         cloudMultiWorkstationSync: false,
         headlessDaemonWorker: false,
-        wormAuditLogging: false
+        wormAuditLogging: false,
+        localPosting: true,
+        selfHosted: true,
       }
     };
   }

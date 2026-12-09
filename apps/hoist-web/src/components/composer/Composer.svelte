@@ -299,7 +299,10 @@
 
   {#if snapshot.attributionIncluded}
     <div class="attribution-row">
-      <span>via Pennant by Alan Woodyard</span>
+      <span class="attribution-copy">
+        <span>{snapshot.attributionLabel}</span>
+        <span class="attribution-author">{snapshot.attributionAuthor}</span>
+      </span>
       <button type="button" class="btn-secondary" on:click={dismissAttribution}>
         Remove from this post
       </button>
@@ -583,6 +586,16 @@
     border-radius: 4px;
     font-size: 12px;
     color: #cbd5e1;
+  }
+
+  .attribution-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .attribution-author {
+    color: #94a3b8;
   }
 
   .textarea-container {

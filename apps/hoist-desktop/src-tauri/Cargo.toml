@@ -1,7 +1,7 @@
 [package]
 name = "pennant-social"
 version = "0.3.0"
-description = "Sovereign Quad-Protocol Social Broadcasting Console"
+description = "Local quad-protocol broadcast console"
 authors = ["Alan Woodyard <alan@alanwoodyard.com>"]
 edition = "2021"
 
@@ -16,6 +16,10 @@ tauri-build = { version = "2.0.0", features = [] }
 tauri = { version = "2.0.0", features = [] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sha2 = "=0.10.9"
+base64 = "=0.21.7"
+unicode-segmentation = "=1.13.3"
+ed25519-dalek = "=2.2.0"
 
 [profile.release]
 panic = "abort"

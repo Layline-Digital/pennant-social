@@ -12,6 +12,7 @@
 import { countGraphemes } from '../text/grapheme.ts';
 
 export const ATTRIBUTION_AUTHOR = 'Alan Woodyard';
+export const POSTED_USING_PENNANT = 'Posted using @Pennant';
 
 export const PENNANT_IDENTITY = {
   bluesky: {

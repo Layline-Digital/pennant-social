@@ -9,6 +9,7 @@ import assert from 'node:assert';
 import {
   ATTRIBUTION_AUTHOR,
   NETWORK_LIMITS,
+  POSTED_USING_PENNANT,
   PENNANT_IDENTITY,
   appendAttributionFooter,
   attributionLine,
@@ -30,7 +31,15 @@ function assertAuthor(text: string): void {
   assert.strictEqual(text.includes('Meridian'), false);
 }
 
+function assertPostedUsingLabel(): void {
+  assert.strictEqual(POSTED_USING_PENNANT, 'Posted using @Pennant');
+  assert.strictEqual(ATTRIBUTION_AUTHOR, 'Alan Woodyard');
+  assert.strictEqual(POSTED_USING_PENNANT.includes('Meridian'), false);
+  assert.strictEqual(/\bAlan\s+[A-Z]\.\s+Woodyard\b/.test(ATTRIBUTION_AUTHOR), false);
+}
+
 async function main() {
+  assertPostedUsingLabel();
   console.log('[*] Testing appendAttributionBadge defaults...');
   assert.strictEqual(defaultAppendAttributionBadge({ tier: 'free', accountCount: 1 }), true);
   assert.strictEqual(defaultAppendAttributionBadge({ tier: 'community_open_core', accountCount: 4 }), true);

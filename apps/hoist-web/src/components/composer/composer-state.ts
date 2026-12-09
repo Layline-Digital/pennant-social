@@ -12,9 +12,11 @@
 import type { PreStagedMedia } from '../../../../../packages/core/src/adapters/media-airlock.ts';
 import {
   appendAttributionFooter,
+  ATTRIBUTION_AUTHOR,
   blueskyAttributionFacets,
   linkMatrixUserIds,
   NETWORK_LIMITS,
+  POSTED_USING_PENNANT,
   type AttributionProtocol,
 } from '../../../../../packages/core/src/attribution/protocol-badge.ts';
 import { countGraphemes } from '../../../../../packages/core/src/text/grapheme.ts';
@@ -81,6 +83,8 @@ export interface ComposerSnapshot {
   appendAttributionBadge: boolean;
   attributionDismissed: boolean;
   attributionIncluded: boolean;
+  attributionLabel: string;
+  attributionAuthor: string;
 }
 
 /**
@@ -540,6 +544,8 @@ export class ComposerStateMachine {
       appendAttributionBadge: this.appendAttributionBadge,
       attributionDismissed: this.attributionDismissed,
       attributionIncluded: this.isAttributionIncluded(),
+      attributionLabel: POSTED_USING_PENNANT,
+      attributionAuthor: ATTRIBUTION_AUTHOR,
     };
   }
 }

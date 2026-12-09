@@ -13,9 +13,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
-import { SessionVault, globalSessionVault } from '../crypto/session-vault.ts';
+import { SessionVault, globalSessionVault, hashMediaSha256 } from '../crypto/session-vault.ts';
 import { MediaAirlock, globalMediaAirlock, type PreStagedMedia } from '../adapters/media-airlock.ts';
 import type { FleetIngestPayload } from '../adapters/fleet-ingest.ts';
+import { measureLocalPost, type LocalPostMeasure } from '../text/grapheme.ts';
 
 
 export type QueueStatus = 'pending' | 'staging' | 'dispatched' | 'partial' | 'failed' | 'synced_edge';
@@ -80,6 +81,78 @@ export interface JobDispatchResult {
   queueId: number;
   finalStatus: QueueStatus;
   results: EndpointDispatchResult[];
+}
+
+export interface QueueBatchItem {
+  protocol: string;
+  text: string;
+  scheduledFor: string;
+}
+
+export interface QueueBatchRow {
+  index: number;
+  protocol: LocalPostMeasure['protocol'];
+  due: boolean;
+  empty: boolean;
+  overLimit: boolean;
+  length: number;
+  limit: number | null;
+  unit: LocalPostMeasure['unit'];
+}
+
+export interface QueueBatchReport {
+  checked: number;
+  due: number;
+  empty: number;
+  overLimit: number;
+  rows: QueueBatchRow[];
+}
+
+export interface HashedQueuedMedia {
+  profileId: string;
+  sha256: string;
+  bytes: number;
+}
+
+export function checkQueueBatch(items: readonly QueueBatchItem[], now: Date = new Date()): QueueBatchReport {
+  const nowMs = now.getTime();
+  const rows = items.map((item, index) => {
+    const measured = measureLocalPost(item.protocol, item.text ?? '');
+    const dueAt = new Date(item.scheduledFor).getTime();
+    const due = Number.isFinite(dueAt) && Number.isFinite(nowMs) && dueAt <= nowMs;
+    return {
+      index,
+      protocol: measured.protocol,
+      due,
+      empty: measured.empty,
+      overLimit: measured.overLimit,
+      length: measured.length,
+      limit: measured.limit,
+      unit: measured.unit,
+    };
+  });
+  return {
+    checked: rows.length,
+    due: rows.filter((row) => row.due).length,
+    empty: rows.filter((row) => row.empty).length,
+    overLimit: rows.filter((row) => row.overLimit).length,
+    rows,
+  };
+}
+
+export function hashBroadcastMedia(payload: BroadcastPayload): HashedQueuedMedia[] {
+  const found: HashedQueuedMedia[] = [];
+  for (const target of payload.targets ?? []) {
+    for (const item of target.mediaFileBuffers ?? []) {
+      const buf = Buffer.from(item.bufferBase64, 'base64');
+      found.push({
+        profileId: target.profileId,
+        sha256: hashMediaSha256(buf),
+        bytes: buf.length,
+      });
+    }
+  }
+  return found;
 }
 
 export class BroadcastDaemon {
@@ -255,6 +328,37 @@ export class BroadcastDaemon {
 
   public getLedgerEntries(queueId: number): LedgerEntry[] {
     return this.db.prepare('SELECT * FROM broadcast_ledger WHERE queue_id = ? ORDER BY id ASC').all(queueId) as LedgerEntry[];
+  }
+
+  public hashQueuedMedia(payload: BroadcastPayload): HashedQueuedMedia[] {
+    return hashBroadcastMedia(payload);
+  }
+
+  public inspectQueueBatch(referenceTimeIso?: string): QueueBatchReport {
+    const now = referenceTimeIso ? new Date(referenceTimeIso) : new Date();
+    const jobs = this.db.prepare(`
+      SELECT payload_json, scheduled_for
+      FROM broadcast_queue
+      WHERE status = 'pending' OR status = 'staging'
+    `).all() as Array<{ payload_json: string; scheduled_for: string }>;
+    const items: QueueBatchItem[] = [];
+    for (const job of jobs) {
+      let payload: Partial<BroadcastPayload>;
+      try {
+        payload = JSON.parse(job.payload_json) as Partial<BroadcastPayload>;
+      } catch {
+        continue;
+      }
+      const targets = Array.isArray(payload.targets) ? payload.targets : [];
+      for (const target of targets) {
+        items.push({
+          protocol: target.protocol ?? '',
+          text: target.text ?? '',
+          scheduledFor: job.scheduled_for,
+        });
+      }
+    }
+    return checkQueueBatch(items, now);
   }
 
   /**

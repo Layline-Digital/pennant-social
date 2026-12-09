@@ -17,6 +17,8 @@ export interface LicenseStatus {
     cloudMultiWorkstationSync: boolean;
     headlessDaemonWorker: boolean;
     wormAuditLogging: boolean;
+    localPosting: boolean;
+    selfHosted: boolean;
   };
 }
 
@@ -40,8 +42,12 @@ export class CommunityLicenseEnclave implements ILicenseEnclave {
         mediaAirlock: true,
         cloudMultiWorkstationSync: false, // Available in Commercial Fleet Tier
         headlessDaemonWorker: false,     // Available in Commercial Cloud Tier
-        wormAuditLogging: false          // Available in Commercial Enterprise
+        wormAuditLogging: false,         // Available in Commercial Enterprise
+        localPosting: true,
+        selfHosted: true,
       }
     };
   }
 }
+
+export * from './entitlements.ts';

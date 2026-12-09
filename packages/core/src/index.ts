@@ -14,4 +14,7 @@ export * from './fleet/fleet-command.ts';
 export * from './scheduler/edge-bridge.ts';
 export * from './settings/preferences.ts';
 export * from './attribution/protocol-badge.ts';
+export * from './licensing/index.ts';
+export * from './licensing/license-verifier.ts';
+export * from './crypto/hosted-session.ts';
 

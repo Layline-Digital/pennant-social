@@ -11,6 +11,13 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {
+  HostedSessionBoundary,
+  parseHostedAuthorization,
+  type PublicHostedSession,
+} from './hosted-session.ts';
+
+export type DeploymentMode = 'local' | 'self-hosted' | 'hosted';
 
 export type SupportedProtocol = 'mastodon' | 'atproto' | 'nostr' | 'matrix' | 'activitypub' | 'bluesky';
 
@@ -89,6 +96,15 @@ export interface UpstreamAuthHeader {
  */
 const BECH32_ALPHABET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 
+export function hashMediaSha256(bytes: Buffer | Uint8Array): string {
+  return crypto.createHash('sha256').update(bytes).digest('hex');
+}
+
+export function hashLocalFile(filePath: string): { sha256: string; bytes: number } {
+  const data = fs.readFileSync(filePath);
+  return { sha256: hashMediaSha256(data), bytes: data.length };
+}
+
 function bech32Decode(str: string): { prefix: string; words: number[] } | null {
   const lower = str.toLowerCase();
   const sep = lower.lastIndexOf('1');
@@ -147,6 +163,8 @@ export function nsecToHex(nsec: string): string | null {
 export class SessionVault {
   private profiles = new Map<string, ProfileCredentials>();
   private activeStreams = new Map<string, { profileId: string; columnId: string; startedAt: number }>();
+  private deploymentMode: DeploymentMode = 'local';
+  private hostedSessions = new HostedSessionBoundary();
 
   /**
    * Register or update a profile's credentials in memory.
@@ -175,11 +193,50 @@ export class SessionVault {
   }
 
   public removeProfile(profileId: string): boolean {
+    this.hostedSessions.revokeProfile(profileId);
     return this.profiles.delete(profileId.trim().toLowerCase());
+  }
+
+  public setDeploymentMode(mode: DeploymentMode): void {
+    this.deploymentMode = mode;
+  }
+
+  public getDeploymentMode(): DeploymentMode {
+    return this.deploymentMode;
+  }
+
+  /**
+   * Issues a hosted login. The returned token is shown once.
+   * Later public views keep only the session id and expiry.
+   */
+  public issueHostedSession(profileId: string, options?: { ttlMs?: number; nowMs?: number }): {
+    sessionId: string;
+    token: string;
+    expiresAt: string;
+  } {
+    if (this.deploymentMode !== 'hosted') {
+      throw new Error('Hosted login is available when deployment is hosted');
+    }
+    if (!this.hasProfile(profileId)) {
+      throw new Error('Profile is not registered');
+    }
+    return this.hostedSessions.issue(profileId, options);
+  }
+
+  public hostedSessionPublic(sessionId: string, nowMs = Date.now()): PublicHostedSession | null {
+    return this.hostedSessions.publicView(sessionId, nowMs);
+  }
+
+  public listHostedSessions(nowMs = Date.now()): PublicHostedSession[] {
+    return this.hostedSessions.listPublic(nowMs);
   }
 
   public getProfileCount(): number {
     return this.profiles.size;
+  }
+
+  public fingerprintLocalFile(filePath: string): { sha256: string; bytes: number } {
+    return hashLocalFile(filePath);
   }
 
   /**
@@ -419,6 +476,26 @@ export class SessionVault {
       res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: `Identity profile '${profileId}' not found in session vault` }));
       return true;
+    }
+
+    if (this.deploymentMode === 'hosted') {
+      const presented = parseHostedAuthorization(req.headers.authorization);
+      if (!presented) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Hosted session required' }));
+        return true;
+      }
+      const auth = this.hostedSessions.authenticate(presented.sessionId, presented.token);
+      if (!auth.ok) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: auth.reason }));
+        return true;
+      }
+      if (auth.profileId !== profileId.trim().toLowerCase()) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Session profile mismatch' }));
+        return true;
+      }
     }
 
     const upstreamAuth = this.getUpstreamAuth(profileId, protocolReq);
