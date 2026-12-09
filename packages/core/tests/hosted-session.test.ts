@@ -6,7 +6,9 @@
  */
 
 import assert from 'node:assert';
+import crypto from 'node:crypto';
 import http from 'node:http';
+import { HostedSessionBoundary, hashHostedSessionToken } from '../src/crypto/hosted-session.ts';
 import { SessionVault } from '../src/crypto/session-vault.ts';
 
 async function readInit(response: Response): Promise<string> {
@@ -17,8 +19,41 @@ async function readInit(response: Response): Promise<string> {
   return text;
 }
 
+const NSEC_SECRET = 'nsec1secretkeyshouldneverleak000000000000000000000000000000';
+
+function assertRedacted(body: string, token: string): void {
+  const digest = hashHostedSessionToken(token).toString('hex');
+  assert.strictEqual(body.includes(token), false);
+  assert.strictEqual(body.includes(digest), false);
+  assert.strictEqual(body.includes('secret-masto-token'), false);
+  assert.strictEqual(body.includes(NSEC_SECRET), false);
+  assert.strictEqual(body.includes('NostrSecret'), false);
+}
+
 async function main() {
   console.log('[*] Testing hosted session boundaries...');
+  const boundary = new HostedSessionBoundary();
+  const issuedDirect = boundary.issue('Brand-Alpha', { nowMs: 1_700_000_000_000 });
+  const digest = hashHostedSessionToken(issuedDirect.token);
+  assert.strictEqual(digest.length, 32);
+  assert.ok(crypto.timingSafeEqual(digest, crypto.createHash('sha256').update(issuedDirect.token, 'utf8').digest()));
+  assert.strictEqual(hashHostedSessionToken(`${issuedDirect.token}x`).equals(digest), false);
+  const directView = boundary.publicView(issuedDirect.sessionId, 1_700_000_000_000);
+  assert.ok(directView);
+  assert.deepStrictEqual(
+    Object.keys(directView).sort(),
+    ['deployment', 'expiresAt', 'issuedAt', 'profileId', 'sessionId'],
+  );
+  assert.strictEqual(directView.profileId, 'brand-alpha');
+  assert.strictEqual(directView.deployment, 'hosted');
+  assertRedacted(JSON.stringify(boundary.listPublic(1_700_000_000_000)), issuedDirect.token);
+  assert.deepStrictEqual(
+    boundary.authenticate(issuedDirect.sessionId, issuedDirect.token, 1_700_000_000_000),
+    { ok: true, profileId: 'brand-alpha' },
+  );
+  const rejected = boundary.authenticate(issuedDirect.sessionId, `${issuedDirect.token}x`, 1_700_000_000_000);
+  assert.strictEqual(rejected.ok, false);
+
   const vault = new SessionVault();
   vault.registerProfile({
     profileId: 'brand-alpha',
@@ -26,6 +61,10 @@ async function main() {
     mastodon: {
       token: 'secret-masto-token-alpha-12345',
       instance: 'https://mastodon.social',
+    },
+    nostr: {
+      nsec: NSEC_SECRET,
+      npub: 'npub1examplepublic',
     },
   });
   vault.registerProfile({
@@ -45,8 +84,11 @@ async function main() {
   const pub = vault.hostedSessionPublic(issued.sessionId);
   assert.ok(pub);
   const publicJson = JSON.stringify(vault.listHostedSessions());
-  assert.strictEqual(publicJson.includes(issued.token), false);
-  assert.strictEqual(publicJson.includes('secret-masto-token'), false);
+  assertRedacted(publicJson, issued.token);
+  const publicProfiles = JSON.stringify(vault.listPublicProfiles());
+  assert.strictEqual(publicProfiles.includes('secret-masto-token'), false);
+  assert.strictEqual(publicProfiles.includes(NSEC_SECRET), false);
+  assert.ok(publicProfiles.includes('npub1examplepublic'));
   assert.strictEqual(pub?.profileId, 'brand-alpha');
   assert.strictEqual(pub?.deployment, 'hosted');
 
@@ -79,8 +121,15 @@ async function main() {
   assert.strictEqual(ok.headers.get('authorization'), null);
   const body = await readInit(ok);
   assert.ok(body.includes('event: init'));
-  assert.strictEqual(body.includes(issued.token), false);
-  assert.strictEqual(body.includes('secret-masto-token-alpha-12345'), false);
+  assertRedacted(body, issued.token);
+
+  const activityPub = await fetch(
+    `http://127.0.0.1:${port}/api/stream?profile=brand-alpha&column=col-ap&protocol=activitypub`,
+    { headers: { Authorization: `Bearer ${issued.sessionId}.${issued.token}` } },
+  );
+  assert.strictEqual(activityPub.status, 200);
+  assert.strictEqual(activityPub.headers.get('x-pennant-upstream-protocol'), 'mastodon');
+  assertRedacted(await readInit(activityPub), issued.token);
 
   const expiredIssue = vault.issueHostedSession('brand-alpha', { ttlMs: -1 });
   const expired = await fetch(base, {
@@ -92,13 +141,20 @@ async function main() {
   vault.setDeploymentMode('self-hosted');
   const selfHosted = await fetch(base);
   assert.strictEqual(selfHosted.status, 200);
-  await selfHosted.body?.cancel();
+  assertRedacted(await readInit(selfHosted), issued.token);
+  assertRedacted(JSON.stringify(vault.listHostedSessions()), issued.token);
 
   vault.setDeploymentMode('local');
   const local = await fetch(base);
   assert.strictEqual(local.status, 200);
   const localBody = await readInit(local);
-  assert.strictEqual(localBody.includes('secret-masto-token-alpha-12345'), false);
+  assertRedacted(localBody, issued.token);
+  const localActivityPub = await fetch(
+    `http://127.0.0.1:${port}/api/stream?profile=brand-alpha&column=col-local-ap&protocol=activitypub`,
+  );
+  assert.strictEqual(localActivityPub.status, 200);
+  assert.strictEqual(localActivityPub.headers.get('x-pennant-upstream-protocol'), 'mastodon');
+  assertRedacted(await readInit(localActivityPub), issued.token);
 
   server.close();
   console.log('[+] PASS: Hosted sessions stay on the server and local posting still streams.');

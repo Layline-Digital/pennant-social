@@ -12,6 +12,11 @@ import crypto from 'node:crypto';
 
 export const HOSTED_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
+/** SHA-256 digest of a hosted login token. The vault stores this digest, never the token. */
+export function hashHostedSessionToken(token: string): Buffer {
+  return crypto.createHash('sha256').update(token, 'utf8').digest();
+}
+
 export interface PublicHostedSession {
   sessionId: string;
   profileId: string;
@@ -45,7 +50,7 @@ export class HostedSessionBoundary {
     const token = crypto.randomBytes(32).toString('base64url');
     this.records.set(sessionId, {
       profileId: cleanId,
-      tokenHash: crypto.createHash('sha256').update(token).digest(),
+      tokenHash: hashHostedSessionToken(token),
       issuedAt: now,
       expiresAt: now + ttl,
     });
@@ -67,7 +72,7 @@ export class HostedSessionBoundary {
       this.records.delete(sessionId);
       return { ok: false, reason: 'Session expired' };
     }
-    const hash = crypto.createHash('sha256').update(token).digest();
+    const hash = hashHostedSessionToken(token);
     if (hash.length !== record.tokenHash.length || !crypto.timingSafeEqual(hash, record.tokenHash)) {
       return { ok: false, reason: 'Session token rejected' };
     }
