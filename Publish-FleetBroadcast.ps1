@@ -32,6 +32,28 @@ param(
     [switch]$DryRun
 )
 
+function Get-PennantAttributionLine {
+    param([string]$Protocol)
+    switch ($Protocol) {
+        "bluesky" { return "via @pennant.laylinedigital.com by Alan Woodyard" }
+        "mastodon" { return "via @pennant@social.pennant.laylinedigital.com by Alan Woodyard" }
+        "nostr" { return "via nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard" }
+        "matrix" { return "via @pennant:laylinedigital.com by Alan Woodyard" }
+        default { return "via @Pennant by Alan Woodyard" }
+    }
+}
+
+function Add-PennantAttribution {
+    param(
+        [string]$Body,
+        [string]$Protocol
+    )
+    $line = Get-PennantAttributionLine -Protocol $Protocol
+    if (-not $Body) { return $line }
+    if ($Body.EndsWith($line)) { return $Body }
+    return "$Body`n`n$line"
+}
+
 # 1. Normalize Target Networks into String Array
 $targetList = [System.Collections.Generic.List[string]]::new()
 if ($Targets -is [string]) {
@@ -113,6 +135,7 @@ if ($targetList.Contains("mastodon")) {
         if ($Url -and (-not $fullStatus.Contains($Url))) {
             $fullStatus = "$fullStatus`n`n$Url"
         }
+        $fullStatus = Add-PennantAttribution -Body $fullStatus -Protocol "mastodon"
         if ($DryRun) {
             Write-Host "    [DRY-RUN] Target: $instance/api/v1/statuses" -ForegroundColor Gray
             Write-Host "    [DRY-RUN] Status: $fullStatus" -ForegroundColor Gray
@@ -158,9 +181,10 @@ if ($targetList.Contains("bluesky")) {
         Write-Warning "[-] Missing BSKY_PASS_$uAcct in .env.broadcaster. Skipping Bluesky."
     } else {
         $pdsUrl = "https://bsky.social"
+        $bskyText = Add-PennantAttribution -Body $Message -Protocol "bluesky"
         if ($DryRun) {
             Write-Host "    [DRY-RUN] Handle: $bskyHandle" -ForegroundColor Gray
-            Write-Host "    [DRY-RUN] Record Text: $Message" -ForegroundColor Gray
+            Write-Host "    [DRY-RUN] Record Text: $bskyText" -ForegroundColor Gray
         } else {
             try {
                 $sessionBody = @{ identifier = $bskyHandle; password = $bskyPass } | ConvertTo-Json
@@ -170,7 +194,7 @@ if ($targetList.Contains("bluesky")) {
                 Write-Host "    [+] Authenticated DID: $did" -ForegroundColor Gray
                 $postObj = @{
                     "`$type"    = "app.bsky.feed.post"
-                    "text"      = $Message
+                    "text"      = $bskyText
                     "createdAt" = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
                 }
                 if ($Url) {
@@ -204,8 +228,10 @@ if ($targetList.Contains("nostr")) {
     if (-not $nsec) {
         Write-Warning "[-] Missing NOSTR_NSEC_$uAcct in .env.broadcaster. Skipping Nostr."
     } else {
+        $nostrBody = Add-PennantAttribution -Body $Message -Protocol "nostr"
         if ($DryRun) {
             Write-Host "    [DRY-RUN] Nostr nsec configured: $($nsec.Substring(0, 10))..." -ForegroundColor Gray
+            Write-Host "    [DRY-RUN] Event text: $nostrBody" -ForegroundColor Gray
         } else {
             Write-Host "    [+] Nostr signed key ready. Relay pools: wss://relay.damus.io, wss://nos.lol" -ForegroundColor Green
         }
@@ -227,6 +253,7 @@ if ($targetList.Contains("matrix")) {
         if ($Url -and (-not $statusMsg.Contains($Url))) {
             $statusMsg = "$statusMsg`n`n$Url"
         }
+        $statusMsg = Add-PennantAttribution -Body $statusMsg -Protocol "matrix"
 
         if ($DryRun) {
             Write-Host "    [DRY-RUN] Target Room: $room on$hs" -ForegroundColor Gray

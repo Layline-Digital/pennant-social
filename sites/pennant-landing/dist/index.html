@@ -10,9 +10,14 @@
   <meta property="og:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://pennant.laylinedigital.com" />
-  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Pennant Social: Quad-Protocol Command Deck" />
   <meta name="twitter:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+  <meta name="twitter:image" content="https://pennant.laylinedigital.com/og-image.png" />
+  <meta property="og:image" content="https://pennant.laylinedigital.com/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Pennant Social local command deck by Alan Woodyard" />
   <style>
     :root {
       --bg: #0b0d11;
@@ -234,7 +239,8 @@
         <span>WINDOWS (.EXE)</span>
         <span style="opacity:0.7;">1.1 MB</span>
       </a>
-        <a href="/buy" target="_blank" rel="noopener noreferrer" class="btn btn-pro" style="background:#635bff; color:#fff; border:1px solid #4f46e5; padding:8px 16px; border-radius:4px; font-weight:600; text-decoration:none; display:inline-flex; align-items:center; gap:6px;">⚡ Buy Desktop Seat ($49/yr)</a>
+        <a id="checkout-studio" class="btn-secondary checkout-link" data-checkout-tier="pennant-studio" href="https://pennant.laylinedigital.com/buy?tier=pennant-studio">Studio ($49/yr)</a>
+      <a id="checkout-agency" class="btn-secondary checkout-link" data-checkout-tier="pennant-agency" href="https://pennant.laylinedigital.com/buy?tier=pennant-agency">Agency ($149/yr, 5 seats)</a>
       <a id="btn-download-msi" href="/download/windows-msi" class="btn-secondary track-link">
         <span>MSI</span>
         <span style="opacity:0.7;">1.6 MB</span>
@@ -243,6 +249,8 @@
         <span>GITHUB (MIT)</span>
       </a>
     </div>
+    <p id="baseline-note" class="subtitle">Baseline posting stays free on this workstation. Studio and Agency are optional annual seats.</p>
+    <p id="ios-checkout-note" class="subtitle">US iOS checkout for these seats opens in Safari.</p>
     
       <!-- VOLUNTARY EMAIL INTAKE AIRLOCK -->
       <div id="pennant-landing-subscribe" style="margin: 24px auto; max-width: 480px; padding: 18px; background: rgba(7, 56, 116, 0.35); border: 1px solid rgba(246, 195, 67, 0.4); border-radius: 8px; text-align: left; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
@@ -417,6 +425,42 @@
           u.searchParams.set('pitch', 'variant-' + v.toLowerCase());
           link.href = u.toString();
         } catch (e) {}
+      });
+
+      function pennantCheckoutRoute(platform, storefront, tier) {
+        var code = String(storefront || '').trim().toUpperCase();
+        var url = 'https://pennant.laylinedigital.com/buy?tier=' + encodeURIComponent(tier);
+        if (platform === 'ios' && (code === 'US' || code === 'USA')) {
+          return { channel: 'safari', commissionRate: 0, webLinked: true, url: url };
+        }
+        if (platform === 'web' || platform === 'desktop') {
+          return { channel: 'web', commissionRate: 0, webLinked: true, url: url };
+        }
+        return { channel: 'store', commissionRate: null, webLinked: false, url: null };
+      }
+
+      var checkoutParams = new URLSearchParams(window.location.search);
+      var checkoutPlatform = (checkoutParams.get('platform') || 'web').toLowerCase();
+      var checkoutStorefront = checkoutParams.get('storefront') || checkoutParams.get('skstorefront') || '';
+      var iosNote = document.getElementById('ios-checkout-note');
+      if (iosNote) {
+        iosNote.setAttribute('data-ios-us-channel', 'safari');
+        iosNote.setAttribute('data-ios-us-commission', '0');
+        iosNote.setAttribute('data-ios-usa-channel', 'safari');
+        iosNote.setAttribute('data-ios-usa-commission', '0');
+      }
+      document.querySelectorAll('[data-checkout-tier]').forEach(function(link) {
+        var tier = link.getAttribute('data-checkout-tier');
+        var us = pennantCheckoutRoute('ios', 'US', tier);
+        var usa = pennantCheckoutRoute('ios', 'USA', tier);
+        var route = pennantCheckoutRoute(checkoutPlatform, checkoutStorefront, tier);
+        link.setAttribute('data-ios-us-channel', us.channel);
+        link.setAttribute('data-ios-us-commission', String(us.commissionRate));
+        link.setAttribute('data-ios-usa-channel', usa.channel);
+        link.setAttribute('data-ios-usa-commission', String(usa.commissionRate));
+        link.setAttribute('data-channel', route.channel);
+        link.setAttribute('data-commission', route.commissionRate === null ? '' : String(route.commissionRate));
+        if (route.url) link.setAttribute('href', route.url);
       });
     })();
   </script>

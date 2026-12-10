@@ -15,10 +15,15 @@ import {
   ATTRIBUTION_AUTHOR,
   blueskyAttributionFacets,
   linkMatrixUserIds,
+  nativePennantLabel,
   NETWORK_LIMITS,
   POSTED_USING_PENNANT,
   type AttributionProtocol,
 } from '../../../../../packages/core/src/attribution/protocol-badge.ts';
+import {
+  PRODUCT_TIERS,
+  routeUpgradeCheckout,
+} from '../../../../../packages/core/src/licensing/entitlements.ts';
 import { countGraphemes } from '../../../../../packages/core/src/text/grapheme.ts';
 
 export { countGraphemes };
@@ -70,6 +75,30 @@ export interface TargetValidation {
   facets?: TextFacet[];
 }
 
+export interface AttributionHandle {
+  protocol: 'bluesky' | 'mastodon' | 'nostr' | 'matrix';
+  name: string;
+  label: string;
+}
+
+export interface CheckoutRoutePreview {
+  channel: 'safari' | 'web' | 'store';
+  commissionRate: number | null;
+  webLinked: boolean;
+  url: string | null;
+}
+
+export interface CheckoutOffer {
+  tier: 'pennant-studio' | 'pennant-agency';
+  label: string;
+  priceLabel: string;
+  seats: number;
+  linkText: string;
+  href: string;
+  iosUs: CheckoutRoutePreview;
+  iosUsa: CheckoutRoutePreview;
+}
+
 export interface ComposerSnapshot {
   baseText: string;
   media: PreStagedMedia[];
@@ -85,7 +114,56 @@ export interface ComposerSnapshot {
   attributionIncluded: boolean;
   attributionLabel: string;
   attributionAuthor: string;
+  attributionHandles: AttributionHandle[];
+  checkoutOffers: CheckoutOffer[];
 }
+
+const ATTRIBUTION_HANDLE_ORDER = ['bluesky', 'mastodon', 'nostr', 'matrix'] as const;
+
+const ATTRIBUTION_HANDLE_NAMES: Record<(typeof ATTRIBUTION_HANDLE_ORDER)[number], string> = {
+  bluesky: 'Bluesky',
+  mastodon: 'Mastodon',
+  nostr: 'Nostr',
+  matrix: 'Matrix',
+};
+
+export const COMPOSER_ATTRIBUTION_HANDLES: AttributionHandle[] = ATTRIBUTION_HANDLE_ORDER.map((protocol) => ({
+  protocol,
+  name: ATTRIBUTION_HANDLE_NAMES[protocol],
+  label: nativePennantLabel(protocol),
+}));
+
+function checkoutPreview(tier: 'pennant-studio' | 'pennant-agency', storefront: 'US' | 'USA'): CheckoutRoutePreview {
+  const route = routeUpgradeCheckout({ platform: 'ios', storefront, tier });
+  return {
+    channel: route.channel,
+    commissionRate: route.commissionRate,
+    webLinked: route.webLinked,
+    url: route.url,
+  };
+}
+
+function checkoutLinkText(label: string, priceLabel: string, seats: number): string {
+  if (seats > 1) return `${label} (${priceLabel}, ${seats} seats)`;
+  return `${label} (${priceLabel})`;
+}
+
+export const COMPOSER_CHECKOUT_OFFERS: CheckoutOffer[] = (['pennant-studio', 'pennant-agency'] as const).map((tier) => {
+  const catalog = PRODUCT_TIERS[tier];
+  const web = routeUpgradeCheckout({ platform: 'web', tier });
+  const label = tier === 'pennant-studio' ? 'Studio' : 'Agency';
+  const priceLabel = `$${catalog.priceUsdPerYear}/yr`;
+  return {
+    tier,
+    label,
+    priceLabel,
+    seats: catalog.maxSeats,
+    linkText: checkoutLinkText(label, priceLabel, catalog.maxSeats),
+    href: web.url ?? '',
+    iosUs: checkoutPreview(tier, 'US'),
+    iosUsa: checkoutPreview(tier, 'USA'),
+  };
+});
 
 /**
  * Calculates UTF-8 byte length and UTF-8 byte offsets for ATProto facets
@@ -546,6 +624,8 @@ export class ComposerStateMachine {
       attributionIncluded: this.isAttributionIncluded(),
       attributionLabel: POSTED_USING_PENNANT,
       attributionAuthor: ATTRIBUTION_AUTHOR,
+      attributionHandles: COMPOSER_ATTRIBUTION_HANDLES,
+      checkoutOffers: COMPOSER_CHECKOUT_OFFERS,
     };
   }
 }

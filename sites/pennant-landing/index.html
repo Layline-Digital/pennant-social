@@ -1,0 +1,468 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pennant Social: Quad-Protocol Command Deck</title>
+  <meta name="description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+  <meta name="author" content="Alan Woodyard" />
+  <meta property="og:title" content="Pennant Social: Quad-Protocol Command Deck" />
+  <meta property="og:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://pennant.laylinedigital.com" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Pennant Social: Quad-Protocol Command Deck" />
+  <meta name="twitter:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+  <meta name="twitter:image" content="https://pennant.laylinedigital.com/og-image.png" />
+  <meta property="og:image" content="https://pennant.laylinedigital.com/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Pennant Social local command deck by Alan Woodyard" />
+  <style>
+    :root {
+      --bg: #0b0d11;
+      --card: #131720;
+      --border: #222938;
+      --border-bright: #384257;
+      --accent: #e0562d;
+      --accent-glow: rgba(224, 86, 45, 0.4);
+      --green: #2cee88;
+      --text-main: #f1f5f9;
+      --text-sub: #94a3b8;
+      --mono: 'JetBrains Mono', monospace;
+      --plex: 'IBM Plex Mono', monospace;
+      --sans: 'Inter', sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text-main);
+      font-family: var(--sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      line-height: 1.6;
+    }
+    header {
+      width: 100%;
+      max-width: 1100px;
+      padding: 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: #fff;
+    }
+    .flag {
+      width: 20px;
+      height: 20px;
+      background: var(--accent);
+      clip-path: polygon(0 0, 100% 50%, 0 100%, 25% 50%);
+    }
+    .brand-title {
+      font-family: var(--mono);
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      font-size: 15px;
+    }
+    .badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      background: #181d28;
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      border-radius: 2px;
+      color: var(--text-sub);
+    }
+    .nav-links { display: flex; gap: 16px; align-items: center; }
+    .nav-link {
+      font-family: var(--plex);
+      font-size: 12px;
+      color: var(--text-sub);
+      text-decoration: none;
+      transition: color 0.15s;
+    }
+    .nav-link:hover { color: #fff; }
+    
+    .hero {
+      width: 100%;
+      max-width: 900px;
+      padding: 80px 24px 60px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+    }
+    .hero-tag {
+      font-family: var(--plex);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--green);
+      background: rgba(44, 238, 136, 0.08);
+      border: 1px solid rgba(44, 238, 136, 0.3);
+      padding: 4px 12px;
+      border-radius: 20px;
+      letter-spacing: 0.06em;
+    }
+    h1 {
+      font-family: var(--mono);
+      font-size: clamp(32px, 5vw, 48px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+    .subtitle {
+      font-size: 17px;
+      color: var(--text-sub);
+      max-width: 680px;
+    }
+    .cta-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      justify-content: center;
+      margin-top: 10px;
+    }
+    .btn-primary {
+      background: linear-gradient(180deg, #e55c32 0%, #b8401c 100%);
+      border: 1px solid #7c2409;
+      color: #fff;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 13px 26px;
+      border-radius: 3px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 4px 14px var(--accent-glow);
+      transition: transform 0.1s;
+    }
+    .btn-primary:hover { transform: translateY(-1px); }
+    .btn-secondary {
+      background: var(--card);
+      border: 1px solid var(--border-bright);
+      color: var(--text-main);
+      font-family: var(--plex);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 13px 22px;
+      border-radius: 3px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-secondary:hover { background: #1c2230; color: #fff; }
+    
+    .grid {
+      width: 100%;
+      max-width: 1000px;
+      padding: 40px 24px 80px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-title {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .card-p { font-size: 13.5px; color: var(--text-sub); }
+    
+    footer {
+      width: 100%;
+      border-top: 1px solid var(--border);
+      padding: 30px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      max-width: 1100px;
+      font-family: var(--plex);
+      font-size: 11px;
+      color: var(--text-sub);
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .ab-indicator {
+      font-family: var(--plex);
+      font-size: 9px;
+      color: #384257;
+      margin-top: 4px;
+    }
+  </style>
+  <script defer src="/stats/script.js" data-website-id="d69b4ff8-938d-41d0-87dd-090a902bc8a8" data-host-url="/stats" onerror="this.onerror=null;var s=document.createElement('script');s.defer=true;s.src='https://analytics.alanwoodyard.com/script.js';s.setAttribute('data-website-id','d69b4ff8-938d-41d0-87dd-090a902bc8a8');document.head.appendChild(s);"></script>
+</head>
+<body>
+  <header>
+    <a href="#" class="brand">
+      <div class="flag"></div>
+      <div class="brand-title">PENNANT SOCIAL</div>
+      <span class="badge">v0.3.0</span>
+    </a>
+    <div class="nav-links">
+      <a href="/github" class="nav-link track-link">GitHub</a>
+      <a href="https://bsky.app/profile/pennant.laylinedigital.com" class="nav-link">Bluesky</a>
+      <a href="https://social.pennant.laylinedigital.com/@pennant" class="nav-link">Mastodon</a>
+      <a href="https://primal.net/p/npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m" class="nav-link">Nostr</a>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div id="hero-tag" class="hero-tag">MULTI-PROTOCOL BROADCASTING & OPERATIONS</div>
+    <h1 id="hero-headline">Mission control for the open social web.</h1>
+    <p id="hero-subtitle" class="subtitle">Broadcast, schedule, and monitor Bluesky, Mastodon, Nostr, and Matrix from one local deck. Install the desktop app or open the browser deck.</p>
+    
+        <div class="cta-group">
+      <a href="https://app.pennant.laylinedigital.com" target="_blank" rel="noopener noreferrer" class="btn-primary" style="background: linear-gradient(180deg, #10b981 0%, #059669 100%); border-color: #047857; text-decoration: none; cursor: pointer;"><span>LAUNCH WEB DECK &#8599;</span><span style="opacity:0.8; font-size:10px;">BROWSER & MOBILE</span></a>
+      <a id="btn-download-exe" href="/download/windows-exe" class="btn-secondary track-link">
+        <span>WINDOWS (.EXE)</span>
+        <span style="opacity:0.7;">1.1 MB</span>
+      </a>
+        <a id="checkout-studio" class="btn-secondary checkout-link" data-checkout-tier="pennant-studio" href="https://pennant.laylinedigital.com/buy?tier=pennant-studio">Studio ($49/yr)</a>
+      <a id="checkout-agency" class="btn-secondary checkout-link" data-checkout-tier="pennant-agency" href="https://pennant.laylinedigital.com/buy?tier=pennant-agency">Agency ($149/yr, 5 seats)</a>
+      <a id="btn-download-msi" href="/download/windows-msi" class="btn-secondary track-link">
+        <span>MSI</span>
+        <span style="opacity:0.7;">1.6 MB</span>
+      </a>
+      <a href="/github" class="btn-secondary track-link">
+        <span>GITHUB (MIT)</span>
+      </a>
+    </div>
+    <p id="baseline-note" class="subtitle">Baseline posting stays free on this workstation. Studio and Agency are optional annual seats.</p>
+    <p id="ios-checkout-note" class="subtitle">US iOS checkout for these seats opens in Safari.</p>
+    
+      <!-- VOLUNTARY EMAIL INTAKE AIRLOCK -->
+      <div id="pennant-landing-subscribe" style="margin: 24px auto; max-width: 480px; padding: 18px; background: rgba(7, 56, 116, 0.35); border: 1px solid rgba(246, 195, 67, 0.4); border-radius: 8px; text-align: left; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+          <span style="font-size: 11px; font-weight: 800; letter-spacing: 0.1em; color: #f6c343; text-transform: uppercase;">Stay Informed (Optional)</span>
+          <span style="font-size: 10px; color: #94a3b8; background: rgba(255,255,255,0.06); padding: 2px 8px; border-radius: 4px;">Public Beta Evaluation</span>
+        </div>
+        <p style="font-size: 13px; color: #cbd5e1; line-height: 1.45; margin: 0 0 12px 0;">
+          Get release updates when native macOS and Linux builds land, and when new protocol engines deploy. Mail is limited to those release notes.
+        </p>
+        <div style="display: flex; gap: 8px;">
+          <input type="email" id="landing-sub-email" placeholder="you@domain.com" style="flex: 1; padding: 10px 12px; background: #071018; border: 1px solid #1e293b; border-radius: 5px; color: #ffffff; font-size: 13px; outline: none;" />
+          <button id="landing-sub-btn" onclick="submitLandingSubscription()" style="padding: 10px 18px; background: #f6c343; color: #073874; border: none; border-radius: 5px; font-size: 12px; font-weight: 800; cursor: pointer; text-transform: uppercase; letter-spacing: 0.05em;">Notify Me</button>
+        </div>
+        <div id="landing-sub-status" style="display: none; font-size: 12px; margin-top: 10px;"></div>
+      </div>
+      <script>
+        async function submitLandingSubscription() {
+          const emailInput = document.getElementById('landing-sub-email');
+          const btn = document.getElementById('landing-sub-btn');
+          const status = document.getElementById('landing-sub-status');
+          const email = (emailInput?.value || '').trim();
+
+          if (!email || !email.includes('@')) {
+            status.style.display = 'block';
+            status.style.color = '#f87171';
+            status.textContent = 'Please enter a valid email address.';
+            return;
+          }
+
+          btn.disabled = true;
+          btn.textContent = 'Submitting...';
+          status.style.display = 'none';
+
+          try {
+            const res = await fetch('https://pennant-relay-worker.aewoodyard.workers.dev/api/v1/subscribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: email, product: 'pennant', source: 'landing_portal' })
+            });
+            if (res.ok) {
+              status.style.display = 'block';
+              status.style.color = '#4ade80';
+              status.textContent = '✓ Subscribed. You will be notified on new releases.';
+              emailInput.value = '';
+              btn.textContent = 'Saved';
+            } else {
+              throw new Error('Server status ' + res.status);
+            }
+          } catch (err) {
+            status.style.display = 'block';
+            status.style.color = '#f87171';
+            status.textContent = 'Unable to reach relay. Please try again later.';
+            btn.disabled = false;
+            btn.textContent = 'Notify Me';
+          }
+        }
+      </script>
+
+  </section>
+
+  <section class="grid">
+    <div class="card">
+      <div class="card-title">// UNIFIED PROTOCOL BUS</div>
+      <div class="card-p">Direct dispatch for Bluesky, Mastodon, Nostr, and Matrix. Each network keeps its own length limit, thread split, and mention handling.</div>
+    </div>
+    <div class="card">
+      <div class="card-title">// MEDIA AIRLOCK PIPELINE</div>
+      <div class="card-p">Drop media to pre-stage on this workstation. Pennant computes SHA-256 hashes and BlurHash placeholders locally, then uploads straight to the protocol host.</div>
+    </div>
+    <div class="card">
+      <div class="card-title">// SQLITE WAL DURABILITY</div>
+      <div class="card-p">Scheduled transmissions and outbox receipts survive machine reboots. Embedded SQLite WAL engine executes automated exponential backoff across 5 retry attempts on transient network failures.</div>
+    </div>
+  </section>
+
+    <!-- FAQ Section (Layline Digital Brand System) -->
+  <section id="faq" style="max-width: 900px; margin: 60px auto; padding: 0 20px;">
+    <div style="text-align: center; margin-bottom: 40px;">
+      <h2 style="font-family: 'Montserrat', sans-serif; font-size: 28px; font-weight: 800; letter-spacing: 0.05em; color: #ffffff; text-transform: uppercase; margin-bottom: 10px;">
+        Frequently Asked Questions
+      </h2>
+      <div style="width: 80px; height: 3px; background-color: #F6C343; margin: 0 auto 16px auto; border-radius: 2px;"></div>
+      <p style="color: #94a3b8; font-size: 15px; margin: 0;">Everything you need to know about Pennant Hoist and local protocol broadcasting.</p>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 16px;">
+      <details style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
+        <summary style="font-weight: 700; color: #ffffff; font-size: 16px; outline: none; list-style: none; display: flex; justify-content: space-between; align-items: center;">
+          Does Pennant Hoist require running an external server or cloud database?
+          <span style="color: #F6C343; font-size: 18px;">+</span>
+        </summary>
+        <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6; margin: 14px 0 0 0;">
+          No. Pennant Hoist is strictly <strong>local-first</strong>. It runs on your workstation loopback (<code>127.0.0.1:7420</code>) or directly inside the native Windows desktop binary. All scheduled broadcasts, column states, and feed caches are stored in an embedded SQLite WAL database on your local disk.
+        </p>
+      </details>
+
+      <details style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
+        <summary style="font-weight: 700; color: #ffffff; font-size: 16px; outline: none; list-style: none; display: flex; justify-content: space-between; align-items: center;">
+          Where are my private keys and app passwords stored?
+          <span style="color: #F6C343; font-size: 18px;">+</span>
+        </summary>
+        <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6; margin: 14px 0 0 0;">
+          Private keys stay on this workstation. Bluesky app passwords, Mastodon access tokens, and Nostr nsec keys remain in the local keystore. Page view counts use the first-party /stats proxy and do not receive those credentials.
+        </p>
+      </details>
+
+      <details style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
+        <summary style="font-weight: 700; color: #ffffff; font-size: 16px; outline: none; list-style: none; display: flex; justify-content: space-between; align-items: center;">
+          How does multi-protocol broadcasting handle character limits?
+          <span style="color: #F6C343; font-size: 18px;">+</span>
+        </summary>
+        <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6; margin: 14px 0 0 0;">
+          The composer checks each network as you type. Bluesky allows 300 graphemes, Mastodon 500 characters, Nostr 1000 characters, and Matrix 4000 characters. Pennant warns you before a payload is queued.
+        </p>
+      </details>
+
+      <details style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
+        <summary style="font-weight: 700; color: #ffffff; font-size: 16px; outline: none; list-style: none; display: flex; justify-content: space-between; align-items: center;">
+          How do image and video uploads work without cloud bandwidth fees?
+          <span style="color: #F6C343; font-size: 18px;">+</span>
+        </summary>
+        <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6; margin: 14px 0 0 0;">
+          Through the <strong>Media Airlock</strong>. Attachments are hashed with SHA-256 and uploaded from this workstation to the Bluesky PDS, Mastodon media storage, Blossom, or Matrix MXC.
+        </p>
+      </details>
+    </div>
+  </section>
+<footer>
+    <div>Alan Woodyard / Layline Digital &copy; 2026 // MIT License</div>
+    <div>NIP-05: pennant@laylinedigital.com</div>
+  </footer>
+
+  <script>
+    (function() {
+      // 1. Variant Content Definitions
+      const variants = {
+        'A': {
+          tag: 'MULTI-PROTOCOL BROADCASTING & OPERATIONS',
+          headline: 'Mission control for the open social web.',
+          subtitle: 'Broadcast, schedule, and monitor Bluesky, Mastodon, Nostr, and Matrix from one local deck. Install the desktop app or open the browser deck.'
+        },
+        'B': {
+          tag: 'UNIFIED COMMAND DECK',
+          headline: 'One deck. Every open network.',
+          subtitle: 'Scheduled publishing across Bluesky, Mastodon, Nostr, and Matrix. Concurrent dispatch, local media staging, and a durable queue for one operator or a small team.'
+        }
+      };
+
+      // 2. Resolve Active Variant (URL override ?v=a or ?v=b, then localStorage, else 50/50 split)
+      const urlParams = new URLSearchParams(window.location.search);
+      let v = (urlParams.get('v') || '').toUpperCase();
+      if (v !== 'A' && v !== 'B') {
+        v = localStorage.getItem('pennant_variant');
+        if (v !== 'A' && v !== 'B') {
+          v = Math.random() < 0.5 ? 'A' : 'B';
+        }
+      }
+      localStorage.setItem('pennant_variant', v);
+
+      // 3. Inject Variant Content
+      const data = variants[v];
+      document.getElementById('hero-tag').innerText = data.tag;
+      document.getElementById('hero-headline').innerText = data.headline;
+      document.getElementById('hero-subtitle').innerText = data.subtitle;
+      
+
+      // 4. Tag Outbound Links with Variant Attribution
+      document.querySelectorAll('.track-link').forEach(link => {
+        try {
+          const u = new URL(link.href, window.location.origin);
+          u.searchParams.set('pitch', 'variant-' + v.toLowerCase());
+          link.href = u.toString();
+        } catch (e) {}
+      });
+
+      function pennantCheckoutRoute(platform, storefront, tier) {
+        var code = String(storefront || '').trim().toUpperCase();
+        var url = 'https://pennant.laylinedigital.com/buy?tier=' + encodeURIComponent(tier);
+        if (platform === 'ios' && (code === 'US' || code === 'USA')) {
+          return { channel: 'safari', commissionRate: 0, webLinked: true, url: url };
+        }
+        if (platform === 'web' || platform === 'desktop') {
+          return { channel: 'web', commissionRate: 0, webLinked: true, url: url };
+        }
+        return { channel: 'store', commissionRate: null, webLinked: false, url: null };
+      }
+
+      var checkoutParams = new URLSearchParams(window.location.search);
+      var checkoutPlatform = (checkoutParams.get('platform') || 'web').toLowerCase();
+      var checkoutStorefront = checkoutParams.get('storefront') || checkoutParams.get('skstorefront') || '';
+      var iosNote = document.getElementById('ios-checkout-note');
+      if (iosNote) {
+        iosNote.setAttribute('data-ios-us-channel', 'safari');
+        iosNote.setAttribute('data-ios-us-commission', '0');
+        iosNote.setAttribute('data-ios-usa-channel', 'safari');
+        iosNote.setAttribute('data-ios-usa-commission', '0');
+      }
+      document.querySelectorAll('[data-checkout-tier]').forEach(function(link) {
+        var tier = link.getAttribute('data-checkout-tier');
+        var us = pennantCheckoutRoute('ios', 'US', tier);
+        var usa = pennantCheckoutRoute('ios', 'USA', tier);
+        var route = pennantCheckoutRoute(checkoutPlatform, checkoutStorefront, tier);
+        link.setAttribute('data-ios-us-channel', us.channel);
+        link.setAttribute('data-ios-us-commission', String(us.commissionRate));
+        link.setAttribute('data-ios-usa-channel', usa.channel);
+        link.setAttribute('data-ios-usa-commission', String(usa.commissionRate));
+        link.setAttribute('data-channel', route.channel);
+        link.setAttribute('data-commission', route.commissionRate === null ? '' : String(route.commissionRate));
+        if (route.url) link.setAttribute('href', route.url);
+      });
+    })();
+  </script>
+</body>
+</html>

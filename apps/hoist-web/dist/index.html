@@ -190,9 +190,14 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   <meta property="og:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://app.pennant.laylinedigital.com" />
-  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Pennant Hoist: Operations Deck" />
   <meta name="twitter:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
+  <meta name="twitter:image" content="https://pennant.laylinedigital.com/og-image.png" />
+  <meta property="og:image" content="https://pennant.laylinedigital.com/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Pennant Social local command deck by Alan Woodyard" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2172,9 +2177,26 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
                 DROP IMAGE OR VIDEO TO ATTACH
               </div>
             </div>
-            <div id="attribution-badge-row" style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:6px; padding:6px 8px; border:1px solid #1e293b; background:#0c1018; border-radius:3px;">
-              <span style="font-family:var(--font-mono); font-size:11px; color:#cbd5e1;">via Pennant by Alan Woodyard</span>
+            <div id="attribution-badge-row" data-attribution="posted-using-pennant" style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px; margin-top:6px; padding:6px 8px; border:1px solid #1e293b; background:#0c1018; border-radius:3px;">
+              <div style="display:flex; flex-direction:column; gap:4px; min-width:0;">
+                <span id="attribution-label" style="font-family:var(--font-mono); font-size:11px; color:#cbd5e1;">Posted using @Pennant</span>
+                <ul id="attribution-handles" style="list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:2px;">
+                  <li data-protocol="bluesky"><span style="color:#94a3b8;">Bluesky</span> <span style="font-family:var(--font-mono); font-size:11px; color:#cbd5e1;">@pennant.laylinedigital.com</span></li>
+                  <li data-protocol="mastodon"><span style="color:#94a3b8;">Mastodon</span> <span style="font-family:var(--font-mono); font-size:11px; color:#cbd5e1;">@pennant@social.pennant.laylinedigital.com</span></li>
+                  <li data-protocol="nostr"><span style="color:#94a3b8;">Nostr</span> <span style="font-family:var(--font-mono); font-size:11px; color:#cbd5e1; word-break:break-all;">nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m</span></li>
+                  <li data-protocol="matrix"><span style="color:#94a3b8;">Matrix</span> <span style="font-family:var(--font-mono); font-size:11px; color:#cbd5e1;">@pennant:laylinedigital.com</span></li>
+                </ul>
+                <span id="attribution-author" style="font-family:var(--font-mono); font-size:11px; color:#94a3b8;">Alan Woodyard</span>
+              </div>
               <button type="button" id="btn-dismiss-attribution" style="background:#1e2638; border:1px solid #3b4b6b; color:#cbd5e1; font-family:var(--font-col-header); font-size:10px; font-weight:700; padding:4px 8px; border-radius:2px; cursor:pointer;">REMOVE FROM THIS POST</button>
+            </div>
+            <div id="checkout-offers" data-baseline="free-local" style="display:flex; flex-direction:column; gap:6px; margin-top:8px; padding:8px; border:1px solid #1e293b; background:#0c1018; border-radius:3px;">
+              <span style="font-family:var(--font-mono); font-size:11px; color:#94a3b8;">Baseline posting stays free on this workstation.</span>
+              <span style="display:flex; flex-wrap:wrap; gap:8px;">
+                <a id="checkout-studio" data-checkout-tier="pennant-studio" href="https://pennant.laylinedigital.com/buy?tier=pennant-studio" target="_blank" rel="noopener noreferrer" style="background:#e0562d; color:#fff; text-decoration:none; font-family:var(--font-mono); font-size:11px; font-weight:700; padding:6px 10px; border-radius:3px;">Studio ($49/yr)</a>
+                <a id="checkout-agency" data-checkout-tier="pennant-agency" href="https://pennant.laylinedigital.com/buy?tier=pennant-agency" target="_blank" rel="noopener noreferrer" style="background:#e0562d; color:#fff; text-decoration:none; font-family:var(--font-mono); font-size:11px; font-weight:700; padding:6px 10px; border-radius:3px;">Agency ($149/yr, 5 seats)</a>
+              </span>
+              <span id="ios-checkout-note" style="font-family:var(--font-mono); font-size:11px; color:#94a3b8;">US iOS checkout for these seats opens in Safari.</span>
             </div>
 
             
@@ -2721,6 +2743,46 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
     row.style.display = show ? 'flex' : 'none';
   }
 
+  function pennantCheckoutRoute(platform, storefront, tier) {
+    var code = String(storefront || '').trim().toUpperCase();
+    var url = 'https://pennant.laylinedigital.com/buy?tier=' + encodeURIComponent(tier);
+    if (platform === 'ios' && (code === 'US' || code === 'USA')) {
+      return { channel: 'safari', commissionRate: 0, webLinked: true, url: url };
+    }
+    if (platform === 'web' || platform === 'desktop') {
+      return { channel: 'web', commissionRate: 0, webLinked: true, url: url };
+    }
+    return { channel: 'store', commissionRate: null, webLinked: false, url: null };
+  }
+
+  function stampCheckoutOffers() {
+    var params = new URLSearchParams(window.location.search);
+    var platform = (params.get('platform') || 'web').toLowerCase();
+    var storefront = params.get('storefront') || params.get('skstorefront') || '';
+    var note = document.getElementById('ios-checkout-note');
+    var usNote = pennantCheckoutRoute('ios', 'US', 'pennant-studio');
+    var usaNote = pennantCheckoutRoute('ios', 'USA', 'pennant-studio');
+    if (note) {
+      note.setAttribute('data-ios-us-channel', usNote.channel);
+      note.setAttribute('data-ios-us-commission', String(usNote.commissionRate));
+      note.setAttribute('data-ios-usa-channel', usaNote.channel);
+      note.setAttribute('data-ios-usa-commission', String(usaNote.commissionRate));
+    }
+    document.querySelectorAll('[data-checkout-tier]').forEach(function(link) {
+      var tier = link.getAttribute('data-checkout-tier');
+      var us = pennantCheckoutRoute('ios', 'US', tier);
+      var usa = pennantCheckoutRoute('ios', 'USA', tier);
+      var route = pennantCheckoutRoute(platform, storefront, tier);
+      link.setAttribute('data-ios-us-channel', us.channel);
+      link.setAttribute('data-ios-us-commission', String(us.commissionRate));
+      link.setAttribute('data-ios-usa-channel', usa.channel);
+      link.setAttribute('data-ios-usa-commission', String(usa.commissionRate));
+      link.setAttribute('data-channel', route.channel);
+      link.setAttribute('data-commission', route.commissionRate === null ? '' : String(route.commissionRate));
+      if (route.url) link.setAttribute('href', route.url);
+    });
+  }
+
   // Global Composer Cleanup & Reset
   window.resetComposerState = function() {
     window.currentStagedMedia = null;
@@ -2757,6 +2819,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
     }
     window.pennantAttributionDismissed = false;
     refreshAttributionBadgeRow();
+    stampCheckoutOffers();
   };
 var composerDrawer = window.composerDrawer || document.getElementById('composer-drawer');
     const settingsDrawer = document.getElementById('settings-drawer');
@@ -2786,9 +2849,11 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
       dismissAttributionBtn.addEventListener('click', () => {
         window.pennantAttributionDismissed = true;
         refreshAttributionBadgeRow();
+    stampCheckoutOffers();
       });
     }
     refreshAttributionBadgeRow();
+    stampCheckoutOffers();
     document.getElementById('btn-close-settings').addEventListener('click', () => {
       settingsDrawer.style.display = 'none';
     });

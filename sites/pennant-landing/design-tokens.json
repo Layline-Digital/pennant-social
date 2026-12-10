@@ -1,0 +1,14 @@
+{
+  "name": "pennant-landing",
+  "cssCustomProperties": {
+    "--bg": "#0b0d11",
+    "--card": "#131720",
+    "--border": "#222938",
+    "--border-bright": "#384257",
+    "--accent": "#e0562d",
+    "--accent-glow": "rgba(224, 86, 45, 0.4)",
+    "--green": "#2cee88",
+    "--text-main": "#f1f5f9",
+    "--text-sub": "#94a3b8"
+  }
+}
