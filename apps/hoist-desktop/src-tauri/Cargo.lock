@@ -149,6 +149,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bosun-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.21.7",
+ "ed25519-dalek",
+ "sha2",
+]
+
+[[package]]
 name = "brotli"
 version = "9.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2227,10 +2236,9 @@ name = "pennant-social"
 version = "0.3.0"
 dependencies = [
  "base64 0.21.7",
- "ed25519-dalek",
+ "bosun-core",
  "serde",
  "serde_json",
- "sha2",
  "tauri",
  "tauri-build",
  "unicode-segmentation",

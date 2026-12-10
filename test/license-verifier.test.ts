@@ -115,6 +115,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const vectors = JSON.parse(fs.readFileSync(path.join(root, 'packages/core/fixtures/canonical-vectors.json'), 'utf8'));
 assert.strictEqual(vectors.attribution, 'Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>');
 assert.strictEqual(vectors.attribution.includes('Alan Woodyard'), true);
+assert.strictEqual(vectors.attribution.includes('Meridian'), false);
+assert.strictEqual(vectors.sha256ChunkBytes, 65536);
 
 for (const vector of vectors.sha256) {
   const material = vector.utf8 !== undefined

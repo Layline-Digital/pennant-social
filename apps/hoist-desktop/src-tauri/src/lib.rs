@@ -1,34 +1,27 @@
 ﻿//! Local workstation commands for Pennant Social.
 //!
 //! These commands hash media, check queued posts, and verify Ed25519
-//! entitlements on this machine. File and byte hashes use streaming SHA-256.
-//! The number of bytes fed to the hasher is checked against a second read.
-//! Baseline local posting, the Agency seat cap, and US iOS Safari checkout
-//! stay in the TypeScript entitlement rules.
+//! entitlements on this machine. File and byte hashes call bosun-core,
+//! which reads 64 KiB at a time and checks that length against a second read.
+//! Grapheme and UTF-16 protocol limits stay in this crate. Baseline local
+//! posting, the Agency seat cap, and US iOS Safari checkout stay in the
+//! TypeScript entitlement rules.
 //!
 //! Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
 
-use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use unicode_segmentation::UnicodeSegmentation;
 
-const HASH_CHUNK_BYTES: usize = 65536;
 const AGENCY_MAX_SEATS: i64 = 5;
 const STUDIO_MAX_SEATS: i64 = 1;
 const BASELINE_MAX_SEATS: i64 = 1;
 const STUDIO_PRICE_USD: i64 = 49;
 const AGENCY_PRICE_USD: i64 = 149;
 const OFFLINE_GRACE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
-const ED25519_SPKI_PREFIX: &[u8] = &[
-    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
-];
 
 struct TierCatalog {
     price: i64,
@@ -124,30 +117,19 @@ pub struct EntitlementCheck {
     pub self_hosted: bool,
 }
 
-fn verify_read_back_len(hashed_len: u64, read_back_len: u64) -> Result<(), String> {
-    if hashed_len != read_back_len {
-        return Err("Read-back length does not match hashed length".to_string());
+fn to_media_hash(digest: bosun_core::ContentDigest) -> MediaHash {
+    MediaHash {
+        sha256: digest.sha256,
+        bytes: digest.bytes,
     }
-    Ok(())
+}
+
+fn verify_read_back_len(hashed_len: u64, read_back_len: u64) -> Result<(), String> {
+    bosun_core::verify_read_back_len(hashed_len, read_back_len)
 }
 
 pub fn hash_bytes_checked(bytes: &[u8]) -> Result<MediaHash, String> {
-    let mut hasher = Sha256::new();
-    let mut streamed: u64 = 0;
-    for chunk in bytes.chunks(HASH_CHUNK_BYTES) {
-        hasher.update(chunk);
-        streamed += chunk.len() as u64;
-    }
-    let mut read_back: u64 = 0;
-    for chunk in bytes.chunks(HASH_CHUNK_BYTES) {
-        read_back += chunk.len() as u64;
-    }
-    verify_read_back_len(streamed, read_back)?;
-    verify_read_back_len(streamed, bytes.len() as u64)?;
-    Ok(MediaHash {
-        sha256: hex_encode(hasher.finalize().as_slice()),
-        bytes: streamed,
-    })
+    bosun_core::hash_bytes_checked(bytes).map(to_media_hash)
 }
 
 pub fn hash_bytes(bytes: &[u8]) -> String {
@@ -157,48 +139,7 @@ pub fn hash_bytes(bytes: &[u8]) -> String {
 }
 
 pub fn hash_file(path: &Path) -> Result<MediaHash, String> {
-    let streamed = hash_file_stream(path)?;
-    let read_back = file_read_back_len(path)?;
-    verify_read_back_len(streamed.bytes, read_back)?;
-    Ok(streamed)
-}
-
-fn hash_file_stream(path: &Path) -> Result<MediaHash, String> {
-    let mut file = File::open(path).map_err(|err| err.to_string())?;
-    let meta = file.metadata().map_err(|err| err.to_string())?;
-    if !meta.is_file() {
-        return Err("Path is not a file".to_string());
-    }
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; HASH_CHUNK_BYTES];
-    let mut total: u64 = 0;
-    loop {
-        let read = file.read(&mut buf).map_err(|err| err.to_string())?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buf[..read]);
-        total += read as u64;
-    }
-    verify_read_back_len(total, meta.len())?;
-    Ok(MediaHash {
-        sha256: hex_encode(hasher.finalize().as_slice()),
-        bytes: total,
-    })
-}
-
-fn file_read_back_len(path: &Path) -> Result<u64, String> {
-    let mut file = File::open(path).map_err(|err| err.to_string())?;
-    let mut buf = [0u8; HASH_CHUNK_BYTES];
-    let mut total: u64 = 0;
-    loop {
-        let read = file.read(&mut buf).map_err(|err| err.to_string())?;
-        if read == 0 {
-            break;
-        }
-        total += read as u64;
-    }
-    Ok(total)
+    bosun_core::hash_file(path).map(to_media_hash)
 }
 
 pub fn inspect_queue_batch(items: &[QueueBatchItem], now_ms: i64) -> QueueBatchReport {
@@ -311,53 +252,8 @@ fn verify_signature(claims: &EntitlementClaims, public_key: Option<&str>) -> Res
     let Some(signature) = claims.signature.as_deref().filter(|value| !value.is_empty()) else {
         return Err("Cryptographic signature mismatch".to_string());
     };
-    let key = load_public_key(public_key.unwrap_or(""))?;
-    let sig = load_signature(signature)?;
     let message = canonical_entitlement(claims);
-    key.verify(message.as_bytes(), &sig)
-        .map_err(|_| "Cryptographic signature mismatch".to_string())
-}
-
-fn load_public_key(material: &str) -> Result<VerifyingKey, String> {
-    let trimmed = material.trim();
-    let raw = if trimmed.contains("BEGIN PUBLIC KEY") {
-        let body: String = trimmed
-            .lines()
-            .filter(|line| !line.contains("BEGIN") && !line.contains("END"))
-            .collect();
-        let der = STANDARD
-            .decode(body.trim())
-            .map_err(|_| "Ed25519 public key required".to_string())?;
-        if der.len() != ED25519_SPKI_PREFIX.len() + 32 || !der.starts_with(ED25519_SPKI_PREFIX) {
-            return Err("Ed25519 public key required".to_string());
-        }
-        der[ED25519_SPKI_PREFIX.len()..].to_vec()
-    } else if trimmed.len() == 64 && trimmed.chars().all(|ch| ch.is_ascii_hexdigit()) {
-        hex_decode(trimmed).ok_or_else(|| "Ed25519 public key required".to_string())?
-    } else {
-        return Err("Ed25519 public key required".to_string());
-    };
-    let bytes: [u8; 32] = raw
-        .as_slice()
-        .try_into()
-        .map_err(|_| "Ed25519 public key required".to_string())?;
-    VerifyingKey::from_bytes(&bytes).map_err(|_| "Ed25519 public key required".to_string())
-}
-
-fn load_signature(signature: &str) -> Result<Signature, String> {
-    let trimmed = signature.trim();
-    let bytes = if trimmed.len() == 128 && trimmed.chars().all(|ch| ch.is_ascii_hexdigit()) {
-        hex_decode(trimmed).ok_or_else(|| "Cryptographic signature mismatch".to_string())?
-    } else {
-        let decoded = STANDARD
-            .decode(trimmed)
-            .map_err(|_| "Cryptographic signature mismatch".to_string())?;
-        if decoded.len() != 64 {
-            return Err("Cryptographic signature mismatch".to_string());
-        }
-        decoded
-    };
-    Signature::from_slice(&bytes).map_err(|_| "Cryptographic signature mismatch".to_string())
+    bosun_core::verify_ed25519(public_key.unwrap_or(""), message.as_bytes(), signature)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -499,41 +395,6 @@ fn days_from_civil(year: i32, month: i32, day: i32) -> Option<i64> {
     Some(era as i64 * 146_097 + day_of_era as i64 - 719_468)
 }
 
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push(HEX[(byte >> 4) as usize] as char);
-        out.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    out
-}
-
-fn hex_decode(input: &str) -> Option<Vec<u8>> {
-    let bytes = input.as_bytes();
-    if bytes.len() % 2 != 0 {
-        return None;
-    }
-    let mut out = Vec::with_capacity(bytes.len() / 2);
-    let mut index = 0;
-    while index < bytes.len() {
-        let hi = hex_val(bytes[index])?;
-        let lo = hex_val(bytes[index + 1])?;
-        out.push((hi << 4) | lo);
-        index += 2;
-    }
-    Some(out)
-}
-
-fn hex_val(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
 #[tauri::command]
 fn hash_media_sha256(bytes_base64: String) -> Result<MediaHash, String> {
     let bytes = STANDARD
@@ -577,11 +438,14 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
     use std::io::Write;
 
     #[derive(Debug, Deserialize)]
     struct CanonicalVectors {
         attribution: String,
+        #[serde(rename = "sha256ChunkBytes")]
+        sha256_chunk_bytes: u64,
         sha256: Vec<ShaVector>,
         ed25519: EdVector,
         graphemes: Vec<GraphemeVector>,
@@ -877,6 +741,11 @@ mod tests {
             "Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>"
         );
         assert!(fixture.attribution.contains("Alan Woodyard"));
+        assert!(!fixture.attribution.contains("Meridian"));
+        assert_eq!(
+            fixture.sha256_chunk_bytes as usize,
+            bosun_core::HASH_CHUNK_BYTES
+        );
 
         for vector in &fixture.sha256 {
             let material = sha_material(vector);
