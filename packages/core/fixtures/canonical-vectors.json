@@ -1,5 +1,6 @@
 {
   "attribution": "Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>",
+  "sha256ChunkBytes": 65536,
   "sha256": [
     {
       "label": "empty",
