@@ -10,9 +10,14 @@
   <meta property="og:description" content="Desktop and daemon downloads for the Pennant quad-protocol deck. Bluesky, Mastodon, Nostr, and Matrix. By Alan Woodyard." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://pennant.laylinedigital.com/releases" />
-  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Pennant Releases and Distribution Hub" />
   <meta name="twitter:description" content="Desktop and daemon downloads for the Pennant quad-protocol deck. Bluesky, Mastodon, Nostr, and Matrix. By Alan Woodyard." />
+  <meta name="twitter:image" content="https://pennant.laylinedigital.com/og-image.png" />
+  <meta property="og:image" content="https://pennant.laylinedigital.com/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Pennant Social local command deck by Alan Woodyard" />
   <style>
     :root {
       --bg: #090b0e;
@@ -107,6 +112,28 @@
       </div>
     </div>
 
+    <div class="section-title">ANNUAL SEATS</div>
+    <p style="color:var(--muted); font-size:13px; margin:0 0 12px;">Baseline posting stays free on this workstation. Studio and Agency are optional annual seats. US iOS checkout for these seats opens in Safari.</p>
+    <div class="grid">
+      <div class="card">
+        <div>
+          <span class="tag">STUDIO</span>
+          <h3>Studio ($49/yr)</h3>
+          <p>One annual seat for a single operator.</p>
+        </div>
+        <a id="checkout-studio" class="btn checkout-link" data-checkout-tier="pennant-studio" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-studio">Studio ($49/yr)</a>
+      </div>
+      <div class="card">
+        <div>
+          <span class="tag">AGENCY</span>
+          <h3>Agency ($149/yr, 5 seats)</h3>
+          <p>Five annual seats for a small desk.</p>
+        </div>
+        <a id="checkout-agency" class="btn checkout-link" data-checkout-tier="pennant-agency" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-agency">Agency ($149/yr, 5 seats)</a>
+      </div>
+    </div>
+    <p id="ios-checkout-note" style="color:var(--muted); font-size:12px;">US iOS checkout for these seats opens in Safari.</p>
+
     <div class="section-title">MOBILE & FLEET SERVICES</div>
     <div class="grid">
       <div class="card">
@@ -127,6 +154,48 @@
       </div>
     </div>
 
+    <script>
+      (function() {
+        function pennantCheckoutRoute(platform, storefront, tier) {
+          var code = String(storefront || '').trim().toUpperCase();
+          var checkoutLinks = {
+            'pennant-studio': 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-studio',
+            'pennant-agency': 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-agency'
+          };
+          var url = checkoutLinks[tier] || checkoutLinks['pennant-studio'];
+          if (platform === 'ios' && (code === 'US' || code === 'USA')) {
+            return { channel: 'safari', commissionRate: 0, webLinked: true, url: url };
+          }
+          if (platform === 'web' || platform === 'desktop') {
+            return { channel: 'web', commissionRate: 0, webLinked: true, url: url };
+          }
+          return { channel: 'store', commissionRate: null, webLinked: false, url: null };
+        }
+        var params = new URLSearchParams(window.location.search);
+        var platform = (params.get('platform') || 'web').toLowerCase();
+        var storefront = params.get('storefront') || params.get('skstorefront') || '';
+        var note = document.getElementById('ios-checkout-note');
+        if (note) {
+          note.setAttribute('data-ios-us-channel', 'safari');
+          note.setAttribute('data-ios-us-commission', '0');
+          note.setAttribute('data-ios-usa-channel', 'safari');
+          note.setAttribute('data-ios-usa-commission', '0');
+        }
+        document.querySelectorAll('[data-checkout-tier]').forEach(function(link) {
+          var tier = link.getAttribute('data-checkout-tier');
+          var us = pennantCheckoutRoute('ios', 'US', tier);
+          var usa = pennantCheckoutRoute('ios', 'USA', tier);
+          var route = pennantCheckoutRoute(platform, storefront, tier);
+          link.setAttribute('data-ios-us-channel', us.channel);
+          link.setAttribute('data-ios-us-commission', String(us.commissionRate));
+          link.setAttribute('data-ios-usa-channel', usa.channel);
+          link.setAttribute('data-ios-usa-commission', String(usa.commissionRate));
+          link.setAttribute('data-channel', route.channel);
+          link.setAttribute('data-commission', route.commissionRate === null ? '' : String(route.commissionRate));
+          if (route.url) link.setAttribute('href', route.url);
+        });
+      })();
+    </script>
     <div class="footer">
       <p>Source code and commit hashes archived on <a href="https://github.com/Layline-Digital/pennant-social" style="color:var(--text);">GitHub</a> under the MIT License. Author: Alan Woodyard.</p>
     </div>

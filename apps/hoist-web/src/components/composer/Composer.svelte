@@ -47,6 +47,7 @@
           { profileId: 'default', protocol: 'bluesky' },
           { profileId: 'default', protocol: 'mastodon' },
           { profileId: 'default', protocol: 'nostr' },
+          { profileId: 'default', protocol: 'matrix' },
         ],
     appendAttributionBadge: storedAttributionBadge(),
   });
@@ -178,7 +179,7 @@
   }
 </script>
 
-<div class="hoist-composer-shell">
+<div class="hoist-composer-shell" data-composer="svelte">
   <!-- Top Bar: Target Network Selector & Status Counters -->
   <header class="composer-header">
     <div class="target-pills-row">
@@ -298,9 +299,17 @@
   </div>
 
   {#if snapshot.attributionIncluded}
-    <div class="attribution-row">
+    <div class="attribution-row" data-attribution="posted-using-pennant">
       <span class="attribution-copy">
         <span>{snapshot.attributionLabel}</span>
+        <ul class="attribution-handles">
+          {#each snapshot.attributionHandles as handle}
+            <li data-protocol={handle.protocol}>
+              <span class="handle-name">{handle.name}</span>
+              <span class="handle-label">{handle.label}</span>
+            </li>
+          {/each}
+        </ul>
         <span class="attribution-author">{snapshot.attributionAuthor}</span>
       </span>
       <button type="button" class="btn-secondary" on:click={dismissAttribution}>
@@ -308,6 +317,30 @@
       </button>
     </div>
   {/if}
+
+  <section class="checkout-row" data-baseline="free-local" aria-label="Annual seats">
+    <p class="checkout-baseline">Baseline posting stays free on this workstation.</p>
+    <div class="checkout-links">
+      {#each snapshot.checkoutOffers as offer}
+        <a
+          class="checkout-link"
+          href={offer.href}
+          data-checkout-tier={offer.tier}
+          data-price={offer.priceLabel}
+          data-seats={offer.seats}
+          data-channel="web"
+          data-commission="0"
+          data-ios-us-channel={offer.iosUs.channel}
+          data-ios-us-commission={offer.iosUs.commissionRate}
+          data-ios-usa-channel={offer.iosUsa.channel}
+          data-ios-usa-commission={offer.iosUsa.commissionRate}
+          target="_blank"
+          rel="noopener noreferrer"
+        >{offer.linkText}</a>
+      {/each}
+    </div>
+    <p class="checkout-ios">US iOS checkout for these seats opens in Safari.</p>
+  </section>
 
   <!-- Media Airlock Dropzone & Staged Asset Bounding Boxes (Zero-CLS) -->
   <div
@@ -596,6 +629,59 @@
 
   .attribution-author {
     color: #94a3b8;
+  }
+
+  .attribution-handles {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .handle-name {
+    color: #94a3b8;
+    margin-right: 6px;
+  }
+
+  .handle-label {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    word-break: break-all;
+  }
+
+  .checkout-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0 14px 8px;
+    padding: 8px;
+    border: 1px solid #1e293b;
+    background: #111827;
+    border-radius: 4px;
+  }
+
+  .checkout-baseline,
+  .checkout-ios {
+    margin: 0;
+    font-size: 12px;
+    color: #94a3b8;
+  }
+
+  .checkout-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .checkout-link {
+    background: #e0562d;
+    color: #fff;
+    text-decoration: none;
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 700;
   }
 
   .textarea-container {

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#0b0d11"/>
+  <rect width="14" height="630" fill="#e0562d"/>
+  <polygon points="72.0,78.0 136.0,110.0 72.0,142.0 88.0,110.0" fill="#e0562d"/>
+  <text x="160" y="124" fill="#f1f5f9" font-family="Segoe UI, sans-serif" font-size="54" font-weight="700" letter-spacing="4">PENNANT</text>
+  <text x="72" y="230" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="28">Local command deck for Bluesky, Mastodon, Nostr, and Matrix</text>
+  <rect x="72" y="292" width="180" height="52" rx="4" fill="#131720" stroke="#222938"/><text x="162" y="324" text-anchor="middle" fill="#f1f5f9" font-family="Segoe UI, sans-serif" font-size="22" font-weight="700">Bluesky</text><rect x="268" y="292" width="180" height="52" rx="4" fill="#131720" stroke="#222938"/><text x="358" y="324" text-anchor="middle" fill="#f1f5f9" font-family="Segoe UI, sans-serif" font-size="22" font-weight="700">Mastodon</text><rect x="464" y="292" width="180" height="52" rx="4" fill="#131720" stroke="#222938"/><text x="554" y="324" text-anchor="middle" fill="#f1f5f9" font-family="Segoe UI, sans-serif" font-size="22" font-weight="700">Nostr</text><rect x="660" y="292" width="180" height="52" rx="4" fill="#131720" stroke="#222938"/><text x="750" y="324" text-anchor="middle" fill="#f1f5f9" font-family="Segoe UI, sans-serif" font-size="22" font-weight="700">Matrix</text>
+  <text x="72" y="430" fill="#2cee88" font-family="Segoe UI, sans-serif" font-size="24" font-weight="700">Posted using @Pennant</text>
+  <text x="72" y="492" fill="#f1f5f9" font-family="Consolas, monospace" font-size="22">pennant.laylinedigital.com</text>
+  <text x="72" y="540" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="20">Alan Woodyard</text>
+</svg>

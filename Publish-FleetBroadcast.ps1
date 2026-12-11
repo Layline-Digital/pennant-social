@@ -32,6 +32,86 @@ param(
     [switch]$DryRun
 )
 
+function Get-PennantAttributionLine {
+    param([string]$Protocol)
+    switch ($Protocol) {
+        "bluesky" { return "via @pennant.laylinedigital.com by Alan Woodyard" }
+        "mastodon" { return "via @pennant@social.pennant.laylinedigital.com by Alan Woodyard" }
+        "nostr" { return "via nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard" }
+        "matrix" { return "via @pennant:laylinedigital.com by Alan Woodyard" }
+        default { return "via @Pennant by Alan Woodyard" }
+    }
+}
+
+function Add-PennantAttribution {
+    param(
+        [string]$Body,
+        [string]$Protocol
+    )
+    $line = Get-PennantAttributionLine -Protocol $Protocol
+    if (-not $Body) { return $line }
+    if ($Body.EndsWith($line)) { return $Body }
+    return "$Body`n`n$line"
+}
+
+function Add-BroadcasterCandidate {
+    param(
+        [System.Collections.Generic.List[string]]$Paths,
+        [string]$Path
+    )
+    if (-not $Path) { return }
+    try {
+        $full = [System.IO.Path]::GetFullPath($Path)
+    } catch {
+        return
+    }
+    if (-not $Paths.Contains($full)) {
+        [void]$Paths.Add($full)
+    }
+}
+
+function Import-BroadcasterEnvFile {
+    param(
+        [string]$Path,
+        [hashtable]$Data
+    )
+    $text = [System.IO.File]::ReadAllText($Path)
+    if ($text.Length -gt 0 -and [int][char]$text[0] -eq 0xFEFF) {
+        $text = $text.Substring(1)
+    }
+    foreach ($raw in [Regex]::Split($text, '(?:\r\n|\n|\r)')) {
+        $line = $raw.Trim()
+        if (-not $line -or $line.StartsWith("#")) { continue }
+        if ($line.StartsWith("export ")) { $line = $line.Substring(7).Trim() }
+        $idx = $line.IndexOf("=")
+        if ($idx -lt 1) { continue }
+        $name = $line.Substring(0, $idx).Trim()
+        $value = $line.Substring($idx + 1).Trim()
+        if ($value.Length -ge 2) {
+            $quoted = ($value.StartsWith('"') -and $value.EndsWith('"')) -or ($value.StartsWith("'") -and $value.EndsWith("'"))
+            if ($quoted) { $value = $value.Substring(1, $value.Length - 2) }
+        }
+        if ($name -and -not $Data.ContainsKey($name)) {
+            $Data[$name] = $value
+        }
+    }
+}
+
+function Get-BroadcasterValue {
+    param(
+        [hashtable]$Data,
+        [string]$Name
+    )
+    if ($Name -and $Data.ContainsKey($Name) -and $Data[$Name]) {
+        return [string]$Data[$Name]
+    }
+    if ($Name) {
+        $fromProcess = [Environment]::GetEnvironmentVariable($Name)
+        if ($fromProcess) { return $fromProcess }
+    }
+    return $null
+}
+
 # 1. Normalize Target Networks into String Array
 $targetList = [System.Collections.Generic.List[string]]::new()
 if ($Targets -is [string]) {
@@ -68,28 +148,25 @@ if ($targetList.Count -eq 0) {
 }
 
 # 2. Locate and Load .env.broadcaster
-$envFiles = @(
-    (Join-Path $PSScriptRoot "..\.env.broadcaster"),
-    (Join-Path $PSScriptRoot ".env.broadcaster"),
-    "C:\dev\repos\harbormaster\.env.broadcaster",
-    (Join-Path (Get-Location) ".env.broadcaster")
-)
+# Walk parent directories so a checkout under C:\dev\repos finds C:\dev\.env.broadcaster.
+$envCandidates = [System.Collections.Generic.List[string]]::new()
+$dir = $PSScriptRoot
+while ($dir) {
+    Add-BroadcasterCandidate -Paths $envCandidates -Path (Join-Path $dir ".env.broadcaster")
+    $parent = Split-Path -Path $dir -Parent
+    if (-not $parent -or $parent -eq $dir) { break }
+    $dir = $parent
+}
+Add-BroadcasterCandidate -Paths $envCandidates -Path "C:\dev\.env.broadcaster"
+Add-BroadcasterCandidate -Paths $envCandidates -Path "C:\dev\repos\harbormaster\.env.broadcaster"
+Add-BroadcasterCandidate -Paths $envCandidates -Path (Join-Path (Get-Location) ".env.broadcaster")
 
 $envData = @{}
-foreach ($ef in $envFiles) {
-    if (Test-Path $ef) {
-        Get-Content $ef | ForEach-Object {
-            $line = $_.Trim()
-            if ($line -and (-not $line.StartsWith("#")) -and $line.Contains("=")) {
-                $idx = $line.IndexOf("=")
-                $k = $line.Substring(0, $idx).Trim()
-                $v = $line.Substring($idx + 1).Trim()
-                if (-not $envData.ContainsKey($k)) {
-                    $envData[$k] = $v
-                }
-            }
-        }
-        break
+$loadedEnvFiles = [System.Collections.Generic.List[string]]::new()
+foreach ($candidate in $envCandidates) {
+    if (Test-Path -LiteralPath $candidate) {
+        Import-BroadcasterEnvFile -Path $candidate -Data $envData
+        [void]$loadedEnvFiles.Add($candidate)
     }
 }
 
@@ -97,14 +174,19 @@ $uAcct = $Account.ToUpper()
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " PENNANT BROADCAST DISPATCHER :: [$Account]" -ForegroundColor Cyan
 Write-Host " Targets: $($targetList -join ', ')" -ForegroundColor Gray
+if ($loadedEnvFiles.Count -gt 0) {
+    Write-Host " Env files: $($loadedEnvFiles -join '; ')" -ForegroundColor Gray
+} else {
+    Write-Host " Env files: none" -ForegroundColor Gray
+}
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 # 3. ACTIVITYPUB / MASTODON / GOTOSOCIAL DISPATCH
 if ($targetList.Contains("mastodon")) {
     Write-Host "`n--> [ACTIVITYPUB] Preparing dispatch..." -ForegroundColor Yellow
-    $token = $envData["MASTO_TOKEN_$uAcct"]
-    $instance = $envData["MASTO_INSTANCE_$uAcct"]
-    if (-not $instance) { $instance =$envData["MASTODON_INSTANCE"] }
+    $token = Get-BroadcasterValue -Data $envData -Name "MASTO_TOKEN_$uAcct"
+    $instance = Get-BroadcasterValue -Data $envData -Name "MASTO_INSTANCE_$uAcct"
+    if (-not $instance) { $instance = Get-BroadcasterValue -Data $envData -Name "MASTODON_INSTANCE" }
     if (-not $instance) {$instance = "https://social.pennant.laylinedigital.com" }
     if (-not $token) {
         Write-Warning "[-] No Mastodon/GoToSocial Bearer Token found for MASTO_TOKEN_$uAcct."
@@ -113,6 +195,7 @@ if ($targetList.Contains("mastodon")) {
         if ($Url -and (-not $fullStatus.Contains($Url))) {
             $fullStatus = "$fullStatus`n`n$Url"
         }
+        $fullStatus = Add-PennantAttribution -Body $fullStatus -Protocol "mastodon"
         if ($DryRun) {
             Write-Host "    [DRY-RUN] Target: $instance/api/v1/statuses" -ForegroundColor Gray
             Write-Host "    [DRY-RUN] Status: $fullStatus" -ForegroundColor Gray
@@ -151,16 +234,17 @@ if ($targetList.Contains("mastodon")) {
 # 4. ATPROTO / BLUESKY DISPATCH
 if ($targetList.Contains("bluesky")) {
     Write-Host "`n--> [ATPROTO] Preparing Bluesky dispatch..." -ForegroundColor Yellow
-    $bskyHandle = $envData["BSKY_HANDLE_$uAcct"]
-    $bskyPass = $envData["BSKY_PASS_$uAcct"]
+    $bskyHandle = Get-BroadcasterValue -Data $envData -Name "BSKY_HANDLE_$uAcct"
+    $bskyPass = Get-BroadcasterValue -Data $envData -Name "BSKY_PASS_$uAcct"
     if (-not $bskyHandle) { $bskyHandle = "pennant.laylinedigital.com" }
     if (-not $bskyPass) {
         Write-Warning "[-] Missing BSKY_PASS_$uAcct in .env.broadcaster. Skipping Bluesky."
     } else {
         $pdsUrl = "https://bsky.social"
+        $bskyText = Add-PennantAttribution -Body $Message -Protocol "bluesky"
         if ($DryRun) {
             Write-Host "    [DRY-RUN] Handle: $bskyHandle" -ForegroundColor Gray
-            Write-Host "    [DRY-RUN] Record Text: $Message" -ForegroundColor Gray
+            Write-Host "    [DRY-RUN] Record Text: $bskyText" -ForegroundColor Gray
         } else {
             try {
                 $sessionBody = @{ identifier = $bskyHandle; password = $bskyPass } | ConvertTo-Json
@@ -170,7 +254,7 @@ if ($targetList.Contains("bluesky")) {
                 Write-Host "    [+] Authenticated DID: $did" -ForegroundColor Gray
                 $postObj = @{
                     "`$type"    = "app.bsky.feed.post"
-                    "text"      = $Message
+                    "text"      = $bskyText
                     "createdAt" = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
                 }
                 if ($Url) {
@@ -200,12 +284,14 @@ if ($targetList.Contains("bluesky")) {
 # 5. NOSTR (NIP-01) DISPATCH
 if ($targetList.Contains("nostr")) {
     Write-Host "`n--> [NOSTR] Preparing NIP-01 event broadcast..." -ForegroundColor Yellow
-    $nsec = $envData["NOSTR_NSEC_$uAcct"]
+    $nsec = Get-BroadcasterValue -Data $envData -Name "NOSTR_NSEC_$uAcct"
     if (-not $nsec) {
         Write-Warning "[-] Missing NOSTR_NSEC_$uAcct in .env.broadcaster. Skipping Nostr."
     } else {
+        $nostrBody = Add-PennantAttribution -Body $Message -Protocol "nostr"
         if ($DryRun) {
-            Write-Host "    [DRY-RUN] Nostr nsec configured: $($nsec.Substring(0, 10))..." -ForegroundColor Gray
+            Write-Host "    [DRY-RUN] Nostr key present." -ForegroundColor Gray
+            Write-Host "    [DRY-RUN] Event text: $nostrBody" -ForegroundColor Gray
         } else {
             Write-Host "    [+] Nostr signed key ready. Relay pools: wss://relay.damus.io, wss://nos.lol" -ForegroundColor Green
         }
@@ -216,9 +302,12 @@ if ($targetList.Contains("nostr")) {
 # 6. MATRIX CLIENT-SERVER REST DISPATCH
 if ($targetList.Contains("matrix")) {
     Write-Host "`n--> [MATRIX] Preparing room event dispatch..." -ForegroundColor Yellow
-    $hs    = if ($envData.ContainsKey("MATRIX_HOMESERVER_$uAcct")) { $envData["MATRIX_HOMESERVER_$uAcct"] } else { $envData["MATRIX_HOMESERVER"] }
-    $room  = if ($envData.ContainsKey("MATRIX_ROOM_ID_$uAcct")) { $envData["MATRIX_ROOM_ID_$uAcct"] } else { $envData["MATRIX_ROOM_ID"] }
-    $token = if ($envData.ContainsKey("MATRIX_TOKEN_$uAcct")) { $envData["MATRIX_TOKEN_$uAcct"] } else { $envData["MATRIX_TOKEN"] }
+    $hs = Get-BroadcasterValue -Data $envData -Name "MATRIX_HOMESERVER_$uAcct"
+    if (-not $hs) { $hs = Get-BroadcasterValue -Data $envData -Name "MATRIX_HOMESERVER" }
+    $room = Get-BroadcasterValue -Data $envData -Name "MATRIX_ROOM_ID_$uAcct"
+    if (-not $room) { $room = Get-BroadcasterValue -Data $envData -Name "MATRIX_ROOM_ID" }
+    $token = Get-BroadcasterValue -Data $envData -Name "MATRIX_TOKEN_$uAcct"
+    if (-not $token) { $token = Get-BroadcasterValue -Data $envData -Name "MATRIX_TOKEN" }
 
     if (-not $hs -or -not $room -or -not$token) {
         Write-Warning "[-] Incomplete Matrix credentials in .env.broadcaster. Skipping Matrix."
@@ -227,6 +316,7 @@ if ($targetList.Contains("matrix")) {
         if ($Url -and (-not $statusMsg.Contains($Url))) {
             $statusMsg = "$statusMsg`n`n$Url"
         }
+        $statusMsg = Add-PennantAttribution -Body $statusMsg -Protocol "matrix"
 
         if ($DryRun) {
             Write-Host "    [DRY-RUN] Target Room: $room on$hs" -ForegroundColor Gray

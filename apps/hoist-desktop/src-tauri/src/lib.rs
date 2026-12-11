@@ -117,19 +117,36 @@ pub struct EntitlementCheck {
     pub self_hosted: bool,
 }
 
-fn to_media_hash(digest: bosun_core::ContentDigest) -> MediaHash {
+fn to_media_hash(digest: bosun_core::Sha256Digest) -> MediaHash {
     MediaHash {
-        sha256: digest.sha256,
+        sha256: digest.hex,
         bytes: digest.bytes,
     }
 }
 
+fn map_sha_error(err: bosun_core::Sha256Error) -> String {
+    match err {
+        bosun_core::Sha256Error::ByteCountMismatch { .. } => {
+            "Read-back length does not match hashed length".to_string()
+        }
+        other => other.to_string(),
+    }
+}
+
 fn verify_read_back_len(hashed_len: u64, read_back_len: u64) -> Result<(), String> {
-    bosun_core::verify_read_back_len(hashed_len, read_back_len)
+    if hashed_len == read_back_len {
+        return Ok(());
+    }
+    Err(map_sha_error(bosun_core::Sha256Error::ByteCountMismatch {
+        hashed: hashed_len,
+        read_back: read_back_len,
+    }))
 }
 
 pub fn hash_bytes_checked(bytes: &[u8]) -> Result<MediaHash, String> {
-    bosun_core::hash_bytes_checked(bytes).map(to_media_hash)
+    bosun_core::hash_bytes(bytes)
+        .map(to_media_hash)
+        .map_err(map_sha_error)
 }
 
 pub fn hash_bytes(bytes: &[u8]) -> String {
@@ -139,7 +156,9 @@ pub fn hash_bytes(bytes: &[u8]) -> String {
 }
 
 pub fn hash_file(path: &Path) -> Result<MediaHash, String> {
-    bosun_core::hash_file(path).map(to_media_hash)
+    bosun_core::hash_file(path)
+        .map(to_media_hash)
+        .map_err(map_sha_error)
 }
 
 pub fn inspect_queue_batch(items: &[QueueBatchItem], now_ms: i64) -> QueueBatchReport {
@@ -253,7 +272,14 @@ fn verify_signature(claims: &EntitlementClaims, public_key: Option<&str>) -> Res
         return Err("Cryptographic signature mismatch".to_string());
     };
     let message = canonical_entitlement(claims);
-    bosun_core::verify_ed25519(public_key.unwrap_or(""), message.as_bytes(), signature)
+    let key_text = public_key.unwrap_or("").trim();
+    let key = if key_text.contains("BEGIN PUBLIC KEY") {
+        bosun_core::PublicKey::from_spki_pem(key_text)
+    } else {
+        bosun_core::PublicKey::from_hex(key_text)
+    };
+    key.and_then(|parsed| parsed.verify_hex(message.as_bytes(), signature))
+        .map_err(|_| "Cryptographic signature mismatch".to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -744,7 +770,7 @@ mod tests {
         assert!(!fixture.attribution.contains("Meridian"));
         assert_eq!(
             fixture.sha256_chunk_bytes as usize,
-            bosun_core::HASH_CHUNK_BYTES
+            bosun_core::CHUNK_BYTES
         );
 
         for vector in &fixture.sha256 {
