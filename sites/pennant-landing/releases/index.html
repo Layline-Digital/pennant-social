@@ -121,7 +121,7 @@
           <h3>Studio ($49/yr)</h3>
           <p>One annual seat for a single operator.</p>
         </div>
-        <a id="checkout-studio" class="btn checkout-link" data-checkout-tier="pennant-studio" href="https://pennant.laylinedigital.com/buy?tier=pennant-studio">Studio ($49/yr)</a>
+        <a id="checkout-studio" class="btn checkout-link" data-checkout-tier="pennant-studio" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-studio">Studio ($49/yr)</a>
       </div>
       <div class="card">
         <div>
@@ -129,7 +129,7 @@
           <h3>Agency ($149/yr, 5 seats)</h3>
           <p>Five annual seats for a small desk.</p>
         </div>
-        <a id="checkout-agency" class="btn checkout-link" data-checkout-tier="pennant-agency" href="https://pennant.laylinedigital.com/buy?tier=pennant-agency">Agency ($149/yr, 5 seats)</a>
+        <a id="checkout-agency" class="btn checkout-link" data-checkout-tier="pennant-agency" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-agency">Agency ($149/yr, 5 seats)</a>
       </div>
     </div>
     <p id="ios-checkout-note" style="color:var(--muted); font-size:12px;">US iOS checkout for these seats opens in Safari.</p>
@@ -158,7 +158,11 @@
       (function() {
         function pennantCheckoutRoute(platform, storefront, tier) {
           var code = String(storefront || '').trim().toUpperCase();
-          var url = 'https://pennant.laylinedigital.com/buy?tier=' + encodeURIComponent(tier);
+          var checkoutLinks = {
+            'pennant-studio': 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-studio',
+            'pennant-agency': 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-agency'
+          };
+          var url = checkoutLinks[tier] || checkoutLinks['pennant-studio'];
           if (platform === 'ios' && (code === 'US' || code === 'USA')) {
             return { channel: 'safari', commissionRate: 0, webLinked: true, url: url };
           }

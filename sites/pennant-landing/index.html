@@ -239,8 +239,8 @@
         <span>WINDOWS (.EXE)</span>
         <span style="opacity:0.7;">1.1 MB</span>
       </a>
-        <a id="checkout-studio" class="btn-secondary checkout-link" data-checkout-tier="pennant-studio" href="https://pennant.laylinedigital.com/buy?tier=pennant-studio">Studio ($49/yr)</a>
-      <a id="checkout-agency" class="btn-secondary checkout-link" data-checkout-tier="pennant-agency" href="https://pennant.laylinedigital.com/buy?tier=pennant-agency">Agency ($149/yr, 5 seats)</a>
+        <a id="checkout-studio" class="btn-secondary checkout-link" data-checkout-tier="pennant-studio" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-studio">Studio ($49/yr)</a>
+      <a id="checkout-agency" class="btn-secondary checkout-link" data-checkout-tier="pennant-agency" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-agency">Agency ($149/yr, 5 seats)</a>
       <a id="btn-download-msi" href="/download/windows-msi" class="btn-secondary track-link">
         <span>MSI</span>
         <span style="opacity:0.7;">1.6 MB</span>
@@ -429,7 +429,11 @@
 
       function pennantCheckoutRoute(platform, storefront, tier) {
         var code = String(storefront || '').trim().toUpperCase();
-        var url = 'https://pennant.laylinedigital.com/buy?tier=' + encodeURIComponent(tier);
+        var checkoutLinks = {
+          'pennant-studio': 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-studio',
+          'pennant-agency': 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-agency'
+        };
+        var url = checkoutLinks[tier] || checkoutLinks['pennant-studio'];
         if (platform === 'ios' && (code === 'US' || code === 'USA')) {
           return { channel: 'safari', commissionRate: 0, webLinked: true, url: url };
         }

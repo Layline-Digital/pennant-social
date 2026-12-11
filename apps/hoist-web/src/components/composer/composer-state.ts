@@ -133,13 +133,18 @@ export const COMPOSER_ATTRIBUTION_HANDLES: AttributionHandle[] = ATTRIBUTION_HAN
   label: nativePennantLabel(protocol),
 }));
 
+const LIVE_SEAT_CHECKOUT = {
+  'pennant-studio': 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-studio',
+  'pennant-agency': 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-agency',
+} as const;
+
 function checkoutPreview(tier: 'pennant-studio' | 'pennant-agency', storefront: 'US' | 'USA'): CheckoutRoutePreview {
   const route = routeUpgradeCheckout({ platform: 'ios', storefront, tier });
   return {
     channel: route.channel,
     commissionRate: route.commissionRate,
     webLinked: route.webLinked,
-    url: route.url,
+    url: LIVE_SEAT_CHECKOUT[tier],
   };
 }
 
@@ -150,7 +155,6 @@ function checkoutLinkText(label: string, priceLabel: string, seats: number): str
 
 export const COMPOSER_CHECKOUT_OFFERS: CheckoutOffer[] = (['pennant-studio', 'pennant-agency'] as const).map((tier) => {
   const catalog = PRODUCT_TIERS[tier];
-  const web = routeUpgradeCheckout({ platform: 'web', tier });
   const label = tier === 'pennant-studio' ? 'Studio' : 'Agency';
   const priceLabel = `$${catalog.priceUsdPerYear}/yr`;
   return {
@@ -159,7 +163,7 @@ export const COMPOSER_CHECKOUT_OFFERS: CheckoutOffer[] = (['pennant-studio', 'pe
     priceLabel,
     seats: catalog.maxSeats,
     linkText: checkoutLinkText(label, priceLabel, catalog.maxSeats),
-    href: web.url ?? '',
+    href: LIVE_SEAT_CHECKOUT[tier],
     iosUs: checkoutPreview(tier, 'US'),
     iosUsa: checkoutPreview(tier, 'USA'),
   };
