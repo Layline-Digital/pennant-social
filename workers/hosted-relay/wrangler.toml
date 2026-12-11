@@ -1,0 +1,29 @@
+# Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
+# Licensed under the MIT License.
+
+name = "pennant-hosted-relay"
+main = "src/index.ts"
+compatibility_date = "2026-12-10"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1
+
+# RELAY_AUTH_SECRET is set with `wrangler secret put` and is not stored here.
+# The namespace id below is a local stand-in until a deploy binds the real KV id.
+
+[[kv_namespaces]]
+binding = "PENNANT_HOSTED_KV"
+id = "00000000000000000000000000000001"
+
+[triggers]
+crons = ["*/5 * * * *"]
