@@ -1,0 +1,298 @@
+#!/usr/bin/env node
+/**
+ * Sign a NIP-01 kind 1 note and publish it to the relay pool.
+ *
+ * NOSTR_NSEC is read from the environment. The command line accepts the
+ * message, an optional URL, and --dry-run. Dry-run prints the event id
+ * and pubkey after the local signature.
+ *
+ * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
+ * Licensed under the MIT License.
+ */
+
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { attributionLine } from '../packages/core/src/attribution/protocol-badge.ts';
+import { preSignNostrNote, DEFAULT_NOSTR_RELAYS } from '../packages/core/src/scheduler/edge-bridge.ts';
+
+export const NOSTR_ATTRIBUTION_LINE = attributionLine('nostr');
+export const RELAY_URLS = DEFAULT_NOSTR_RELAYS;
+const RELAY_TIMEOUT_MS = 15000;
+
+export function composeNostrContent(message, url) {
+  let body = String(message ?? '').trim();
+  if (body.endsWith(NOSTR_ATTRIBUTION_LINE)) {
+    body = body.slice(0, -NOSTR_ATTRIBUTION_LINE.length).trim();
+  }
+  const link = String(url ?? '').trim();
+  if (link && !body.includes(link)) {
+    body = body ? `${body}\n\n${link}` : link;
+  }
+  if (!body) return NOSTR_ATTRIBUTION_LINE;
+  return `${body}\n\n${NOSTR_ATTRIBUTION_LINE}`;
+}
+
+export function signBroadcastNote({ message, url, nsec, createdAt }) {
+  const secret = String(nsec ?? '').trim();
+  if (!secret) {
+    throw new Error('NOSTR_NSEC is not set.');
+  }
+  if (createdAt && Number.isNaN(Date.parse(createdAt))) {
+    throw new Error('created-at must be an ISO timestamp.');
+  }
+  const content = composeNostrContent(message, url);
+  const when = createdAt || new Date().toISOString();
+  return preSignNostrNote(content, secret, when, RELAY_URLS);
+}
+
+function defaultOpenSocket(url) {
+  if (process.env.PENNANT_NOSTR_BLOCK_SOCKETS === '1') {
+    throw new Error('relay socket blocked');
+  }
+  if (typeof WebSocket !== 'function') {
+    throw new Error('WebSocket is not available in this Node runtime.');
+  }
+  return new WebSocket(url);
+}
+
+function readFrame(data, onText) {
+  if (typeof data === 'string') {
+    onText(data);
+    return;
+  }
+  if (data && typeof data.text === 'function') {
+    data.text().then(onText).catch(() => {});
+    return;
+  }
+  try {
+    onText(Buffer.from(data).toString('utf8'));
+  } catch {
+    // Ignore frames that are not UTF-8 text.
+  }
+}
+
+function finishReceipt(state, receipt) {
+  if (state.settled) return;
+  state.settled = true;
+  clearTimeout(state.timer);
+  try {
+    state.socket?.close();
+  } catch {
+    // Closing a failed socket can throw. The receipt already records the outcome.
+  }
+  state.resolve(receipt);
+}
+
+export function publishToRelay(relay, event, openSocket = defaultOpenSocket, timeoutMs = RELAY_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    const state = { settled: false, timer: null, socket: null, resolve };
+    state.timer = setTimeout(() => {
+      finishReceipt(state, {
+        relay,
+        ok: false,
+        frame: null,
+        message: 'timed out waiting for relay OK',
+      });
+    }, timeoutMs);
+
+    try {
+      state.socket = openSocket(relay);
+    } catch {
+      finishReceipt(state, {
+        relay,
+        ok: false,
+        frame: null,
+        message: 'socket open failed',
+      });
+      return;
+    }
+
+    const socket = state.socket;
+    socket.addEventListener('open', () => {
+      try {
+        socket.send(JSON.stringify(['EVENT', event]));
+      } catch {
+        finishReceipt(state, {
+          relay,
+          ok: false,
+          frame: null,
+          message: 'failed to send EVENT',
+        });
+      }
+    });
+    socket.addEventListener('message', (ev) => {
+      readFrame(ev.data, (text) => {
+        let frame;
+        try {
+          frame = JSON.parse(text);
+        } catch {
+          return;
+        }
+        if (!Array.isArray(frame) || frame[0] !== 'OK' || frame[1] !== event.id) return;
+        const accepted = frame[2] === true;
+        finishReceipt(state, {
+          relay,
+          ok: accepted,
+          frame,
+          message: typeof frame[3] === 'string' ? frame[3] : '',
+        });
+      });
+    });
+    socket.addEventListener('error', () => {
+      finishReceipt(state, {
+        relay,
+        ok: false,
+        frame: null,
+        message: 'websocket error',
+      });
+    });
+    socket.addEventListener('close', () => {
+      finishReceipt(state, {
+        relay,
+        ok: false,
+        frame: null,
+        message: 'socket closed before OK',
+      });
+    });
+  });
+}
+
+function formatReceipt(receipt, event) {
+  const frame = receipt.frame || ['OK', event.id, false, receipt.message];
+  return `${receipt.relay} ${JSON.stringify(frame)}`;
+}
+
+export async function runNostrBroadcast(options, hooks = {}) {
+  const nsec = options.nsec ?? hooks.env?.NOSTR_NSEC ?? process.env.NOSTR_NSEC;
+  const signed = signBroadcastNote({
+    message: options.message,
+    url: options.url,
+    nsec,
+    createdAt: options.createdAt,
+  });
+  const event = signed.signedEvent;
+  const write = hooks.write || ((text) => { console.log(text); });
+  write(`event_id: ${event.id}`);
+  write(`pubkey: ${event.pubkey}`);
+  if (options.dryRun) {
+    write(JSON.stringify({
+      dryRun: true,
+      id: event.id,
+      pubkey: event.pubkey,
+      kind: event.kind,
+      created_at: event.created_at,
+      content: event.content,
+      relays: signed.relays,
+    }));
+    return { dryRun: true, event, relays: signed.relays, receipts: [] };
+  }
+  const openSocket = hooks.openSocket || defaultOpenSocket;
+  const receipts = await Promise.all(
+    signed.relays.map((relay) => publishToRelay(relay, event, openSocket)),
+  );
+  for (const receipt of receipts) {
+    write(formatReceipt(receipt, event));
+  }
+  return {
+    dryRun: false,
+    event,
+    relays: signed.relays,
+    receipts,
+  };
+}
+
+function refuseCliSecret(argv) {
+  const valueFlags = new Set(['--message', '--url', '--created-at']);
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = String(argv[i] ?? '');
+    const flag = arg.split('=')[0];
+    if (/nsec/i.test(flag) || /private/i.test(flag) || flag === '--secret' || flag === '--key') {
+      console.error('Refusing a secret on the command line. Set NOSTR_NSEC in the environment.');
+      return true;
+    }
+    if (valueFlags.has(flag)) {
+      if (!arg.includes('=')) i += 1;
+      continue;
+    }
+    if (/nsec1/i.test(arg) || /^[0-9a-f]{64}$/i.test(arg)) {
+      console.error('Refusing a secret on the command line. Set NOSTR_NSEC in the environment.');
+      return true;
+    }
+  }
+  return false;
+}
+
+export function parseBroadcastArgs(argv) {
+  const parsed = { dryRun: false, message: '', url: '', createdAt: '' };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = String(argv[i] ?? '');
+    if (arg === '--dry-run') {
+      parsed.dryRun = true;
+      continue;
+    }
+    if (arg === '--message' || arg.startsWith('--message=')) {
+      parsed.message = arg.startsWith('--message=') ? arg.slice('--message='.length) : String(argv[++i] ?? '');
+      continue;
+    }
+    if (arg === '--url' || arg.startsWith('--url=')) {
+      parsed.url = arg.startsWith('--url=') ? arg.slice('--url='.length) : String(argv[++i] ?? '');
+      continue;
+    }
+    if (arg === '--created-at' || arg.startsWith('--created-at=')) {
+      parsed.createdAt = arg.startsWith('--created-at=')
+        ? arg.slice('--created-at='.length)
+        : String(argv[++i] ?? '');
+      continue;
+    }
+    throw new Error(`Unknown argument: ${arg}`);
+  }
+  return parsed;
+}
+
+export async function cli(argv, env = process.env) {
+  if (refuseCliSecret(argv)) return 2;
+  const parsed = parseBroadcastArgs(argv);
+  if (!String(parsed.message ?? '').trim()) {
+    console.error('A message is required.');
+    return 1;
+  }
+  if (/^nsec1/i.test(String(parsed.message).trim()) || /^nsec1/i.test(String(parsed.url).trim())) {
+    console.error('Refusing to sign a note that carries a secret key.');
+    return 2;
+  }
+  if (!String(env.NOSTR_NSEC ?? '').trim()) {
+    console.error('NOSTR_NSEC is not set.');
+    return 1;
+  }
+  const result = await runNostrBroadcast({
+    message: parsed.message,
+    url: parsed.url,
+    createdAt: parsed.createdAt || undefined,
+    dryRun: parsed.dryRun,
+    nsec: env.NOSTR_NSEC,
+  });
+  if (result.dryRun) return 0;
+  return result.receipts.every((receipt) => receipt.ok) ? 0 : 1;
+}
+
+function safeError(err) {
+  const message = err instanceof Error ? err.message : 'Nostr broadcast failed.';
+  if (/nsec1/i.test(message)) return 'Nostr broadcast failed.';
+  return message;
+}
+
+async function main() {
+  try {
+    const code = await cli(process.argv.slice(2), process.env);
+    process.exit(code);
+  } catch (err) {
+    console.error(safeError(err));
+    process.exit(1);
+  }
+}
+
+const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
+const here = fileURLToPath(import.meta.url);
+if (entry && path.normalize(entry).toLowerCase() === path.normalize(here).toLowerCase()) {
+  main();
+}
