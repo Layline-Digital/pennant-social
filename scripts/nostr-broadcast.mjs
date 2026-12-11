@@ -4,7 +4,8 @@
  *
  * NOSTR_NSEC is read from the environment. The command line accepts the
  * message, an optional URL, and --dry-run. Dry-run prints the event id
- * and pubkey after the local signature.
+ * and pubkey after the local signature. A live publish exits 0 when at
+ * least one relay accepts the note.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  * Licensed under the MIT License.
@@ -13,10 +14,14 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attributionLine } from '../packages/core/src/attribution/protocol-badge.ts';
-import { preSignNostrNote, DEFAULT_NOSTR_RELAYS } from '../packages/core/src/scheduler/edge-bridge.ts';
+import { preSignNostrNote } from '../packages/core/src/scheduler/edge-bridge.ts';
 
 export const NOSTR_ATTRIBUTION_LINE = attributionLine('nostr');
-export const RELAY_URLS = DEFAULT_NOSTR_RELAYS;
+export const RELAY_URLS = [
+  'wss://relay.damus.io',
+  'wss://nos.lol',
+  'wss://relay.primal.net',
+];
 const RELAY_TIMEOUT_MS = 15000;
 
 export function composeNostrContent(message, url) {
@@ -162,6 +167,14 @@ function formatReceipt(receipt, event) {
   return `${receipt.relay} ${JSON.stringify(frame)}`;
 }
 
+function relayAccepted(receipt, eventId) {
+  const frame = receipt.frame;
+  return Array.isArray(frame)
+    && frame[0] === 'OK'
+    && frame[1] === eventId
+    && frame[2] === true;
+}
+
 export async function runNostrBroadcast(options, hooks = {}) {
   const nsec = options.nsec ?? hooks.env?.NOSTR_NSEC ?? process.env.NOSTR_NSEC;
   const signed = signBroadcastNote({
@@ -186,17 +199,23 @@ export async function runNostrBroadcast(options, hooks = {}) {
     }));
     return { dryRun: true, event, relays: signed.relays, receipts: [] };
   }
+  const relays = Array.isArray(options.relays) && options.relays.length > 0
+    ? options.relays
+    : signed.relays;
   const openSocket = hooks.openSocket || defaultOpenSocket;
+  const warn = hooks.warn || ((text) => { console.warn(text); });
   const receipts = await Promise.all(
-    signed.relays.map((relay) => publishToRelay(relay, event, openSocket)),
+    relays.map((relay) => publishToRelay(relay, event, openSocket)),
   );
   for (const receipt of receipts) {
-    write(formatReceipt(receipt, event));
+    const line = formatReceipt(receipt, event);
+    write(line);
+    if (!relayAccepted(receipt, event.id)) warn(line);
   }
   return {
     dryRun: false,
     event,
-    relays: signed.relays,
+    relays,
     receipts,
   };
 }
@@ -249,7 +268,7 @@ export function parseBroadcastArgs(argv) {
   return parsed;
 }
 
-export async function cli(argv, env = process.env) {
+export async function cli(argv, env = process.env, hooks = {}) {
   if (refuseCliSecret(argv)) return 2;
   const parsed = parseBroadcastArgs(argv);
   if (!String(parsed.message ?? '').trim()) {
@@ -270,9 +289,11 @@ export async function cli(argv, env = process.env) {
     createdAt: parsed.createdAt || undefined,
     dryRun: parsed.dryRun,
     nsec: env.NOSTR_NSEC,
-  });
+    relays: hooks.relays,
+  }, hooks);
   if (result.dryRun) return 0;
-  return result.receipts.every((receipt) => receipt.ok) ? 0 : 1;
+  const accepted = result.receipts.some((receipt) => relayAccepted(receipt, result.event.id));
+  return accepted ? 0 : 1;
 }
 
 function safeError(err) {

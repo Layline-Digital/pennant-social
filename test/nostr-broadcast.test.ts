@@ -2,7 +2,9 @@
  * Dry-run NIP-01 signing for the fleet broadcaster.
  *
  * Confirms the event id, pubkey, kind 1 payload, and Alan Woodyard footer
- * from the local signature.
+ * from the local signature. One accepted relay is enough for exit code 0.
+ * Zero accepted relays produce exit code 1. Each failed relay is still
+ * logged as a warning.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  * Licensed under the MIT License.
@@ -19,6 +21,7 @@ import { bytesToHex, hexToBytes, resolvePrivateKeyBytes } from '../packages/core
 import {
   NOSTR_ATTRIBUTION_LINE,
   RELAY_URLS,
+  cli,
   composeNostrContent,
   publishToRelay,
   runNostrBroadcast,
@@ -114,11 +117,13 @@ function runNode(args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number
 
 class FakeSocket {
   url: string;
+  accepted: boolean;
   sent: string[] = [];
   private listeners = new Map<string, Array<(payload?: { data?: string }) => void>>();
 
-  constructor(url: string) {
+  constructor(url: string, accepted = true) {
     this.url = url;
+    this.accepted = accepted;
   }
 
   addEventListener(type: string, fn: (payload?: { data?: string }) => void): void {
@@ -135,7 +140,8 @@ class FakeSocket {
     this.sent.push(data);
     const parsed = JSON.parse(data);
     const event = parsed[1];
-    this.emit('message', { data: JSON.stringify(['OK', event.id, true, '']) });
+    const message = this.accepted ? '' : 'rejected by relay';
+    this.emit('message', { data: JSON.stringify(['OK', event.id, this.accepted, message]) });
   }
 
   close(): void {
@@ -180,7 +186,11 @@ async function main(): Promise<void> {
     'via nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard',
   );
   assert.ok(NOSTR_ATTRIBUTION_LINE.endsWith('by Alan Woodyard'));
-  assert.deepStrictEqual(RELAY_URLS, ['wss://relay.damus.io', 'wss://nos.lol']);
+  assert.deepStrictEqual(RELAY_URLS, [
+    'wss://relay.damus.io',
+    'wss://nos.lol',
+    'wss://relay.primal.net',
+  ]);
 
   const content = composeNostrContent(MESSAGE, URL);
   assert.strictEqual(content, `${MESSAGE}\n\n${URL}\n\n${NOSTR_ATTRIBUTION_LINE}`);
@@ -254,7 +264,7 @@ async function main(): Promise<void> {
     },
     write(text: string) { liveLines.push(text); },
   });
-  assert.strictEqual(sockets.length, 2);
+  assert.strictEqual(sockets.length, RELAY_URLS.length);
   assert.deepStrictEqual(sockets.map((socket) => socket.url), RELAY_URLS);
   for (const socket of sockets) {
     assert.strictEqual(socket.sent.length, 1);
@@ -265,10 +275,11 @@ async function main(): Promise<void> {
     assert.strictEqual(frame[1].pubkey, event.pubkey);
     assert.strictEqual(frame[1].content, content);
   }
-  assert.strictEqual(live.receipts.length, 2);
+  assert.strictEqual(live.receipts.length, RELAY_URLS.length);
   assert.ok(live.receipts.every((receipt: { ok: boolean }) => receipt.ok));
   assert.ok(liveLines.some((line) => line.startsWith('wss://relay.damus.io ["OK"')));
   assert.ok(liveLines.some((line) => line.startsWith('wss://nos.lol ["OK"')));
+  assert.ok(liveLines.some((line) => line.startsWith('wss://relay.primal.net ["OK"')));
   console.log('[+] PASS: Live dispatch sends EVENT and records relay OK receipts');
 
   const direct = await publishToRelay(RELAY_URLS[0], event, (url: string) => {
@@ -314,6 +325,48 @@ async function main(): Promise<void> {
   assert.strictEqual(refused.stdout.includes(NSEC), false);
   assert.strictEqual(refused.stdout.includes('event_id:'), false);
   console.log('[+] PASS: Command line secrets are refused and the note stays local');
+
+  const quorumRelays = ['wss://relay.damus.io', 'wss://nos.lol'];
+  const quorumArgs = ['--message', MESSAGE, '--created-at', CREATED];
+  const quorumEnv = { NOSTR_NSEC: NSEC };
+  const quorumLines: string[] = [];
+  const quorumWarnings: string[] = [];
+  const quorumCode = await cli(quorumArgs, quorumEnv, {
+    relays: quorumRelays,
+    openSocket(url: string) {
+      const socket = new FakeSocket(url, url === 'wss://nos.lol');
+      queueMicrotask(() => socket.emit('open'));
+      return socket;
+    },
+    write(text: string) { quorumLines.push(text); },
+    warn(text: string) { quorumWarnings.push(text); },
+  });
+  assert.strictEqual(quorumCode, 0);
+  assert.ok(quorumLines.some((line) => line.startsWith('wss://nos.lol ["OK"') && line.includes('true')));
+  assert.strictEqual(quorumWarnings.length, 1);
+  assert.ok(quorumWarnings[0].startsWith('wss://relay.damus.io ["OK"'));
+  assert.ok(quorumWarnings[0].includes('false'));
+  assert.ok(quorumLines.some((line) => line.startsWith('wss://relay.damus.io ["OK"')));
+  assert.strictEqual(JSON.stringify(quorumLines).includes(NSEC), false);
+  assert.strictEqual(JSON.stringify(quorumWarnings).includes(NSEC), false);
+
+  const noneLines: string[] = [];
+  const noneWarnings: string[] = [];
+  const noneCode = await cli(quorumArgs, quorumEnv, {
+    relays: quorumRelays,
+    openSocket(url: string) {
+      const socket = new FakeSocket(url, false);
+      queueMicrotask(() => socket.emit('open'));
+      return socket;
+    },
+    write(text: string) { noneLines.push(text); },
+    warn(text: string) { noneWarnings.push(text); },
+  });
+  assert.strictEqual(noneCode, 1);
+  assert.strictEqual(noneWarnings.length, quorumRelays.length);
+  assert.ok(noneWarnings.every((line) => line.includes('false')));
+  assert.strictEqual(noneLines.some((line) => line.includes('true')), false);
+  console.log('[+] PASS: One accepted relay exits 0 and zero accepted relays exits 1');
 }
 
 main().then(() => {
