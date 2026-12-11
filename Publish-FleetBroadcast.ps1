@@ -288,12 +288,34 @@ if ($targetList.Contains("nostr")) {
     if (-not $nsec) {
         Write-Warning "[-] Missing NOSTR_NSEC_$uAcct in .env.broadcaster. Skipping Nostr."
     } else {
-        $nostrBody = Add-PennantAttribution -Body $Message -Protocol "nostr"
-        if ($DryRun) {
-            Write-Host "    [DRY-RUN] Nostr key present." -ForegroundColor Gray
-            Write-Host "    [DRY-RUN] Event text: $nostrBody" -ForegroundColor Gray
+        $helper = Join-Path $PSScriptRoot "scripts\nostr-broadcast.mjs"
+        if (-not (Test-Path -LiteralPath $helper)) {
+            Write-Error "[-] Nostr helper is missing at $helper"
         } else {
-            Write-Host "    [+] Nostr signed key ready. Relay pools: wss://relay.damus.io, wss://nos.lol" -ForegroundColor Green
+            $nodeArgs = @($helper, "--message", $Message)
+            if ($Url) {
+                $nodeArgs += @("--url", $Url)
+            }
+            if ($DryRun) {
+                $nodeArgs += "--dry-run"
+                Write-Host "    [DRY-RUN] Local NIP-01 signature only." -ForegroundColor Gray
+            } else {
+                Write-Host "    [+] Publishing the signed note to wss://relay.damus.io and wss://nos.lol" -ForegroundColor Green
+            }
+            $previousNsec = [Environment]::GetEnvironmentVariable("NOSTR_NSEC", "Process")
+            try {
+                [Environment]::SetEnvironmentVariable("NOSTR_NSEC", $nsec, "Process")
+                & node @nodeArgs
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Error "[-] Nostr broadcast helper failed with exit code $LASTEXITCODE"
+                }
+            } finally {
+                if ([string]::IsNullOrEmpty($previousNsec)) {
+                    [Environment]::SetEnvironmentVariable("NOSTR_NSEC", $null, "Process")
+                } else {
+                    [Environment]::SetEnvironmentVariable("NOSTR_NSEC", $previousNsec, "Process")
+                }
+            }
         }
     }
 }
