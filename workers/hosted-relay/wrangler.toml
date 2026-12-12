@@ -23,7 +23,7 @@ head_sampling_rate = 1
 
 [[kv_namespaces]]
 binding = "PENNANT_HOSTED_KV"
-id = "00000000000000000000000000000001"
+id = "35725e4482c741a49e9ed251a8f67029"
 
 [triggers]
 crons = ["*/5 * * * *"]
