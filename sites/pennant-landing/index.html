@@ -250,13 +250,12 @@
       </a>
     </div>
     <p id="baseline-note" class="subtitle">Baseline posting stays free on this workstation. Studio and Agency are optional annual seats.</p>
-    <p id="ios-checkout-note" class="subtitle">US iOS checkout for these seats opens in Safari.</p>
     
       <!-- VOLUNTARY EMAIL INTAKE AIRLOCK -->
       <div id="pennant-landing-subscribe" style="margin: 24px auto; max-width: 480px; padding: 18px; background: rgba(7, 56, 116, 0.35); border: 1px solid rgba(246, 195, 67, 0.4); border-radius: 8px; text-align: left; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
           <span style="font-size: 11px; font-weight: 800; letter-spacing: 0.1em; color: #f6c343; text-transform: uppercase;">Stay Informed (Optional)</span>
-          <span style="font-size: 10px; color: #94a3b8; background: rgba(255,255,255,0.06); padding: 2px 8px; border-radius: 4px;">Public Beta Evaluation</span>
+          <span style="font-size: 10px; color: #94a3b8; background: rgba(255,255,255,0.06); padding: 2px 8px; border-radius: 4px;">Release Notes</span>
         </div>
         <p style="font-size: 13px; color: #cbd5e1; line-height: 1.45; margin: 0 0 12px 0;">
           Get release updates when native macOS and Linux builds land, and when new protocol engines deploy. Mail is limited to those release notes.
@@ -334,21 +333,21 @@
         Frequently Asked Questions
       </h2>
       <div style="width: 80px; height: 3px; background-color: #F6C343; margin: 0 auto 16px auto; border-radius: 2px;"></div>
-      <p style="color: #94a3b8; font-size: 15px; margin: 0;">Everything you need to know about Pennant Hoist and local protocol broadcasting.</p>
+      <p style="color: #94a3b8; font-size: 15px; margin: 0;">Everything you need to know about Pennant Social and local protocol broadcasting.</p>
     </div>
 
     <div style="display: flex; flex-direction: column; gap: 16px;">
-      <details style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
+      <details ontoggle="var mark=this.querySelector('summary span'); if (mark) mark.textContent=this.open?'-':'+';" onclick="if (!event.target.closest('summary')) this.open=!this.open;" style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
         <summary style="font-weight: 700; color: #ffffff; font-size: 16px; outline: none; list-style: none; display: flex; justify-content: space-between; align-items: center;">
-          Does Pennant Hoist require running an external server or cloud database?
+          Does Pennant Social require running an external server or cloud database?
           <span style="color: #F6C343; font-size: 18px;">+</span>
         </summary>
         <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6; margin: 14px 0 0 0;">
-          No. Pennant Hoist is strictly <strong>local-first</strong>. It runs on your workstation loopback (<code>127.0.0.1:7420</code>) or directly inside the native Windows desktop binary. All scheduled broadcasts, column states, and feed caches are stored in an embedded SQLite WAL database on your local disk.
+          No. Pennant Social runs locally with zero external server required (storing scheduled broadcasts, column states, and feed caches in a local SQLite WAL database on your disk). It also offers optional hosted sync at <code>app.pennant.laylinedigital.com</code> for browser access from any device and 24/7 scheduled publishing while your workstation is offline.
         </p>
       </details>
 
-      <details style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
+      <details ontoggle="var mark=this.querySelector('summary span'); if (mark) mark.textContent=this.open?'-':'+';" onclick="if (!event.target.closest('summary')) this.open=!this.open;" style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
         <summary style="font-weight: 700; color: #ffffff; font-size: 16px; outline: none; list-style: none; display: flex; justify-content: space-between; align-items: center;">
           Where are my private keys and app passwords stored?
           <span style="color: #F6C343; font-size: 18px;">+</span>
@@ -358,7 +357,7 @@
         </p>
       </details>
 
-      <details style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
+      <details ontoggle="var mark=this.querySelector('summary span'); if (mark) mark.textContent=this.open?'-':'+';" onclick="if (!event.target.closest('summary')) this.open=!this.open;" style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
         <summary style="font-weight: 700; color: #ffffff; font-size: 16px; outline: none; list-style: none; display: flex; justify-content: space-between; align-items: center;">
           How does multi-protocol broadcasting handle character limits?
           <span style="color: #F6C343; font-size: 18px;">+</span>
@@ -368,7 +367,7 @@
         </p>
       </details>
 
-      <details style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
+      <details ontoggle="var mark=this.querySelector('summary span'); if (mark) mark.textContent=this.open?'-':'+';" onclick="if (!event.target.closest('summary')) this.open=!this.open;" style="background: rgba(7, 56, 116, 0.25); border: 1px solid rgba(246, 195, 67, 0.2); border-radius: 8px; padding: 18px 22px; cursor: pointer;">
         <summary style="font-weight: 700; color: #ffffff; font-size: 16px; outline: none; list-style: none; display: flex; justify-content: space-between; align-items: center;">
           How do image and video uploads work without cloud bandwidth fees?
           <span style="color: #F6C343; font-size: 18px;">+</span>
@@ -380,7 +379,7 @@
     </div>
   </section>
 <footer>
-    <div>Alan Woodyard / Layline Digital &copy; 2026 // MIT License</div>
+    <div>Layline Digital &copy; 2026 // MIT License</div>
     <div>NIP-05: pennant@laylinedigital.com</div>
   </footer>
 
