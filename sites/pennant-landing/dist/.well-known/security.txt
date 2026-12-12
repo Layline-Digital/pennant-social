@@ -1,0 +1,5 @@
+Contact: mailto:pennant@laylinedigital.com
+Expires: 2027-12-12T23:59:59.000Z
+Preferred-Languages: en
+Canonical: https://pennant.laylinedigital.com/.well-known/security.txt
+Acknowledgments: Alan Woodyard

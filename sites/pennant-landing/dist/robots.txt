@@ -1,0 +1,5 @@
+# Author: Alan Woodyard
+User-agent: *
+Allow: /
+
+Sitemap: https://pennant.laylinedigital.com/sitemap.xml

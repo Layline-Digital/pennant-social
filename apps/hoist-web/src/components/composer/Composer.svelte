@@ -445,6 +445,13 @@
     });
   }
 
+  let quickStartDismissed = false;
+  $: quickStartVisible = !quickStartDismissed && (!deviceSnapshot.profiles || deviceSnapshot.profiles.length === 0) && availableProfiles.length === 0;
+
+  function dismissQuickStart(): void {
+    quickStartDismissed = true;
+  }
+
   function getBadgeColor(validation: any): string {
     if (validation.isOverLimit && !snapshot.splitThread) return '#ef4444';
     if (validation.isOverLimit && snapshot.splitThread) return '#f59e0b';
@@ -502,6 +509,23 @@
       </button>
     </div>
   </header>
+
+  <!-- quick-start-start -->
+  {#if quickStartVisible}
+    <section class="quick-start-card" id="composer-quick-start" data-session-vault="empty" aria-label="Quick Start">
+      <div class="quick-start-head">
+        <span>Quick Start</span>
+        <button type="button" class="icon-btn" on:click={dismissQuickStart}>Dismiss</button>
+      </div>
+      <ol>
+        <li>Connect an account</li>
+        <li>Draft or split a thread</li>
+        <li>Post now or schedule</li>
+      </ol>
+      <p class="quick-start-credit">Quick Start by Alan Woodyard.</p>
+    </section>
+  {/if}
+  <!-- quick-start-end -->
 
   <!-- Collapsible Action Drawer -->
   {#if showDrawer}
@@ -1268,5 +1292,38 @@
 
   .qr-sync-spec summary {
     cursor: pointer;
+  }
+
+  .quick-start-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 12px 14px;
+    padding: 12px;
+    border: 1px solid #1e293b;
+    border-radius: 4px;
+    background: #111827;
+  }
+
+  .quick-start-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .quick-start-card ol {
+    margin: 0 0 0 18px;
+    padding: 0;
+    color: #cbd5e1;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .quick-start-credit {
+    margin: 0;
+    font-size: 11px;
+    color: #94a3b8;
   }
 </style>

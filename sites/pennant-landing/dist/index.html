@@ -260,23 +260,33 @@
         <p style="font-size: 13px; color: #cbd5e1; line-height: 1.45; margin: 0 0 12px 0;">
           Get release updates when native macOS and Linux builds land, and when new protocol engines deploy. Mail is limited to those release notes.
         </p>
+        <input type="text" id="landing-sub-company" name="company" tabindex="-1" autocomplete="off" aria-hidden="true" style="display:none;" />
         <div style="display: flex; gap: 8px;">
           <input type="email" id="landing-sub-email" placeholder="you@domain.com" style="flex: 1; padding: 10px 12px; background: #071018; border: 1px solid #1e293b; border-radius: 5px; color: #ffffff; font-size: 13px; outline: none;" />
           <button id="landing-sub-btn" onclick="submitLandingSubscription()" style="padding: 10px 18px; background: #f6c343; color: #073874; border: none; border-radius: 5px; font-size: 12px; font-weight: 800; cursor: pointer; text-transform: uppercase; letter-spacing: 0.05em;">Notify Me</button>
         </div>
-        <div id="landing-sub-status" style="display: none; font-size: 12px; margin-top: 10px;"></div>
+        <div id="landing-sub-status" role="status" aria-live="polite" style="display: none; font-size: 12px; margin-top: 10px;"></div>
       </div>
       <script>
         async function submitLandingSubscription() {
-          const emailInput = document.getElementById('landing-sub-email');
-          const btn = document.getElementById('landing-sub-btn');
-          const status = document.getElementById('landing-sub-status');
-          const email = (emailInput?.value || '').trim();
+          var emailInput = document.getElementById('landing-sub-email');
+          var companyInput = document.getElementById('landing-sub-company');
+          var btn = document.getElementById('landing-sub-btn');
+          var status = document.getElementById('landing-sub-status');
+          var rawEmail = emailInput && emailInput.value ? emailInput.value : '';
+          var email = rawEmail.trim();
+          var company = companyInput && companyInput.value ? companyInput.value : '';
+          var emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-          if (!email || !email.includes('@')) {
+          function showStatus(color, message) {
             status.style.display = 'block';
-            status.style.color = '#f87171';
-            status.textContent = 'Please enter a valid email address.';
+            status.style.color = color;
+            status.textContent = message;
+          }
+
+          var emailOk = emailPattern.test(email);
+          if (!email || !emailOk) {
+            showStatus('#f87171', 'Enter a valid email address.');
             return;
           }
 
@@ -285,24 +295,32 @@
           status.style.display = 'none';
 
           try {
-            const res = await fetch('https://pennant-relay-worker.aewoodyard.workers.dev/api/v1/subscribe', {
+            var payload = JSON.stringify({ email: email, company: company });
+            var res = await fetch('/api/subscribe', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ email: email, product: 'pennant', source: 'landing_portal' })
+              body: payload
             });
-            if (res.ok) {
-              status.style.display = 'block';
-              status.style.color = '#4ade80';
-              status.textContent = '✓ Subscribed. You will be notified on new releases.';
+            var data = {};
+            try {
+              data = await res.json();
+            } catch (parseError) {
+              data = {};
+            }
+            if (res.ok && data.ok) {
+              showStatus('#4ade80', 'Subscribed. Release notes will go to this address.');
               emailInput.value = '';
               btn.textContent = 'Saved';
-            } else {
-              throw new Error('Server status ' + res.status);
+              return;
             }
-          } catch (err) {
-            status.style.display = 'block';
-            status.style.color = '#f87171';
-            status.textContent = 'Unable to reach relay. Please try again later.';
+            var failure = 'That email could not be saved. Check the address and try again.';
+            if (res.status === 429) failure = 'Too many attempts. Wait a minute and try again.';
+            if (res.status === 503) failure = 'The waitlist is not available right now. Try again later.';
+            showStatus('#f87171', failure);
+            btn.disabled = false;
+            btn.textContent = 'Notify Me';
+          } catch (networkError) {
+            showStatus('#f87171', 'Unable to reach the waitlist. Try again later.');
             btn.disabled = false;
             btn.textContent = 'Notify Me';
           }

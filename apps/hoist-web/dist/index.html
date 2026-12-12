@@ -1893,6 +1893,21 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 
   <div id="deck-viewport"></div>
 
+  <!-- quick-start-start -->
+  <section id="pennant-quick-start" data-session-vault="empty" aria-label="Quick Start" style="display:none; margin:16px; max-width:520px; background:#0c1018; border:1px solid #1e293b; border-radius:6px; padding:14px 16px; color:#e2e8f0;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <span style="font-family:var(--font-mono); font-size:12px; font-weight:700; letter-spacing:0.04em;">Quick Start</span>
+      <button type="button" id="btn-dismiss-quick-start" style="background:#1e2638; border:1px solid #3b4b6b; color:#cbd5e1; font-family:var(--font-mono); font-size:11px; padding:4px 8px; cursor:pointer;">Dismiss</button>
+    </div>
+    <ol style="margin:10px 0 8px 18px; padding:0; font-family:var(--font-mono); font-size:13px; line-height:1.55; color:#cbd5e1;">
+      <li>Connect an account</li>
+      <li>Draft or split a thread</li>
+      <li>Post now or schedule</li>
+    </ol>
+    <p style="margin:0; font-family:var(--font-mono); font-size:11px; color:#94a3b8;">Quick Start by Alan Woodyard.</p>
+  </section>
+  <!-- quick-start-end -->
+
   <!-- Settings Drawer -->
     <!-- Column Builder Modal -->
   <div class="modal-overlay" id="col-builder-drawer">
@@ -1981,6 +1996,22 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
         </div>
 
         
+        <!-- license-activation-start -->
+        <div class="config-section" id="section-license-key">
+          <div class="config-title">License</div>
+          <label for="license-key-input" style="font-family:var(--font-mono); font-size:12px; font-weight:700; color:#f1f5f9; text-transform:none;">Activate License Key</label>
+          <span style="font-family:var(--font-mono); font-size:11px; color:#94a3b8; line-height:1.45;">Paste the pennant-entitlement-v1 key from /pennant/unlock.</span>
+          <textarea id="license-key-input" rows="4" spellcheck="false" autocomplete="off" placeholder="pennant-entitlement-v1" style="width:100%; box-sizing:border-box; background:#090a0d; border:1px solid #283347; color:#f1f5f9; padding:8px; font-family:var(--font-mono); font-size:11px; border-radius:2px;"></textarea>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn-header" id="btn-activate-license">Activate</button>
+            <span id="license-status-badge" data-tier="free" data-active="true" role="status" aria-live="polite" style="font-family:var(--font-mono); font-size:11px; color:#00ffaa; border:1px solid #00ffaa44; background:#0b1117; padding:4px 8px; border-radius:2px;">Free</span>
+          </div>
+          <span id="license-expires" style="font-family:var(--font-mono); font-size:11px; color:#94a3b8;">No expiration date</span>
+          <span id="license-status-note" style="font-family:var(--font-mono); font-size:11px; color:#f87171; display:none;"></span>
+          <span style="font-family:var(--font-mono); font-size:10px; color:#64748b;">Author: Alan Woodyard.</span>
+        </div>
+        <!-- license-activation-end -->
+
         <!-- Section 1: Data Management (Clean Spacing, No Giant File Input) -->
         <div class="config-section">
           <div class="config-title">1. DATA MANAGEMENT & LOCAL ARCHIVES</div>
@@ -4086,12 +4117,200 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
     renderAccounts();
   }
 
+  /* pennant-license-start */
+  function pennantDescribeLicense(raw, nowMs) {
+    var text = String(raw || '').trim();
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var freeView = {
+      ok: true,
+      tier: 'free',
+      tierLabel: 'Free',
+      expiresAt: '',
+      expiresLabel: 'No expiration date',
+      active: true,
+      error: ''
+    };
+    if (!text) return freeView;
+    if (text.length > 8000) {
+      return {
+        ok: false,
+        tier: 'free',
+        tierLabel: 'Free',
+        expiresAt: '',
+        expiresLabel: 'No expiration date',
+        active: false,
+        error: 'That key is too long.'
+      };
+    }
+    var markerAt = text.indexOf('pennant-entitlement-v1');
+    if (markerAt < 0) {
+      return {
+        ok: false,
+        tier: 'free',
+        tierLabel: 'Free',
+        expiresAt: '',
+        expiresLabel: 'No expiration date',
+        active: false,
+        error: 'Paste a pennant-entitlement-v1 key.'
+      };
+    }
+
+    var blob = text.toLowerCase();
+    var tier = 'free';
+    var agencyAt = blob.indexOf('pennant-agency');
+    var studioAt = blob.indexOf('pennant-studio');
+    var baselineAt = blob.indexOf('baseline');
+    if (agencyAt >= 0) tier = 'pennant-agency';
+    else if (studioAt >= 0) tier = 'pennant-studio';
+
+    var recognized = tier === 'pennant-studio' || tier === 'pennant-agency' || baselineAt >= 0;
+    if (!recognized) {
+      return {
+        ok: false,
+        tier: 'free',
+        tierLabel: 'Free',
+        expiresAt: '',
+        expiresLabel: 'No expiration date',
+        active: false,
+        error: 'Paste a pennant-entitlement-v1 key.'
+      };
+    }
+
+    var tierLabel = 'Free';
+    if (tier === 'pennant-studio') tierLabel = 'Studio';
+    if (tier === 'pennant-agency') tierLabel = 'Agency 5-Seat';
+
+    var stamp = '';
+    var withMillis = text.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\d\d\dZ/);
+    var withSeconds = text.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/);
+    var dayOnly = text.match(/\d{4}-\d{2}-\d{2}/);
+    if (withMillis) stamp = withMillis[0];
+    else if (withSeconds) stamp = withSeconds[0];
+    else if (dayOnly) stamp = dayOnly[0];
+
+    var datePart = stamp ? stamp.slice(0, 10) : '';
+    var expiresLabel = datePart ? 'Expires ' + datePart : 'No expiration date';
+    var active = true;
+    if (stamp) {
+      var parsedStamp = stamp;
+      if (stamp.length === 10) parsedStamp = stamp + 'T23:59:59.000Z';
+      var expiryMs = Date.parse(parsedStamp);
+      if (now > expiryMs) {
+        active = false;
+        expiresLabel = 'Expired ' + datePart;
+      }
+    }
+
+    return {
+      ok: true,
+      tier: tier,
+      tierLabel: tierLabel,
+      expiresAt: datePart,
+      expiresLabel: expiresLabel,
+      active: active,
+      error: ''
+    };
+  }
+  /* pennant-license-end */
+
+  var quickStartMemoryDismissed = false;
+
+  function quickStartIsDismissed() {
+    if (quickStartMemoryDismissed) return true;
+    try {
+      return localStorage.getItem('pennant_quickstart_dismissed') === '1';
+    } catch (storageError) {
+      return false;
+    }
+  }
+
+  function connectedAccountCount() {
+    var listed = getAccounts().length;
+    var vaultSize = 0;
+    if (window.PennantSessionVault && typeof window.PennantSessionVault.size === 'number') {
+      vaultSize = window.PennantSessionVault.size;
+    }
+    if (listed > vaultSize) return listed;
+    return vaultSize;
+  }
+
+  function renderQuickStart() {
+    var card = document.getElementById('pennant-quick-start');
+    if (!card) return;
+    var show = connectedAccountCount() === 0 && !quickStartIsDismissed();
+    card.style.display = show ? 'block' : 'none';
+  }
+
+  function dismissQuickStart() {
+    quickStartMemoryDismissed = true;
+    try {
+      localStorage.setItem('pennant_quickstart_dismissed', '1');
+    } catch (storageError) {
+      quickStartMemoryDismissed = true;
+    }
+    renderAccounts();
+  }
+
+  function paintLicense(raw, persist) {
+    var now = Date.now();
+    var view = pennantDescribeLicense(raw, now);
+    var badge = document.getElementById('license-status-badge');
+    var expires = document.getElementById('license-expires');
+    var note = document.getElementById('license-status-note');
+    if (badge) {
+      badge.textContent = view.tierLabel;
+      badge.setAttribute('data-tier', view.tier);
+      badge.setAttribute('data-active', view.active ? 'true' : 'false');
+    }
+    if (expires) expires.textContent = view.expiresLabel;
+    if (note) {
+      if (view.error) {
+        note.style.display = 'block';
+        note.textContent = view.error;
+      } else {
+        note.style.display = 'none';
+        note.textContent = '';
+      }
+    }
+    if (!persist || !view.ok) return;
+    try {
+      var stored = String(raw || '').trim();
+      localStorage.setItem('pennant_license_key', stored);
+      localStorage.setItem('pennant_license_tier', view.tier);
+      localStorage.setItem('pennant_license_expires', view.expiresAt || '');
+    } catch (storageError) {
+      if (note) {
+        note.style.display = 'block';
+        note.textContent = 'This browser blocked local storage. The badge above is for this view only.';
+      }
+    }
+  }
+
   function renderAccounts() {
     const roster = document.getElementById('roster-connected-accounts');
     if (!roster) return;
     const accounts = getAccounts();
     if (accounts.length === 0) {
-      roster.innerHTML = '<div style="color:#64748b; font-size:11px; font-style:italic;">No authenticated accounts connected yet. Tap + CONNECT ACCOUNT above.</div>';
+      var showRosterGuide = connectedAccountCount() === 0 && !quickStartIsDismissed();
+      if (!showRosterGuide) {
+        roster.innerHTML = '<div style="color:#64748b; font-size:11px; font-style:italic;">No authenticated accounts connected yet. Tap + CONNECT ACCOUNT above.</div>';
+      } else {
+        roster.innerHTML = '<div id="roster-quick-start" style="background:#0c1018; border:1px solid #1e293b; border-radius:4px; padding:10px;">' +
+          '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
+          '<span style="color:#e2e8f0; font-size:12px; font-weight:700;">Quick Start</span>' +
+          '<button type="button" id="btn-dismiss-roster-quick-start" style="background:#1e2638; border:1px solid #3b4b6b; color:#cbd5e1; font-size:11px; padding:4px 8px; cursor:pointer;">Dismiss</button>' +
+          '</div>' +
+          '<ol style="margin:8px 0 6px 18px; padding:0; color:#cbd5e1; font-size:12px; line-height:1.5;">' +
+          '<li>Connect an account</li>' +
+          '<li>Draft or split a thread</li>' +
+          '<li>Post now or schedule</li>' +
+          '</ol>' +
+          '<div style="color:#94a3b8; font-size:11px;">Quick Start by Alan Woodyard.</div>' +
+          '</div>';
+        var rosterDismiss = document.getElementById('btn-dismiss-roster-quick-start');
+        if (rosterDismiss) rosterDismiss.addEventListener('click', dismissQuickStart);
+      }
+      renderQuickStart();
       return;
     }
     roster.innerHTML = '';
@@ -4116,6 +4335,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
         saveAccounts(current);
       });
     });
+    renderQuickStart();
   }
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -4197,6 +4417,30 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
         tray.style.display = 'none';
       });
     }
+
+    var licenseInput = document.getElementById('license-key-input');
+    var licenseButton = document.getElementById('btn-activate-license');
+    var savedKey = '';
+    try {
+      savedKey = localStorage.getItem('pennant_license_key') || '';
+    } catch (storageError) {
+      savedKey = '';
+    }
+    if (licenseInput && savedKey) licenseInput.value = savedKey;
+    paintLicense(savedKey, false);
+    if (licenseInput) {
+      licenseInput.addEventListener('input', function() {
+        paintLicense(licenseInput.value, false);
+      });
+    }
+    if (licenseButton) {
+      licenseButton.addEventListener('click', function() {
+        var current = licenseInput ? licenseInput.value : '';
+        paintLicense(current, true);
+      });
+    }
+    var quickDismiss = document.getElementById('btn-dismiss-quick-start');
+    if (quickDismiss) quickDismiss.addEventListener('click', dismissQuickStart);
 
     renderAccounts();
   });
