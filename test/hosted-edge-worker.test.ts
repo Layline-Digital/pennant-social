@@ -9,6 +9,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appendAttributionFooter, matrixAttributionHtml } from '../packages/core/src/attribution/protocol-badge.ts';
 import { HostedSessionBoundary, hashHostedSessionToken } from '../packages/core/src/crypto/hosted-session.ts';
 import {
   DEFAULT_DEV_AUTH_SECRET,
@@ -18,7 +19,7 @@ import {
   encryptAppPassword,
   preSignNostrNote,
 } from '../packages/core/src/scheduler/edge-bridge.ts';
-import worker from '../workers/hosted-relay/src/index.ts';
+import worker, { MAX_BODY_BYTES } from '../workers/hosted-relay/src/index.ts';
 import type { HostedKv, HostedRelayBindings } from '../workers/hosted-relay/src/index.ts';
 
 const NSEC = 'nsec1vl029mgpspedva04g90vltkh6fvh240eqtv9xxl2xknz82kr939q9cv358';
@@ -53,16 +54,54 @@ function bindings(kv: MemoryKv): HostedRelayBindings {
   return {
     PENNANT_HOSTED_KV: kv,
     RELAY_AUTH_SECRET: DEFAULT_DEV_AUTH_SECRET,
+    RELAY_ENCRYPTION_KEY: DEFAULT_DEV_ENCRYPTION_KEY,
   };
+}
+
+function assertNoLeak(text: string): void {
+  assert.strictEqual(text.includes('SyntaxError'), false);
+  assert.strictEqual(text.includes('Unexpected token'), false);
+  assert.strictEqual(text.includes('\n    at '), false);
+}
+
+function flipLastHex(envelope: string): string {
+  const chars = envelope.split('');
+  const last = chars.length - 1;
+  chars[last] = chars[last] === 'a' ? 'b' : 'a';
+  return chars.join('');
+}
+
+function assertMatrixEscaped(payload: string): void {
+  const html = matrixAttributionHtml(appendAttributionFooter(payload, 'matrix'));
+  const stripped = html
+    .replaceAll('<p>', '')
+    .replaceAll('</p>', '')
+    .replaceAll('<br/>', '')
+    .replace(/<a href="https:\/\/matrix\.to\/#\/[^"]+">/g, '')
+    .replaceAll('</a>', '');
+  assert.strictEqual(stripped.includes('<'), false, payload);
+  assert.strictEqual(stripped.includes('>'), false, payload);
+  assert.strictEqual(/href\s*=\s*["']?\s*javascript:/i.test(html), false, payload);
+  assert.ok(html.includes('Alan Woodyard'), payload);
+  assert.strictEqual(html.includes('\u2014'), false, payload);
+  assert.strictEqual(html.includes(['M', 'eridian'].join('')), false, payload);
 }
 
 async function send(
   env: HostedRelayBindings,
   pathname: string,
   init: RequestInit,
-): Promise<{ status: number; text: string; body: Record<string, unknown> | null }> {
+): Promise<{ status: number; text: string; body: Record<string, unknown> | null; headers: Headers }> {
   const response = await worker.fetch(new Request(`https://pennant-hosted-relay.test${pathname}`, init), env);
   const text = await response.text();
+  assert.strictEqual(response.headers.get('cache-control'), 'no-store');
+  assert.strictEqual(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.strictEqual(response.headers.get('access-control-allow-origin'), null);
+  assert.ok((response.headers.get('content-type') || '').startsWith('application/json'));
+  if (response.status === 405) {
+    const allow = response.headers.get('allow');
+    assert.ok(allow === 'GET' || allow === 'POST');
+  }
   let body: Record<string, unknown> | null = null;
   if (text) {
     const parsed: unknown = JSON.parse(text);
@@ -70,7 +109,7 @@ async function send(
       body = parsed as Record<string, unknown>;
     }
   }
-  return { status: response.status, text, body };
+  return { status: response.status, text, body, headers: response.headers };
 }
 
 function publicKeys(body: Record<string, unknown> | null): string[] {
@@ -92,6 +131,12 @@ async function main(): Promise<void> {
   assert.ok(toml.includes('*/5 * * * *'));
   assert.ok(toml.includes('src/index.ts'));
   assert.ok(packageJson.includes('node test/hosted-edge-worker.test.ts'));
+  assert.ok(workerSource.includes("headers.set('X-Content-Type-Options', 'nosniff')"));
+  assert.ok(workerSource.includes("headers.set('Cache-Control', 'no-store')"));
+  assert.ok(workerSource.includes('timingSafeEqual'));
+  assert.ok(workerSource.includes("createHash('sha256')"));
+  assert.strictEqual(workerSource.includes('Access-Control-Allow-Origin'), false);
+  assert.strictEqual(MAX_BODY_BYTES, 65536);
 
   const kv = new MemoryKv();
   const env = bindings(kv);
@@ -339,6 +384,300 @@ async function main(): Promise<void> {
   assert.strictEqual(swept[0].jobId, jobId);
   assert.ok(kv.dump().includes('Future edge note'));
   assert.ok(kv.dump().includes('"status":"pending"'));
+
+  const malformedBearers = [
+    'Bearer',
+    'Bearer ',
+    'Basic abcdefghijklmnop',
+    `Bearer ${issued.sessionId}.`,
+    `Bearer ${issued.sessionId}.${issued.token} trailing`,
+    'Bearer %%%',
+  ];
+  for (const authorization of malformedBearers) {
+    const malformed = await send(env, '/api/session/me', {
+      method: 'GET',
+      headers: { Authorization: authorization },
+    });
+    assert.strictEqual(malformed.status, 401, authorization);
+    assert.strictEqual(malformed.body?.error, 'Relay authorization rejected');
+    assertNoLeak(malformed.text);
+    assert.strictEqual(malformed.text.includes(issued.token), false);
+  }
+
+  try {
+    const bombed = await send(env, '/api/session/me', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer secret\r\nX-Injected: 1' },
+    });
+    assert.strictEqual(bombed.status, 401);
+    assert.strictEqual(bombed.text.includes('X-Injected'), false);
+    assertNoLeak(bombed.text);
+  } catch (err) {
+    assert.ok(err instanceof Error);
+  }
+
+  const putVerify = await send(env, '/api/session/verify', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: JSON.stringify({ profileId: 'brand-alpha' }),
+  });
+  assert.strictEqual(putVerify.status, 405);
+  assert.strictEqual(putVerify.headers.get('allow'), 'POST');
+  assert.strictEqual(putVerify.body?.error, 'Method not allowed');
+
+  const postMe = await send(env, '/api/session/me', { method: 'POST' });
+  assert.strictEqual(postMe.status, 405);
+  assert.strictEqual(postMe.headers.get('allow'), 'GET');
+
+  const optionsJobs = await send(env, '/api/edge/jobs', { method: 'OPTIONS' });
+  assert.strictEqual(optionsJobs.status, 405);
+  assert.strictEqual(optionsJobs.headers.get('allow'), 'POST');
+  assert.strictEqual(optionsJobs.headers.get('access-control-allow-origin'), null);
+
+  const badJson = await send(env, '/api/session/verify', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: '{"sessionId":',
+  });
+  assert.strictEqual(badJson.status, 400);
+  assert.strictEqual(badJson.body?.error, 'Invalid JSON body');
+  assertNoLeak(badJson.text);
+
+  const oversized = JSON.stringify({ scheduledAt: dueAt, blob: 'A'.repeat(MAX_BODY_BYTES) });
+  assert.ok(Buffer.byteLength(oversized, 'utf8') > MAX_BODY_BYTES);
+  const tooBig = await send(env, '/api/edge/jobs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: oversized,
+  });
+  assert.strictEqual(tooBig.status, 413);
+  assert.strictEqual(tooBig.body?.error, 'Request body exceeds the hosted relay limit');
+  assertNoLeak(tooBig.text);
+
+  const streamBody = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(oversized));
+      controller.close();
+    },
+  });
+  const streamed = await worker.fetch(new Request('https://pennant-hosted-relay.test/api/edge/jobs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: streamBody,
+    duplex: 'half',
+  } as RequestInit & { duplex: 'half' }), env);
+  const streamedText = await streamed.text();
+  assert.strictEqual(streamed.status, 413);
+  assert.ok(streamedText.includes('Request body exceeds the hosted relay limit'));
+  assert.strictEqual(streamed.headers.get('x-content-type-options'), 'nosniff');
+  assert.strictEqual(streamed.headers.get('cache-control'), 'no-store');
+  assertNoLeak(streamedText);
+
+  const gamma = boundary.issue('brand-gamma');
+  const proto = await send(env, '/api/session/verify', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: `{"sessionId":"${gamma.sessionId}","token":"${gamma.token}","profileId":"brand-gamma","__proto__":{"polluted":"yes"},"constructor":{"evil":"yes"}}`,
+  });
+  assert.strictEqual(proto.status, 200);
+  assert.strictEqual(proto.body?.profileId, 'brand-gamma');
+  assert.strictEqual(({} as { polluted?: string }).polluted, undefined);
+  assert.strictEqual(kv.dump().includes('"polluted"'), false);
+  assert.strictEqual(proto.text.includes(gamma.token), false);
+
+  const aging = boundary.issue('brand-expire');
+  const enrolledAging = await send(env, '/api/session/verify', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: JSON.stringify({
+      sessionId: aging.sessionId,
+      token: aging.token,
+      profileId: 'brand-expire',
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    }),
+  });
+  assert.strictEqual(enrolledAging.status, 200);
+  const storedRaw = await kv.get(`sessions:${aging.sessionId}`);
+  assert.ok(storedRaw);
+  const stored = JSON.parse(storedRaw) as { expiresAt: string };
+  stored.expiresAt = '2000-01-01T00:00:00.000Z';
+  await kv.put(`sessions:${aging.sessionId}`, JSON.stringify(stored));
+  const aged = await send(env, '/api/session/me', {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${aging.sessionId}.${aging.token}` },
+  });
+  assert.strictEqual(aged.status, 401);
+  assert.strictEqual(aged.body?.error, 'Session expired');
+  assert.strictEqual(await kv.get(`sessions:${aging.sessionId}`), null);
+  assert.strictEqual(aged.text.includes(aging.token), false);
+
+  const tampered = flipLastHex(encrypted);
+  const tamperJob = await send(env, '/api/edge/jobs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: JSON.stringify({
+      scheduledAt: dueAt,
+      bsky: {
+        identifier: 'brand-alpha.bsky.social',
+        appPasswordEncrypted: tampered,
+        text: 'tampered envelope',
+      },
+    }),
+  });
+  assert.strictEqual(tamperJob.status, 400);
+  assert.strictEqual(tamperJob.body?.error, 'Bluesky credential envelope rejected');
+  assert.strictEqual(kv.dump().includes(tampered.toLowerCase()), false);
+  assert.strictEqual(tamperJob.text.includes(PLAIN_PASS), false);
+  assertNoLeak(tamperJob.text);
+
+  const forged = `${'11'.repeat(12)}:${'22'.repeat(32)}`;
+  const forgedBody = JSON.stringify({
+    scheduledAt: dueAt,
+    bsky: {
+      identifier: 'brand-alpha.bsky.social',
+      appPasswordEncrypted: forged,
+      text: 'forged envelope',
+    },
+  });
+  const forgedJob = await send(env, '/api/edge/jobs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: forgedBody,
+  });
+  assert.strictEqual(forgedJob.status, 400);
+  assert.strictEqual(forgedJob.body?.error, 'Bluesky credential envelope rejected');
+  const forgedAgain = await send(env, '/api/edge/jobs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: forgedBody,
+  });
+  assert.strictEqual(forgedAgain.status, 400);
+  assert.strictEqual(forgedAgain.body?.error, 'Bluesky credential envelope rejected');
+  assert.strictEqual(kv.dump().includes(forged), false);
+
+  const odd = await send(env, '/api/edge/jobs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: JSON.stringify({
+      scheduledAt: dueAt,
+      bsky: {
+        identifier: 'brand-alpha.bsky.social',
+        appPasswordEncrypted: `${'ab'.repeat(12)}:${'c'.repeat(33)}`,
+        text: 'odd envelope',
+      },
+    }),
+  });
+  assert.strictEqual(odd.status, 400);
+  assert.strictEqual(odd.body?.error, 'Bluesky credential must be an AES-256-GCM envelope');
+
+  const replay = await send(env, '/api/edge/jobs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  assert.strictEqual(replay.status, 400);
+  assert.strictEqual(replay.body?.error, 'Bluesky credential envelope replay rejected');
+  assert.strictEqual(replay.text.includes(PLAIN_PASS), false);
+  assert.strictEqual(replay.text.includes(NSEC), false);
+
+  const replayUpper = await send(env, '/api/edge/jobs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: JSON.stringify({
+      ...payload,
+      bsky: {
+        ...payload.bsky,
+        appPasswordEncrypted: encrypted.toUpperCase(),
+      },
+    }),
+  });
+  assert.strictEqual(replayUpper.status, 400);
+  assert.strictEqual(replayUpper.body?.error, 'Bluesky credential envelope replay rejected');
+
+  const noKey = new MemoryKv();
+  const refused = await send({
+    PENNANT_HOSTED_KV: noKey,
+    RELAY_AUTH_SECRET: DEFAULT_DEV_AUTH_SECRET,
+  }, '/api/edge/jobs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: JSON.stringify({
+      scheduledAt: dueAt,
+      bsky: {
+        identifier: 'brand-alpha.bsky.social',
+        appPasswordEncrypted: encrypted,
+        text: 'missing key',
+      },
+    }),
+  });
+  assert.strictEqual(refused.status, 400);
+  assert.strictEqual(refused.body?.error, 'Bluesky credential envelope rejected');
+  assert.strictEqual(noKey.dump().includes(encrypted), false);
+  assert.strictEqual(noKey.dump().includes(PLAIN_PASS), false);
+
+  for (const injection of [
+    '<script>alert(1)</script>',
+    '<img src=x onerror=alert(1)>',
+    '<a href="javascript:alert(1)">click</a>',
+    '</p><script>alert(1)</script><p>',
+    '<svg/onload=alert(1)>',
+    '"><img src=x onerror=alert(1)>',
+    '@evil:example.com" onmouseover="alert(1)',
+    'javascript:alert(1)',
+    '<iframe src="https://evil.example/phish"></iframe>',
+  ]) {
+    assertMatrixEscaped(injection);
+  }
+
+  const dueAfter = await send(env, '/api/edge/jobs/due', {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}` },
+  });
+  const dueAfterJobs = dueAfter.body?.jobs as Array<Record<string, unknown>>;
+  assert.strictEqual(dueAfter.status, 200);
+  assert.strictEqual(dueAfterJobs.length, 1);
+  assert.strictEqual(dueAfterJobs[0].jobId, jobId);
+  assert.strictEqual(dueAfter.text.includes(PLAIN_PASS), false);
+  assert.strictEqual(dueAfter.text.includes(NSEC), false);
 
   console.log('[+] PASS: Hosted edge sessions, encrypted jobs, and unauthorized rejection.');
 }

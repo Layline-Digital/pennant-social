@@ -2,8 +2,13 @@
  * Hosted edge relay.
  *
  * Session records keep a SHA-256 token hash from hashHostedSessionToken.
+ * Relay secrets are hashed to a fixed digest before constant-time comparison.
  * Public responses use the hosted session view and omit the raw token.
- * Scheduled jobs store AES-256-GCM envelopes and pre-signed Nostr events.
+ * JSON bodies are capped. Malformed JSON returns 400 with a fixed message.
+ * Responses set nosniff and no-store, and they do not grant cross-origin reads.
+ * Scheduled jobs store authenticated AES-256-GCM envelopes and pre-signed Nostr events.
+ * A repeated Bluesky envelope is rejected as a replay.
+ * RELAY_ENCRYPTION_KEY is a Wrangler secret and is not stored in source.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  * Licensed under the MIT License.
@@ -17,7 +22,7 @@ import {
   type PublicHostedSession,
 } from '../../../packages/core/src/crypto/hosted-session.ts';
 
-const MAX_BODY_BYTES = 65536;
+export const MAX_BODY_BYTES = 65536;
 const SESSION_PREFIX = 'sessions:';
 const JOB_PREFIX = 'jobs:';
 const JOB_INDEX_KEY = 'jobs:index';
@@ -31,6 +36,7 @@ export interface HostedKv {
 export interface HostedRelayBindings {
   PENNANT_HOSTED_KV: HostedKv;
   RELAY_AUTH_SECRET?: string;
+  RELAY_ENCRYPTION_KEY?: string;
 }
 
 interface StoredSession {
@@ -78,14 +84,20 @@ class HttpError extends Error {
   }
 }
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-    },
-  });
+function json(body: unknown, status = 200, extra?: Record<string, string>): Response {
+  const headers = new Headers();
+  headers.set('Content-Type', 'application/json; charset=utf-8');
+  headers.set('Cache-Control', 'no-store');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'no-referrer');
+  headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+  if (extra) {
+    for (const [key, value] of Object.entries(extra)) {
+      if (key.toLowerCase() === 'access-control-allow-origin') continue;
+      headers.set(key, value);
+    }
+  }
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -100,10 +112,18 @@ function readBearer(header: string | null): string | null {
 
 function relayAuthorized(presented: string | null, expected: string | undefined): boolean {
   if (!presented || !expected) return false;
-  const left = Buffer.from(presented, 'utf8');
-  const right = Buffer.from(expected, 'utf8');
-  if (left.length !== right.length) return false;
+  const left = crypto.createHash('sha256').update(presented, 'utf8').digest();
+  const right = crypto.createHash('sha256').update(expected, 'utf8').digest();
   return crypto.timingSafeEqual(left, right);
+}
+
+function isWellFormedBearer(header: string): boolean {
+  if (/[\u0000-\u001f\u007f]/.test(header)) return false;
+  return /^Bearer\s+\S+$/i.test(header);
+}
+
+function isSessionCredential(header: string): boolean {
+  return /^Bearer\s+[0-9a-f]{32}\.[A-Za-z0-9_-]{16,128}$/i.test(header);
 }
 
 function tokenMatches(token: string, tokenHashHex: string): boolean {
@@ -169,21 +189,72 @@ function stringField(body: unknown, key: string): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-async function readJsonBody(request: Request): Promise<unknown> {
+function sanitizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    const copy: unknown[] = [];
+    for (const item of value) copy.push(sanitizeJson(item));
+    return copy;
+  }
+  if (!isRecord(value)) return value;
+  const clean: Record<string, unknown> = Object.create(null);
+  for (const key of Object.keys(value)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    clean[key] = sanitizeJson(value[key]);
+  }
+  return clean;
+}
+
+async function readLimitedBody(request: Request): Promise<string> {
   const declared = Number(request.headers.get('content-length') || '0');
   if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
     throw new HttpError(413, 'Request body exceeds the hosted relay limit');
   }
-  const raw = await request.text();
-  if (raw.length > MAX_BODY_BYTES) {
-    throw new HttpError(413, 'Request body exceeds the hosted relay limit');
-  }
-  if (!raw.trim()) return {};
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
   try {
-    return JSON.parse(raw) as unknown;
+    while (true) {
+      const step = await reader.read();
+      if (step.done) break;
+      total += step.value.byteLength;
+      if (total > MAX_BODY_BYTES) {
+        throw new HttpError(413, 'Request body exceeds the hosted relay limit');
+      }
+      chunks.push(step.value);
+    }
+  } catch (err) {
+    try {
+      await reader.cancel();
+    } catch {
+      console.error(JSON.stringify({ message: 'body cancel failed' }));
+    }
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(400, 'Invalid JSON body');
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(merged);
   } catch {
     throw new HttpError(400, 'Invalid JSON body');
   }
+}
+
+async function readJsonBody(request: Request): Promise<unknown> {
+  const raw = await readLimitedBody(request);
+  if (!raw.trim()) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    throw new HttpError(400, 'Invalid JSON body');
+  }
+  return sanitizeJson(parsed);
 }
 
 interface PresentedSession {
@@ -221,7 +292,9 @@ async function openSession(
   allowCreate: boolean,
 ): Promise<PublicHostedSession> {
   const header = request.headers.get('authorization');
-  const sessionHeader = parseHostedAuthorization(header ?? undefined);
+  if (!header) throw new HttpError(401, 'Hosted session required');
+  if (!isWellFormedBearer(header)) throw new HttpError(401, 'Relay authorization rejected');
+  const sessionHeader = isSessionCredential(header) ? parseHostedAuthorization(header) : null;
   const bearer = readBearer(header);
   let presented: PresentedSession;
 
@@ -235,8 +308,6 @@ async function openSession(
       issuedAt: stringField(body, 'issuedAt'),
       expiresAt: stringField(body, 'expiresAt'),
     };
-  } else if (!header) {
-    throw new HttpError(401, 'Hosted session required');
   } else {
     throw new HttpError(401, 'Relay authorization rejected');
   }
@@ -286,20 +357,78 @@ function requireText(record: Record<string, unknown>, key: string): string {
   return value.trim();
 }
 
-function readBsky(value: unknown): BskyEnvelope | undefined {
+function canonicalAesEnvelope(envelope: string): string | null {
+  if (!/^[0-9a-fA-F]{24}:[0-9a-fA-F]{32,}$/.test(envelope)) return null;
+  const colon = envelope.indexOf(':');
+  const ivHex = envelope.slice(0, colon);
+  const cipherHex = envelope.slice(colon + 1);
+  if (cipherHex.length % 2 !== 0) return null;
+  const iv = Buffer.from(ivHex, 'hex');
+  const cipher = Buffer.from(cipherHex, 'hex');
+  if (iv.length !== 12 || cipher.length < 16) return null;
+  return `${iv.toString('hex')}:${cipher.toString('hex')}`;
+}
+
+async function aesGcmEnvelopeAuthentic(envelope: string, hexKey: string): Promise<boolean> {
+  if (!/^[0-9a-fA-F]{64}$/.test(hexKey)) return false;
+  const canonical = canonicalAesEnvelope(envelope);
+  if (!canonical) return false;
+  const colon = canonical.indexOf(':');
+  const iv = Buffer.from(canonical.slice(0, colon), 'hex');
+  const cipher = Buffer.from(canonical.slice(colon + 1), 'hex');
+  try {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new Uint8Array(Buffer.from(hexKey, 'hex')),
+      { name: 'AES-GCM' },
+      false,
+      ['decrypt'],
+    );
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(iv) },
+      key,
+      new Uint8Array(cipher),
+    );
+    new Uint8Array(plain).fill(0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function envelopeReplayKey(envelope: string): string {
+  const digest = crypto.createHash('sha256').update(envelope, 'utf8').digest('hex');
+  return `bsky-envelope:${digest}`;
+}
+
+async function readBsky(env: HostedRelayBindings, value: unknown): Promise<BskyEnvelope | undefined> {
   if (value === undefined) return undefined;
   if (!isRecord(value)) throw new HttpError(400, 'Invalid bsky payload');
   const identifier = requireText(value, 'identifier');
-  const appPasswordEncrypted = requireText(value, 'appPasswordEncrypted');
+  const presented = requireText(value, 'appPasswordEncrypted');
   if (typeof value.text !== 'string') throw new HttpError(400, 'Missing text');
-  if (!/^[0-9a-fA-F]{24}:[0-9a-fA-F]{32,}$/.test(appPasswordEncrypted)) {
+  const appPasswordEncrypted = canonicalAesEnvelope(presented);
+  if (!appPasswordEncrypted) {
     throw new HttpError(400, 'Bluesky credential must be an AES-256-GCM envelope');
+  }
+  const key = env.RELAY_ENCRYPTION_KEY;
+  if (!key || !(await aesGcmEnvelopeAuthentic(appPasswordEncrypted, key))) {
+    throw new HttpError(400, 'Bluesky credential envelope rejected');
   }
   return {
     identifier,
     appPasswordEncrypted,
     text: value.text,
   };
+}
+
+async function assertFreshEnvelope(env: HostedRelayBindings, envelope: string): Promise<void> {
+  const seen = await env.PENNANT_HOSTED_KV.get(envelopeReplayKey(envelope));
+  if (seen) throw new HttpError(400, 'Bluesky credential envelope replay rejected');
+}
+
+async function rememberEnvelope(env: HostedRelayBindings, envelope: string): Promise<void> {
+  await env.PENNANT_HOSTED_KV.put(envelopeReplayKey(envelope), '1');
 }
 
 function readNostr(value: unknown): NostrEnvelope | undefined {
@@ -398,13 +527,13 @@ async function authorizeJob(
   request: Request,
 ): Promise<{ profileId?: string }> {
   const header = request.headers.get('authorization');
-  const sessionHeader = parseHostedAuthorization(header ?? undefined);
-  if (sessionHeader) {
+  if (!header) throw new HttpError(401, 'Authorization required');
+  if (!isWellFormedBearer(header)) throw new HttpError(401, 'Relay authorization rejected');
+  if (isSessionCredential(header)) {
     const view = await openSession(env, request, {}, false);
     return { profileId: view.profileId };
   }
   const bearer = readBearer(header);
-  if (!bearer) throw new HttpError(401, 'Authorization required');
   if (!relayAuthorized(bearer, env.RELAY_AUTH_SECRET)) {
     throw new HttpError(401, 'Relay authorization rejected');
   }
@@ -420,9 +549,10 @@ async function enqueueJob(env: HostedRelayBindings, request: Request): Promise<R
   const scheduledMs = Date.parse(scheduledAtRaw);
   if (!Number.isFinite(scheduledMs)) throw new HttpError(400, 'Invalid scheduledAt');
 
-  const bsky = readBsky(body.bsky);
+  const bsky = await readBsky(env, body.bsky);
   const nostr = readNostr(body.nostr);
   if (!bsky && !nostr) throw new HttpError(400, 'Job requires a nostr or bsky payload');
+  if (bsky) await assertFreshEnvelope(env, bsky.appPasswordEncrypted);
 
   let targets: string[] = [];
   if (Array.isArray(body.targets)) {
@@ -457,6 +587,7 @@ async function enqueueJob(env: HostedRelayBindings, request: Request): Promise<R
   const serialized = JSON.stringify(job);
   if (serialized.includes('nsec1')) throw new HttpError(400, 'Pre-signed Nostr event rejected');
   await env.PENNANT_HOSTED_KV.put(jobKey(job.id), serialized);
+  if (bsky) await rememberEnvelope(env, bsky.appPasswordEncrypted);
   const ids = await readIndex(env);
   ids.push(job.id);
   await writeIndex(env, ids);
@@ -531,7 +662,8 @@ async function route(request: Request, env: HostedRelayBindings): Promise<Respon
     path === '/api/edge/jobs' ||
     path === '/api/edge/jobs/due'
   ) {
-    return json({ error: 'Method not allowed' }, 405);
+    const allow = path === '/api/session/me' || path === '/api/edge/jobs/due' ? 'GET' : 'POST';
+    return json({ error: 'Method not allowed' }, 405, { Allow: allow });
   }
 
   return json({ error: 'Not Found' }, 404);

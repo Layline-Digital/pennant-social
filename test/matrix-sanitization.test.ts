@@ -80,6 +80,22 @@ function assertAlanWoodyard(text: string, label: string): void {
   assert.strictEqual(/\bAlan\s+[A-Z]\.\s+Woodyard\b/.test(text), false, `${label} must use the full author name`);
 }
 
+function assertMatrixInjectionEscaped(payload: string): void {
+  const html = matrixAttributionHtml(appendAttributionFooter(payload, 'matrix'));
+  const stripped = html
+    .replaceAll('<p>', '')
+    .replaceAll('</p>', '')
+    .replaceAll('<br/>', '')
+    .replace(/<a href="https:\/\/matrix\.to\/#\/[^"]+">/g, '')
+    .replaceAll('</a>', '');
+  assert.strictEqual(stripped.includes('<'), false, payload);
+  assert.strictEqual(stripped.includes('>'), false, payload);
+  assert.strictEqual(/href\s*=\s*["']?\s*javascript:/i.test(html), false, payload);
+  assert.strictEqual(/<script/i.test(html), false, payload);
+  assert.strictEqual(/<[a-z]/i.test(stripped), false, payload);
+  assertAlanWoodyard(html, payload);
+}
+
 function childEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -171,6 +187,21 @@ async function main(): Promise<void> {
   assertAlanWoodyard(expected, 'formatted body');
   assertNoBannedCopy(expected, 'formatted body');
   assertNoStackedParentheticals(expected, 'formatted body');
+
+  for (const injection of [
+    '<script>alert(1)</script>',
+    '<img src=x onerror=alert(1)>',
+    '<a href="javascript:alert(1)">click</a>',
+    '</p><script>alert(1)</script><p>',
+    '<svg/onload=alert(1)>',
+    '"><img src=x onerror=alert(1)>',
+    '@evil:example.com" onmouseover="alert(1)',
+    'javascript:alert(1)',
+    '<iframe src="https://evil.example/phish"></iframe>',
+    '<math><mi xlink:href="javascript:alert(1)">x</mi></math>',
+  ]) {
+    assertMatrixInjectionEscaped(injection);
+  }
 
   const dry = await runMatrixDryRun();
   assert.strictEqual(dry.code, 0, dry.stderr || dry.stdout);

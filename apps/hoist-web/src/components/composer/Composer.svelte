@@ -40,6 +40,31 @@
     return store.load().appendAttributionBadge;
   }
 
+  function blockedMediaType(mime: string): boolean {
+    return /^(text\/html|image\/svg\+xml|application\/xhtml\+xml)$/i.test(mime);
+  }
+
+  function safePreviewSrc(value: string | undefined): string {
+    if (!value) return '';
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return '';
+    }
+    if (url.protocol !== 'https:' && url.protocol !== 'blob:') return '';
+    if (url.username || url.password) return '';
+    return url.href;
+  }
+
+  function safeAspectRatio(dimensions: { width: number; height: number } | undefined): string {
+    const width = Number(dimensions?.width);
+    const height = Number(dimensions?.height);
+    if (!Number.isFinite(width) || !Number.isFinite(height)) return '16 / 9';
+    if (width < 1 || height < 1 || width > 20000 || height > 20000) return '16 / 9';
+    return `${Math.round(width)} / ${Math.round(height)}`;
+  }
+
   const composer = new ComposerStateMachine({
     targets: initialTargets.length > 0
       ? initialTargets
@@ -127,6 +152,7 @@
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
+      if (blockedMediaType(file.type)) continue;
       try {
         let preStaged: PreStagedMedia;
         if (stageMediaFn) {
@@ -361,14 +387,17 @@
         {#each snapshot.media as asset (asset.hash)}
           <div
             class="staged-asset-card"
-            style="aspect-ratio: {asset.dimensions ? `${asset.dimensions.width} / ${asset.dimensions.height}` : '16 / 9'};"
+            style="aspect-ratio: {safeAspectRatio(asset.dimensions)};"
           >
             <!-- BlurHash or preview placeholder with zero layout shift -->
-            <img
-              src={asset.mastodon?.previewUrl || asset.nostr?.url || ''}
-              alt="Pre-staged asset"
-              loading="lazy"
-            />
+            {#if safePreviewSrc(asset.mastodon?.previewUrl || asset.nostr?.url)}
+              <img
+                src={safePreviewSrc(asset.mastodon?.previewUrl || asset.nostr?.url)}
+                alt="Staged media preview"
+                loading="lazy"
+                referrerpolicy="no-referrer"
+              />
+            {/if}
             <div class="asset-meta-overlay">
               <span class="status-pill status-{asset.status}">{asset.status}</span>
               <button
