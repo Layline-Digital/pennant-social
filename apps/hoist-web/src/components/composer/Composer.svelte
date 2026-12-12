@@ -12,7 +12,7 @@
   - Per-target custom text overrides
 -->
 <script lang="ts">
-  import { onMount, createEventDispatcher } from 'svelte';
+  import { onDestroy, tick, createEventDispatcher } from 'svelte';
   import {
     ComposerStateMachine,
     type TargetProfile,
@@ -27,6 +27,8 @@
   import {
     exportSessionQr,
     importSessionQr,
+    qrTransferSecondsLeft,
+    renderPairingQrSvg,
     QrTransferError,
     type DeviceSnapshot,
     type QrSessionVault,
@@ -108,6 +110,146 @@
   let qrPin = '';
   let qrPayload = '';
   let qrStatus = '';
+  let qrTab: 'send' | 'receive' = 'send';
+  let qrSvg = '';
+  let qrExpiresAt = 0;
+  let qrSeconds = 0;
+  let qrCameraLive = false;
+  let qrPasteOpen = false;
+  let qrCameraNote = 'Camera scanning uses this device only. If the camera is unavailable, paste the pairing payload.';
+  let qrVideo: HTMLVideoElement | undefined;
+  let qrFrame: HTMLDivElement | undefined;
+  let qrScanTimer: ReturnType<typeof setInterval> | null = null;
+  let qrTickTimer: ReturnType<typeof setInterval> | null = null;
+  let qrStream: MediaStream | null = null;
+
+  interface PairingBarcode {
+    rawValue?: string;
+  }
+
+  interface PairingBarcodeDetector {
+    detect(source: HTMLVideoElement): Promise<PairingBarcode[]>;
+  }
+
+  interface PairingBarcodeDetectorCtor {
+    new (options: { formats: string[] }): PairingBarcodeDetector;
+    getSupportedFormats?: () => Promise<string[]>;
+  }
+
+  function pairingBarcodeDetector(): PairingBarcodeDetectorCtor | null {
+    if (!('BarcodeDetector' in globalThis)) return null;
+    const host = globalThis as unknown as { BarcodeDetector?: unknown };
+    if (typeof host.BarcodeDetector !== 'function') return null;
+    return host.BarcodeDetector as PairingBarcodeDetectorCtor;
+  }
+
+  function paintQrFrame(): void {
+    if (!qrFrame || typeof DOMParser === 'undefined') return;
+    qrFrame.replaceChildren();
+    if (!qrSvg.startsWith('<svg ') || qrSvg.includes('<script') || qrSvg.includes('http')) return;
+    const parsed = new DOMParser().parseFromString(qrSvg, 'image/svg+xml');
+    const root = parsed.documentElement;
+    if (!root || root.tagName.toLowerCase() !== 'svg') return;
+    if (root.querySelector('script, foreignObject')) return;
+    qrFrame.appendChild(document.importNode(root, true));
+  }
+
+  $: qrSvg, qrFrame, paintQrFrame();
+
+  function stopQrTick(): void {
+    if (qrTickTimer) {
+      clearInterval(qrTickTimer);
+      qrTickTimer = null;
+    }
+  }
+
+  function stopQrCamera(): void {
+    if (qrScanTimer) {
+      clearInterval(qrScanTimer);
+      qrScanTimer = null;
+    }
+    if (qrStream) {
+      qrStream.getTracks().forEach((track) => track.stop());
+      qrStream = null;
+    }
+    qrCameraLive = false;
+    if (qrVideo) qrVideo.srcObject = null;
+  }
+
+  function startQrTick(): void {
+    stopQrTick();
+    const paint = () => {
+      qrSeconds = qrTransferSecondsLeft(qrExpiresAt, Date.now());
+      if (qrSeconds <= 0) {
+        qrSvg = '';
+        qrStatus = 'Pairing payload expired';
+        stopQrTick();
+      }
+    };
+    paint();
+    qrTickTimer = setInterval(paint, 250);
+  }
+
+  async function startQrCamera(): Promise<void> {
+    stopQrCamera();
+    const Detector = pairingBarcodeDetector();
+    if (!Detector || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      qrCameraNote = 'Camera scanning is unavailable. Paste the pairing payload.';
+      qrPasteOpen = true;
+      return;
+    }
+    try {
+      if (typeof Detector.getSupportedFormats === 'function') {
+        const formats = await Detector.getSupportedFormats();
+        if (!formats.includes('qr_code')) {
+          qrCameraNote = 'Camera scanning is unavailable. Paste the pairing payload.';
+          qrPasteOpen = true;
+          return;
+        }
+      }
+      qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      if (!qrVideo) {
+        stopQrCamera();
+        qrCameraNote = 'Camera scanning is unavailable. Paste the pairing payload.';
+        qrPasteOpen = true;
+        return;
+      }
+      qrVideo.srcObject = qrStream;
+      await qrVideo.play();
+      qrCameraLive = true;
+      qrCameraNote = 'Point the camera at the pairing QR code.';
+      const detector = new Detector({ formats: ['qr_code'] });
+      qrScanTimer = setInterval(() => {
+        if (!qrVideo) return;
+        detector.detect(qrVideo).then((codes) => {
+          const value = codes[0]?.rawValue;
+          if (!value) return;
+          qrPayload = value;
+          qrStatus = 'QR code read. Enter the 6 digit PIN and apply the payload.';
+          qrPasteOpen = true;
+          stopQrCamera();
+        }).catch(() => {
+          stopQrCamera();
+          qrCameraNote = 'Camera scanning is unavailable. Paste the pairing payload.';
+          qrPasteOpen = true;
+        });
+      }, 300);
+    } catch {
+      stopQrCamera();
+      qrCameraNote = 'Camera permission was denied. Paste the pairing payload.';
+      qrPasteOpen = true;
+    }
+  }
+
+  async function selectQrTab(tab: 'send' | 'receive'): Promise<void> {
+    qrTab = tab;
+    if (tab === 'send') {
+      stopQrCamera();
+      return;
+    }
+    await tick();
+    await startQrCamera();
+  }
 
   function qrVault(): QrSessionVault {
     return {
@@ -139,9 +281,28 @@
     try {
       const envelope = await exportSessionQr(qrVault(), qrPin, Date.now());
       qrPayload = JSON.stringify(envelope);
-      qrStatus = 'Pairing payload ready. It expires in 60 seconds.';
+      qrExpiresAt = envelope.expiresAt;
+      try {
+        const svg = renderPairingQrSvg(qrPayload);
+        if (!svg.startsWith('<svg ') || svg.includes('http') || svg.includes('<script')) {
+          throw new QrTransferError('malformed', 'Pairing payload is too large for a QR code');
+        }
+        qrSvg = svg;
+        qrSeconds = qrTransferSecondsLeft(qrExpiresAt, Date.now());
+        qrStatus = 'Pairing QR ready. Share the code and the 6 digit PIN.';
+        startQrTick();
+        await selectQrTab('send');
+      } catch (svgErr) {
+        qrSvg = '';
+        stopQrTick();
+        qrPasteOpen = true;
+        qrStatus = qrMessage(svgErr);
+      }
     } catch (err) {
       qrPayload = '';
+      qrSvg = '';
+      qrExpiresAt = 0;
+      stopQrTick();
       qrStatus = qrMessage(err);
     }
   }
@@ -167,8 +328,16 @@
   }
 
   function closeQrSync(): void {
+    stopQrCamera();
+    stopQrTick();
     showQrSync = false;
   }
+
+  onDestroy(() => {
+    unsubscribe();
+    stopQrCamera();
+    stopQrTick();
+  });
 
   function handleInput(e: Event) {
     const target = e.target as HTMLTextAreaElement;
@@ -523,10 +692,34 @@
       <p>Move credentials and column layout to another device with a 6 digit PIN. The payload expires in 60 seconds. Nothing is uploaded.</p>
       <p>Local pairing by Alan Woodyard.</p>
       <!-- qr-sync-copy-end -->
+      <div class="qr-sync-actions" role="tablist">
+        <button type="button" class="btn-secondary" role="tab" aria-selected={qrTab === 'send'} on:click={() => selectQrTab('send')}>Show QR</button>
+        <button type="button" class="btn-secondary" role="tab" aria-selected={qrTab === 'receive'} on:click={() => selectQrTab('receive')}>Scan QR</button>
+      </div>
       <label for="composer-qr-pin">6 digit pairing PIN</label>
-      <input id="composer-qr-pin" type="text" inputmode="numeric" maxlength="6" bind:value={qrPin} />
-      <label for="composer-qr-payload">Pairing payload</label>
-      <textarea id="composer-qr-payload" class="qr-sync-payload" bind:value={qrPayload}></textarea>
+      <input id="composer-qr-pin" type="text" inputmode="numeric" maxlength="6" autocomplete="off" bind:value={qrPin} />
+      {#if qrTab === 'send'}
+        {#if qrSvg}
+          <div class="qr-sync-svg" bind:this={qrFrame}></div>
+          <p class="qr-sync-countdown">Expires in {qrSeconds} {qrSeconds === 1 ? 'second' : 'seconds'}</p>
+        {:else if qrExpiresAt > 0}
+          <p class="qr-sync-countdown">Pairing payload expired</p>
+        {:else}
+          <p class="qr-sync-countdown">Create a code to start the 60 second timer.</p>
+        {/if}
+      {:else}
+        <video bind:this={qrVideo} class="qr-sync-camera" playsinline muted autoplay hidden={!qrCameraLive}></video>
+        <p>{qrCameraNote}</p>
+      {/if}
+      <details class="qr-sync-spec" open={qrPasteOpen}>
+        <summary>Paste pairing payload</summary>
+        <label for="composer-qr-payload">Pairing payload</label>
+        <textarea id="composer-qr-payload" class="qr-sync-payload" bind:value={qrPayload}></textarea>
+      </details>
+      <details class="qr-sync-spec">
+        <summary>Envelope Spec (AES-256-GCM / PBKDF2-SHA256)</summary>
+        <p>AES-256-GCM with PBKDF2-SHA256, 100000 iterations, a 12 byte IV, and additional data pennant-qr-v1:. The sealed payload expires in 60000 ms. Nothing leaves this workstation.</p>
+      </details>
       {#if qrStatus}
         <p class="qr-sync-status">{qrStatus}</p>
       {/if}
@@ -1048,5 +1241,32 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  .qr-sync-svg {
+    background: #ffffff;
+    display: flex;
+    justify-content: center;
+    padding: 12px;
+  }
+
+  .qr-sync-svg :global(svg) {
+    width: min(240px, 68vw);
+    height: auto;
+    display: block;
+  }
+
+  .qr-sync-countdown {
+    color: var(--signal-green, #2cee88);
+  }
+
+  .qr-sync-camera {
+    width: 100%;
+    max-height: 220px;
+    background: #000000;
+  }
+
+  .qr-sync-spec summary {
+    cursor: pointer;
   }
 </style>

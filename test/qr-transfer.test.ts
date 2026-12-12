@@ -25,6 +25,8 @@ import {
   encryptQrPlaintext,
   exportSessionQr,
   importSessionQr,
+  qrTransferSecondsLeft,
+  renderPairingQrSvg,
 } from '../packages/core/src/crypto/qr-transfer.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -217,6 +219,69 @@ async function run(): Promise<void> {
   assert.ok(composer.includes('qr-transfer.ts'));
   assertCleanCopy(sliceBetween(composer, '<!-- qr-sync-copy-start -->', '<!-- qr-sync-copy-end -->'), 'composer qr sync');
   assertCleanCopy(commentText(transferSource), 'qr-transfer');
+
+  assert.strictEqual(qrTransferSecondsLeft(NOW + QR_TRANSFER_TTL_MS, NOW), 60);
+  assert.strictEqual(qrTransferSecondsLeft(envelope.expiresAt, envelope.expiresAt), 0);
+  assert.strictEqual(qrTransferSecondsLeft(envelope.expiresAt, envelope.expiresAt - 1), 1);
+  const svg = renderPairingQrSvg('PENNANT');
+  assert.strictEqual(renderPairingQrSvg('PENNANT'), svg);
+  assert.notStrictEqual(renderPairingQrSvg('PENNANT!'), svg);
+  assert.ok(svg.startsWith('<svg '));
+  assert.ok(svg.includes('viewBox="0 0 29 29"'));
+  assert.ok(svg.includes('shape-rendering="crispEdges"'));
+  assert.ok(svg.includes('fill="#000000"'));
+  assert.ok(svg.includes('fill="#ffffff"'));
+  assert.ok(svg.includes('M4 4h7v1h-7z'));
+  assert.ok(svg.includes('M18 4h7v1h-7z'));
+  assert.ok(svg.includes('M4 18h7v1h-7z'));
+  assert.strictEqual(svg.includes('http'), false);
+  assert.strictEqual(svg.includes('PENNANT'), false);
+  assert.throws(() => renderPairingQrSvg(''), (err: unknown) => {
+    assert.ok(err instanceof QrTransferError);
+    return true;
+  });
+  assert.throws(() => renderPairingQrSvg('Q'.repeat(4000)), (err: unknown) => {
+    assert.ok(err instanceof QrTransferError);
+    assert.strictEqual(err.message, 'Pairing payload is too large for a QR code');
+    return true;
+  });
+
+  const landingHeaders = fs.readFileSync(path.join(ROOT, 'sites/pennant-landing/dist/_headers'), 'utf8');
+  const hoistHeaders = fs.readFileSync(path.join(ROOT, 'apps/hoist-web/dist/_headers'), 'utf8');
+  const landingPage = fs.readFileSync(path.join(ROOT, 'sites/pennant-landing/dist/index.html'), 'utf8');
+  assert.ok(landingPage.includes('Layline Digital'));
+  assert.strictEqual(landingPage.includes(RETIRED_BRAND), false);
+  for (const headers of [landingHeaders, hoistHeaders]) {
+    assert.ok(headers.includes('X-Content-Type-Options: nosniff'));
+    assert.ok(headers.includes('X-Frame-Options: DENY'));
+    assert.ok(headers.includes('Referrer-Policy: same-origin'));
+    assert.ok(headers.includes('Content-Security-Policy:'));
+    assert.ok(headers.includes("style-src 'self' 'unsafe-inline'"));
+    assert.ok(headers.includes('wss:'));
+    assert.ok(headers.includes('ws:'));
+    assert.ok(headers.includes('Alan Woodyard'));
+    assertCleanCopy(headers, 'security headers');
+  }
+  assert.ok(landingHeaders.includes('/.well-known/nostr.json'));
+  assert.ok(hoistHeaders.includes('camera=(self)'));
+
+  for (const html of [hoist, dist]) {
+    assert.ok(html.includes('BarcodeDetector'));
+    assert.ok(html.includes('Envelope Spec (AES-256-GCM / PBKDF2-SHA256)'));
+    assert.ok(html.includes('id="qr-countdown"'));
+    assert.ok(html.includes('/* pennant-qr-svg-start */'));
+    assert.strictEqual(html.includes('api.qrserver.com'), false);
+    assert.strictEqual(html.includes('chart.googleapis.com'), false);
+    const blockStart = html.indexOf('/* pennant-qr-svg-start */');
+    const blockEnd = html.indexOf('/* pennant-qr-svg-end */');
+    const browserQr = new Function(`${html.slice(blockStart, blockEnd)}\nreturn pennantQrSvg;`)();
+    assert.strictEqual(browserQr('PENNANT'), svg);
+    assert.strictEqual(browserQr('A'.repeat(80)), renderPairingQrSvg('A'.repeat(80)));
+  }
+  assert.ok(composer.includes('BarcodeDetector'));
+  assert.ok(composer.includes('renderPairingQrSvg'));
+  assert.ok(composerModal.includes('Envelope Spec (AES-256-GCM / PBKDF2-SHA256)'));
+  assert.ok(composerModal.includes('60000'));
 
   console.log('[+] PASS: QR transfer keeps the vault unchanged on bad payloads.');
 }
