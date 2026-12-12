@@ -482,6 +482,50 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
       padding: 20px 16px;
       z-index: 100;
     }
+    #qr-sync-modal { z-index: 140; }
+    .qr-sync-chassis {
+      width: min(560px, 94vw);
+      max-height: min(720px, 92vh);
+      background: var(--chassis);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-top: 2px solid var(--border-bright);
+    }
+    .qr-sync-note {
+      color: var(--text-muted);
+      font-family: var(--font-col-header);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    .qr-sync-field,
+    .qr-sync-payload {
+      width: 100%;
+      background: var(--socket);
+      color: var(--text-col-pop);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      padding: 8px;
+      font-family: var(--font-col-header);
+      font-size: 12px;
+    }
+    .qr-sync-payload {
+      min-height: 140px;
+      resize: vertical;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .qr-sync-frame {
+      background: var(--canvas);
+      border: 1px solid var(--border-bright);
+      padding: 10px;
+    }
+    .qr-sync-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .qr-sync-status {
+      color: var(--signal-green);
+      font-family: var(--font-col-header);
+      font-size: 11px;
+      min-height: 16px;
+    }
     .chassis-window {
       background: var(--chassis);
       border: 1px solid var(--border);
@@ -1923,6 +1967,14 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
           </div>
 
           <div class="config-row" style="margin-top:6px; padding-top:10px; border-top:1px dashed rgba(255,255,255,0.06);">
+            <div style="display:flex; flex-direction:column; gap:2px;">
+              <span style="font-weight:600; color:var(--text-col-pop);">Sync Device via QR:</span>
+              <span style="font-size:9.5px; color:var(--text-muted);">Move credentials and column layout to another device with a 6 digit PIN. Expires in 60 seconds.</span>
+            </div>
+            <button class="btn-header" id="btn-open-qr-sync" type="button">SYNC DEVICE VIA QR</button>
+          </div>
+
+          <div class="config-row" style="margin-top:6px; padding-top:10px; border-top:1px dashed rgba(255,255,255,0.06);">
             <span>Storage Maintenance:</span>
             <div style="display:flex; gap:14px;">
               <button class="btn-header" id="btn-clear-media-cache">CLEAR MEDIA CACHE</button>
@@ -2295,6 +2347,35 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
     </div>
   </div>
 
+  <!-- qr-sync-start -->
+  <div class="modal-overlay" id="qr-sync-modal" data-alg="AES-256-GCM" data-kdf="PBKDF2-SHA256" data-ttl="60000" data-iterations="100000" data-aad="pennant-qr-v1:">
+    <div class="chassis-window qr-sync-chassis">
+      <div class="window-top">
+        <span>// SYNC DEVICE VIA QR</span>
+        <span id="btn-close-qr-sync" style="cursor: pointer; color: var(--text-muted);">[ESC]</span>
+      </div>
+      <div class="window-body">
+        <!-- qr-sync-copy-start -->
+        <h2 style="font-size:14px; color:var(--text-col-pop); font-family:var(--font-col-header);">Sync Device via QR</h2>
+        <p class="qr-sync-note">Move credentials and column layout to another device with a 6 digit PIN. The payload expires in 60 seconds. Nothing is uploaded.</p>
+        <p class="qr-sync-note">Local pairing by Alan Woodyard.</p>
+        <!-- qr-sync-copy-end -->
+        <label for="qr-pin" class="qr-sync-note">6 digit pairing PIN</label>
+        <input id="qr-pin" class="qr-sync-field" type="text" inputmode="numeric" maxlength="6" autocomplete="off" />
+        <div class="qr-sync-frame">
+          <label for="qr-payload" class="qr-sync-note">Pairing payload</label>
+          <textarea id="qr-payload" class="qr-sync-payload" spellcheck="false"></textarea>
+        </div>
+        <div id="qr-status" class="qr-sync-status" role="status"></div>
+        <div class="qr-sync-actions">
+          <button class="btn-action" id="btn-qr-export" type="button">CREATE PAIRING PAYLOAD</button>
+          <button class="btn-header" id="btn-qr-import" type="button">APPLY PAIRING PAYLOAD</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- qr-sync-end -->
+
   <script>
     (function applyTactileTexture() {
       const c = document.createElement('canvas');
@@ -2550,6 +2631,416 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
         reader.readAsText(fileInput.files[0]);
       }
     });
+
+    (function initQrDeviceSync() {
+      const qrModal = document.getElementById('qr-sync-modal');
+      const qrPinInput = document.getElementById('qr-pin');
+      const qrPayloadInput = document.getElementById('qr-payload');
+      const qrStatus = document.getElementById('qr-status');
+      if (!qrModal || !qrPinInput || !qrPayloadInput || !qrStatus) return;
+      const QR_TTL = Number(qrModal.dataset.ttl);
+      const QR_ITER = Number(qrModal.dataset.iterations);
+      const QR_AAD = qrModal.dataset.aad || 'pennant-qr-v1:';
+      const QR_ALG = qrModal.dataset.alg;
+      const QR_KDF = qrModal.dataset.kdf;
+      const QR_BAD = 'Pairing payload schema is malformed';
+      const QR_PIN = 'Pairing PIN must be 6 digits';
+      const QR_EXPIRED = 'Pairing payload expired';
+      const QR_REJECTED = 'Pairing PIN rejected or ciphertext was modified';
+
+      function qrFail(message) { throw new Error(message || QR_BAD); }
+      function qrPlain(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+        const proto = Object.getPrototypeOf(value);
+        return proto === Object.prototype || proto === null;
+      }
+      function qrKeys(record, allowed) {
+        Object.keys(record).forEach((key) => {
+          if (allowed.indexOf(key) === -1) qrFail(QR_BAD);
+        });
+      }
+      function qrReq(value, max) {
+        if (typeof value !== 'string') qrFail(QR_BAD);
+        const trimmed = value.trim();
+        if (!trimmed || trimmed.length > max) qrFail(QR_BAD);
+        return trimmed;
+      }
+      function qrOpt(value, max) {
+        if (value === undefined) return undefined;
+        if (typeof value !== 'string' || value.length > max) qrFail(QR_BAD);
+        return value;
+      }
+      function qrList(value, maxItems, maxLen) {
+        if (!Array.isArray(value) || value.length > maxItems) qrFail(QR_BAD);
+        return value.map((entry) => qrReq(entry, maxLen));
+      }
+      function qrHeaders(value) {
+        if (!qrPlain(value)) qrFail(QR_BAD);
+        const keys = Object.keys(value);
+        if (!keys.length || keys.length > 16) qrFail(QR_BAD);
+        const headers = {};
+        keys.forEach((key) => {
+          if (!key.trim() || key.length > 80) qrFail(QR_BAD);
+          const headerValue = value[key];
+          if (typeof headerValue !== 'string' || !headerValue.length || headerValue.length > 500) qrFail(QR_BAD);
+          headers[key] = headerValue;
+        });
+        return headers;
+      }
+      function qrProfile(value) {
+        if (!qrPlain(value)) qrFail(QR_BAD);
+        qrKeys(value, ['profileId', 'name', 'mastodon', 'atproto', 'nostr', 'matrix', 'customHeaders']);
+        const profile = { profileId: qrReq(value.profileId, 128) };
+        const name = qrOpt(value.name, 200);
+        if (name !== undefined) {
+          if (!name.trim()) qrFail(QR_BAD);
+          profile.name = name;
+        }
+        if (value.mastodon !== undefined) {
+          if (!qrPlain(value.mastodon)) qrFail(QR_BAD);
+          qrKeys(value.mastodon, ['token', 'instance']);
+          profile.mastodon = { token: qrReq(value.mastodon.token, 4096), instance: qrReq(value.mastodon.instance, 500) };
+        }
+        if (value.atproto !== undefined) {
+          if (!qrPlain(value.atproto)) qrFail(QR_BAD);
+          qrKeys(value.atproto, ['handle', 'password', 'accessJwt', 'refreshJwt', 'did', 'pdsUrl']);
+          const atproto = { handle: qrReq(value.atproto.handle, 300) };
+          const password = qrOpt(value.atproto.password, 4096);
+          const accessJwt = qrOpt(value.atproto.accessJwt, 4096);
+          const refreshJwt = qrOpt(value.atproto.refreshJwt, 4096);
+          const did = qrOpt(value.atproto.did, 300);
+          const pdsUrl = qrOpt(value.atproto.pdsUrl, 500);
+          if (password !== undefined) atproto.password = password;
+          if (accessJwt !== undefined) atproto.accessJwt = accessJwt;
+          if (refreshJwt !== undefined) atproto.refreshJwt = refreshJwt;
+          if (did !== undefined) atproto.did = did;
+          if (pdsUrl !== undefined) atproto.pdsUrl = pdsUrl;
+          profile.atproto = atproto;
+        }
+        if (value.nostr !== undefined) {
+          if (!qrPlain(value.nostr)) qrFail(QR_BAD);
+          qrKeys(value.nostr, ['nsec', 'hexPrivateKey', 'npub', 'pubkey', 'relays']);
+          const nostr = {};
+          const nsec = qrOpt(value.nostr.nsec, 200);
+          const hexPrivateKey = qrOpt(value.nostr.hexPrivateKey, 128);
+          const npub = qrOpt(value.nostr.npub, 200);
+          const pubkey = qrOpt(value.nostr.pubkey, 128);
+          if (nsec !== undefined) nostr.nsec = nsec;
+          if (hexPrivateKey !== undefined) nostr.hexPrivateKey = hexPrivateKey;
+          if (npub !== undefined) nostr.npub = npub;
+          if (pubkey !== undefined) nostr.pubkey = pubkey;
+          if (value.nostr.relays !== undefined) nostr.relays = qrList(value.nostr.relays, 16, 300);
+          if (!Object.keys(nostr).length) qrFail(QR_BAD);
+          profile.nostr = nostr;
+        }
+        if (value.matrix !== undefined) {
+          if (!qrPlain(value.matrix)) qrFail(QR_BAD);
+          qrKeys(value.matrix, ['token', 'homeserver', 'roomId', 'userId']);
+          const matrix = { token: qrReq(value.matrix.token, 4096), homeserver: qrReq(value.matrix.homeserver, 500) };
+          const roomId = qrOpt(value.matrix.roomId, 300);
+          const userId = qrOpt(value.matrix.userId, 300);
+          if (roomId !== undefined) matrix.roomId = roomId;
+          if (userId !== undefined) matrix.userId = userId;
+          profile.matrix = matrix;
+        }
+        if (value.customHeaders !== undefined) profile.customHeaders = qrHeaders(value.customHeaders);
+        return profile;
+      }
+      function qrColumn(value) {
+        if (!qrPlain(value)) qrFail(QR_BAD);
+        qrKeys(value, ['id', 'label', 'protocol', 'badge', 'sub', 'query', 'account']);
+        const column = { id: qrReq(value.id, 128), label: qrReq(value.label, 200), protocol: qrReq(value.protocol, 80) };
+        const badge = qrOpt(value.badge, 80);
+        const sub = qrOpt(value.sub, 300);
+        const query = qrOpt(value.query, 500);
+        const account = qrOpt(value.account, 200);
+        if (badge !== undefined) column.badge = badge;
+        if (sub !== undefined) column.sub = sub;
+        if (query !== undefined) column.query = query;
+        if (account !== undefined) column.account = account;
+        return column;
+      }
+      function qrSnapshot(value) {
+        if (!qrPlain(value)) qrFail(QR_BAD);
+        qrKeys(value, ['deploymentMode', 'profiles', 'columns']);
+        if (value.deploymentMode !== 'local' && value.deploymentMode !== 'self-hosted' && value.deploymentMode !== 'hosted') qrFail(QR_BAD);
+        if (!Array.isArray(value.profiles) || value.profiles.length > 64) qrFail(QR_BAD);
+        if (!Array.isArray(value.columns) || value.columns.length > 64) qrFail(QR_BAD);
+        const profiles = [];
+        const profileIds = new Set();
+        value.profiles.forEach((entry) => {
+          const profile = qrProfile(entry);
+          const id = profile.profileId.toLowerCase();
+          if (profileIds.has(id)) qrFail(QR_BAD);
+          profileIds.add(id);
+          profiles.push(profile);
+        });
+        const columns = [];
+        const columnIds = new Set();
+        value.columns.forEach((entry) => {
+          const column = qrColumn(entry);
+          if (columnIds.has(column.id)) qrFail(QR_BAD);
+          columnIds.add(column.id);
+          columns.push(column);
+        });
+        return { deploymentMode: value.deploymentMode, profiles: profiles, columns: columns };
+      }
+      function qrBytesToB64(bytes) {
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin);
+      }
+      function qrB64ToBytes(value, expected) {
+        if (typeof value !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(value) || value.length % 4 !== 0) qrFail(QR_BAD);
+        const bin = atob(value);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        if (qrBytesToB64(out) !== value) qrFail(QR_BAD);
+        if (expected !== null && out.length !== expected) qrFail(QR_BAD);
+        if (expected === null && (out.length < 16 || out.length > 65536)) qrFail(QR_BAD);
+        return out;
+      }
+      function qrCopy(bytes) {
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        return copy;
+      }
+      function qrPinOk(pin) {
+        if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) qrFail(QR_PIN);
+      }
+      function qrEnvelope(value) {
+        if (!qrPlain(value)) qrFail(QR_BAD);
+        qrKeys(value, ['v', 'alg', 'kdf', 'iterations', 'salt', 'iv', 'ciphertext', 'expiresAt']);
+        if (value.v !== 1 || value.alg !== QR_ALG || value.kdf !== QR_KDF || value.iterations !== QR_ITER) qrFail(QR_BAD);
+        if (!Number.isInteger(value.expiresAt) || value.expiresAt <= 0) qrFail(QR_BAD);
+        qrB64ToBytes(value.salt, 16);
+        qrB64ToBytes(value.iv, 12);
+        qrB64ToBytes(value.ciphertext, null);
+        return value;
+      }
+      async function qrDerive(pin, salt) {
+        if (!crypto.subtle) qrFail('This browser cannot run local pairing crypto.');
+        const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
+        return crypto.subtle.deriveKey(
+          { name: 'PBKDF2', salt: qrCopy(salt), iterations: QR_ITER, hash: 'SHA-256' },
+          material,
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['encrypt', 'decrypt']
+        );
+      }
+      async function qrEncrypt(record, pin, expiresAt) {
+        const salt = new Uint8Array(16);
+        const iv = new Uint8Array(12);
+        crypto.getRandomValues(salt);
+        crypto.getRandomValues(iv);
+        const key = await qrDerive(pin, salt);
+        const plaintext = new TextEncoder().encode(JSON.stringify(record));
+        const aad = new TextEncoder().encode(QR_AAD + String(expiresAt));
+        let cipher;
+        try {
+          cipher = await crypto.subtle.encrypt(
+            { name: 'AES-GCM', iv: qrCopy(iv), additionalData: qrCopy(aad) },
+            key,
+            qrCopy(plaintext)
+          );
+        } catch (err) {
+          qrFail(QR_REJECTED);
+        }
+        return {
+          v: 1,
+          alg: QR_ALG,
+          kdf: QR_KDF,
+          iterations: QR_ITER,
+          salt: qrBytesToB64(salt),
+          iv: qrBytesToB64(iv),
+          ciphertext: qrBytesToB64(new Uint8Array(cipher)),
+          expiresAt: expiresAt
+        };
+      }
+      async function qrSeal(snapshot, pin, now) {
+        qrPinOk(pin);
+        const clean = qrSnapshot(snapshot);
+        const expiresAt = Math.trunc(now) + QR_TTL;
+        return qrEncrypt({
+          v: 1,
+          expiresAt: expiresAt,
+          deploymentMode: clean.deploymentMode,
+          profiles: clean.profiles,
+          columns: clean.columns
+        }, pin, expiresAt);
+      }
+      async function qrOpen(envelope, pin, now) {
+        qrPinOk(pin);
+        const packed = qrEnvelope(envelope);
+        if (now >= packed.expiresAt) qrFail(QR_EXPIRED);
+        const salt = qrB64ToBytes(packed.salt, 16);
+        const iv = qrB64ToBytes(packed.iv, 12);
+        const ciphertext = qrB64ToBytes(packed.ciphertext, null);
+        const key = await qrDerive(pin, salt);
+        const aad = new TextEncoder().encode(QR_AAD + String(packed.expiresAt));
+        let plain;
+        try {
+          plain = await crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv: qrCopy(iv), additionalData: qrCopy(aad) },
+            key,
+            qrCopy(ciphertext)
+          );
+        } catch (err) {
+          qrFail(QR_REJECTED);
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(new TextDecoder().decode(plain));
+        } catch (err) {
+          qrFail(QR_BAD);
+        }
+        if (!qrPlain(parsed) || parsed.v !== 1 || parsed.expiresAt !== packed.expiresAt) qrFail(QR_BAD);
+        return qrSnapshot({
+          deploymentMode: parsed.deploymentMode,
+          profiles: parsed.profiles,
+          columns: parsed.columns
+        });
+      }
+      function qrProfilesFromDeck() {
+        let accounts = [];
+        try {
+          accounts = JSON.parse(localStorage.getItem('pennant_accounts') || '[]');
+        } catch (err) {
+          accounts = [];
+        }
+        if (!Array.isArray(accounts)) return [];
+        const profiles = [];
+        const seen = new Set();
+        accounts.forEach((acct) => {
+          if (!acct || typeof acct.handle !== 'string' || !acct.handle.trim()) return;
+          const profileId = acct.handle.trim().toLowerCase();
+          if (seen.has(profileId)) return;
+          seen.add(profileId);
+          const profile = { profileId: profileId, name: acct.handle.trim() };
+          const memory = window.PennantSessionVault && window.PennantSessionVault.get(acct.handle);
+          const secret = memory && typeof memory.secret === 'string' ? memory.secret : '';
+          if (acct.bus === 'mastodon' && secret) profile.mastodon = { token: secret, instance: 'https://mastodon.social' };
+          else if (acct.bus === 'bluesky' && secret) profile.atproto = { handle: acct.handle.trim(), password: secret };
+          else if (acct.bus === 'nostr') {
+            const nostr = {};
+            if (typeof acct.pubkey === 'string' && acct.pubkey) nostr.pubkey = acct.pubkey;
+            if (secret) nostr.nsec = secret;
+            if (Object.keys(nostr).length) profile.nostr = nostr;
+          } else if (acct.bus === 'matrix' && secret) profile.matrix = { token: secret, homeserver: 'https://matrix.org' };
+          profiles.push(profile);
+        });
+        return profiles;
+      }
+      function qrCurrentSnapshot() {
+        const source = Array.isArray(activeDeckColumns) ? activeDeckColumns : [];
+        const columns = source.map((col) => {
+          const next = {
+            id: String(col.id || '').trim(),
+            label: String(col.label || '').trim(),
+            protocol: String(col.protocol || '').trim()
+          };
+          if (typeof col.badge === 'string') next.badge = col.badge;
+          if (typeof col.sub === 'string') next.sub = col.sub;
+          if (typeof col.query === 'string') next.query = col.query;
+          if (typeof col.account === 'string') next.account = col.account;
+          return next;
+        });
+        return { deploymentMode: 'local', profiles: qrProfilesFromDeck(), columns: columns };
+      }
+      function qrApply(snapshot) {
+        window.PennantSessionVault = window.PennantSessionVault || new Map();
+        const accounts = snapshot.profiles.map((profile) => {
+          let bus = 'bluesky';
+          let secret = '';
+          if (profile.mastodon) {
+            bus = 'mastodon';
+            secret = profile.mastodon.token;
+          } else if (profile.atproto) {
+            bus = 'bluesky';
+            secret = profile.atproto.password || profile.atproto.accessJwt || '';
+          } else if (profile.nostr) {
+            bus = 'nostr';
+            secret = profile.nostr.nsec || profile.nostr.hexPrivateKey || '';
+          } else if (profile.matrix) {
+            bus = 'matrix';
+            secret = profile.matrix.token;
+          }
+          const handle = profile.name || profile.profileId;
+          if (secret) window.PennantSessionVault.set(handle, { bus: bus, secret: secret });
+          const row = { bus: bus, handle: handle, authType: secret ? 'ephemeral' : 'token' };
+          if (profile.nostr && profile.nostr.pubkey) row.pubkey = profile.nostr.pubkey;
+          return row;
+        });
+        const stored = accounts.map((row) => {
+          const copy = { bus: row.bus, handle: row.handle, authType: row.authType };
+          if (row.pubkey) copy.pubkey = row.pubkey;
+          return copy;
+        });
+        localStorage.setItem('pennant_accounts', JSON.stringify(stored));
+        activeDeckColumns = snapshot.columns.map((col) => ({
+          id: col.id,
+          label: col.label,
+          protocol: col.protocol,
+          badge: col.badge || '',
+          sub: col.sub || '',
+          query: col.query || '',
+          account: col.account || ''
+        }));
+        saveDeckColumns();
+        renderDeck();
+        if (typeof window.pennantRenderAccounts === 'function') window.pennantRenderAccounts();
+      }
+      function qrMessage(err) {
+        return err && err.message ? err.message : QR_BAD;
+      }
+      const openQrBtn = document.getElementById('btn-open-qr-sync');
+      if (openQrBtn) openQrBtn.addEventListener('click', () => { qrModal.style.display = 'flex'; });
+      const closeQrBtn = document.getElementById('btn-close-qr-sync');
+      if (closeQrBtn) closeQrBtn.addEventListener('click', () => { qrModal.style.display = 'none'; });
+      qrModal.addEventListener('click', (event) => {
+        if (event.target === qrModal) qrModal.style.display = 'none';
+      });
+      document.getElementById('btn-qr-export').addEventListener('click', async () => {
+        const columnsBefore = JSON.stringify(activeDeckColumns);
+        const accountsBefore = localStorage.getItem('pennant_accounts');
+        try {
+          const envelope = await qrSeal(qrCurrentSnapshot(), qrPinInput.value.trim(), Date.now());
+          qrPayloadInput.value = JSON.stringify(envelope);
+          qrStatus.textContent = 'Pairing payload ready. It expires in 60 seconds.';
+        } catch (err) {
+          if (JSON.stringify(activeDeckColumns) !== columnsBefore) activeDeckColumns = JSON.parse(columnsBefore);
+          if (localStorage.getItem('pennant_accounts') !== accountsBefore && accountsBefore !== null) {
+            localStorage.setItem('pennant_accounts', accountsBefore);
+          }
+          qrStatus.textContent = qrMessage(err);
+        }
+      });
+      document.getElementById('btn-qr-import').addEventListener('click', async () => {
+        const columnsBefore = JSON.stringify(activeDeckColumns);
+        const accountsBefore = localStorage.getItem('pennant_accounts');
+        let envelope;
+        try {
+          envelope = JSON.parse(qrPayloadInput.value.trim());
+        } catch (err) {
+          qrStatus.textContent = QR_BAD;
+          return;
+        }
+        try {
+          const snapshot = await qrOpen(envelope, qrPinInput.value.trim(), Date.now());
+          qrApply(snapshot);
+          qrStatus.textContent = 'Credentials and column layout are on this device.';
+        } catch (err) {
+          try { activeDeckColumns = JSON.parse(columnsBefore); } catch (restoreErr) { activeDeckColumns = []; }
+          if (accountsBefore === null) localStorage.removeItem('pennant_accounts');
+          else localStorage.setItem('pennant_accounts', accountsBefore);
+          saveDeckColumns();
+          renderDeck();
+          if (typeof window.pennantRenderAccounts === 'function') window.pennantRenderAccounts();
+          qrStatus.textContent = qrMessage(err);
+        }
+      });
+    })();
 
     document.getElementById('btn-clear-media-cache').addEventListener('click', () => {
       alert('Airlock Staging Cache Cleared.');
@@ -3154,6 +3645,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
 
     renderAccounts();
   });
+  window.pennantRenderAccounts = renderAccounts;
 })();
 </script>
 
@@ -3239,7 +3731,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
     if (e.key === 'Escape') {
         if (typeof window.closeLightbox === 'function') window.closeLightbox();
         if (typeof window.closeThreadDrawer === 'function') window.closeThreadDrawer();
-      ['composer-drawer', 'settings-drawer', 'col-builder-drawer', 'col-manager-drawer'].forEach(id => {
+      ['composer-drawer', 'settings-drawer', 'col-builder-drawer', 'col-manager-drawer', 'qr-sync-modal'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
       });

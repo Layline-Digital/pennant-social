@@ -16,6 +16,7 @@ import {
   parseHostedAuthorization,
   type PublicHostedSession,
 } from './hosted-session.ts';
+import type { DeviceColumn, DeviceSnapshot } from './qr-transfer.ts';
 
 export type DeploymentMode = 'local' | 'self-hosted' | 'hosted';
 
@@ -162,6 +163,7 @@ export function nsecToHex(nsec: string): string | null {
  */
 export class SessionVault {
   private profiles = new Map<string, ProfileCredentials>();
+  private columnLayout: DeviceColumn[] = [];
   private activeStreams = new Map<string, { profileId: string; columnId: string; startedAt: number }>();
   private deploymentMode: DeploymentMode = 'local';
   private hostedSessions = new HostedSessionBoundary();
@@ -545,6 +547,104 @@ export class SessionVault {
     });
 
     return true;
+  }
+
+  public getColumnLayout(): DeviceColumn[] {
+    return this.columnLayout.map((column) => ({ ...column }));
+  }
+
+  public setColumnLayout(columns: DeviceColumn[]): void {
+    if (!Array.isArray(columns)) {
+      throw new Error('Column layout must be a list');
+    }
+    const next: DeviceColumn[] = [];
+    const seen = new Set<string>();
+    for (const column of columns) {
+      if (!column || typeof column.id !== 'string' || !column.id.trim()) {
+        throw new Error('Column layout entry needs an id');
+      }
+      if (typeof column.label !== 'string' || !column.label.trim() || typeof column.protocol !== 'string' || !column.protocol.trim()) {
+        throw new Error('Column layout entry needs a label and protocol');
+      }
+      const id = column.id.trim();
+      if (seen.has(id)) throw new Error('Column layout repeats an id');
+      seen.add(id);
+      next.push({ ...column, id });
+    }
+    this.columnLayout = next;
+  }
+
+  /**
+   * Copy credentials, deployment mode, and column layout for local pairing.
+   * Hosted login tokens stay on this process.
+   */
+  public captureDeviceSnapshot(): DeviceSnapshot {
+    return {
+      deploymentMode: this.deploymentMode,
+      profiles: [...this.profiles.values()].map((profile) => this.copyProfile(profile)),
+      columns: this.getColumnLayout(),
+    };
+  }
+
+  /**
+   * Replace credentials, deployment mode, and column layout in one swap.
+   * A bad snapshot throws before any of those fields change.
+   */
+  public applyDeviceSnapshot(snapshot: DeviceSnapshot): void {
+    if (!snapshot || !Array.isArray(snapshot.profiles) || !Array.isArray(snapshot.columns)) {
+      throw new Error('Device snapshot is incomplete');
+    }
+    if (snapshot.deploymentMode !== 'local' && snapshot.deploymentMode !== 'self-hosted' && snapshot.deploymentMode !== 'hosted') {
+      throw new Error('Device snapshot mode is unknown');
+    }
+    const nextProfiles = new Map<string, ProfileCredentials>();
+    for (const profile of snapshot.profiles) {
+      if (!profile || typeof profile.profileId !== 'string' || !profile.profileId.trim()) {
+        throw new Error('Profile must contain a unique profileId');
+      }
+      const cleanId = profile.profileId.trim().toLowerCase();
+      if (nextProfiles.has(cleanId)) throw new Error('Device snapshot repeats a profileId');
+      nextProfiles.set(cleanId, this.copyProfile({
+        ...profile,
+        profileId: cleanId,
+        name: profile.name || cleanId,
+      }));
+    }
+    const nextColumns: DeviceColumn[] = [];
+    const seenColumns = new Set<string>();
+    for (const column of snapshot.columns) {
+      if (!column || typeof column.id !== 'string' || !column.id.trim()) {
+        throw new Error('Column layout entry needs an id');
+      }
+      if (typeof column.label !== 'string' || !column.label.trim() || typeof column.protocol !== 'string' || !column.protocol.trim()) {
+        throw new Error('Column layout entry needs a label and protocol');
+      }
+      const id = column.id.trim();
+      if (seenColumns.has(id)) throw new Error('Column layout repeats an id');
+      seenColumns.add(id);
+      nextColumns.push({ ...column, id });
+    }
+    this.profiles = nextProfiles;
+    this.columnLayout = nextColumns;
+    this.deploymentMode = snapshot.deploymentMode;
+  }
+
+  private copyProfile(profile: ProfileCredentials): ProfileCredentials {
+    const next: ProfileCredentials = {
+      profileId: profile.profileId,
+      name: profile.name,
+    };
+    if (profile.mastodon) next.mastodon = { ...profile.mastodon };
+    if (profile.atproto) next.atproto = { ...profile.atproto };
+    if (profile.nostr) {
+      next.nostr = {
+        ...profile.nostr,
+        relays: profile.nostr.relays ? [...profile.nostr.relays] : undefined,
+      };
+    }
+    if (profile.matrix) next.matrix = { ...profile.matrix };
+    if (profile.customHeaders) next.customHeaders = { ...profile.customHeaders };
+    return next;
   }
 
   public getActiveStreamCount(): number {

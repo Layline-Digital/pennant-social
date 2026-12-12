@@ -17,4 +17,5 @@ export * from './attribution/protocol-badge.ts';
 export * from './licensing/index.ts';
 export * from './licensing/license-verifier.ts';
 export * from './crypto/hosted-session.ts';
+export * from './crypto/qr-transfer.ts';
 

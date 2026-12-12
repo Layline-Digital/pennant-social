@@ -24,6 +24,13 @@
     PreferencesStore,
     preferenceContextFromStorage,
   } from '../../../../../packages/core/src/settings/preferences.ts';
+  import {
+    exportSessionQr,
+    importSessionQr,
+    QrTransferError,
+    type DeviceSnapshot,
+    type QrSessionVault,
+  } from '../../../../../packages/core/src/crypto/qr-transfer.ts';
 
   export let availableProfiles: Array<{ id: string; name: string; protocols: string[] }> = [];
   export let initialTargets: TargetProfile[] = [];
@@ -32,6 +39,7 @@
   const dispatch = createEventDispatcher<{
     broadcast: { payloads: any[]; scheduledFor?: string; sync_to_edge?: boolean };
     cancel: void;
+    qrsync: DeviceSnapshot;
   }>();
 
   function storedAttributionBadge(): boolean {
@@ -90,6 +98,77 @@
   let isDragging = false;
   let isStagingMedia = false;
   let fileInput: HTMLInputElement;
+
+  export let deviceSnapshot: DeviceSnapshot = {
+    deploymentMode: 'local',
+    profiles: [],
+    columns: [],
+  };
+  let showQrSync = false;
+  let qrPin = '';
+  let qrPayload = '';
+  let qrStatus = '';
+
+  function qrVault(): QrSessionVault {
+    return {
+      captureDeviceSnapshot(): DeviceSnapshot {
+        return {
+          deploymentMode: deviceSnapshot.deploymentMode,
+          profiles: deviceSnapshot.profiles.map((profile) => ({ ...profile })),
+          columns: deviceSnapshot.columns.map((column) => ({ ...column })),
+        };
+      },
+      applyDeviceSnapshot(next: DeviceSnapshot): void {
+        deviceSnapshot = {
+          deploymentMode: next.deploymentMode,
+          profiles: next.profiles.map((profile) => ({ ...profile })),
+          columns: next.columns.map((column) => ({ ...column })),
+        };
+      },
+    };
+  }
+
+  function qrMessage(err: unknown): string {
+    if (err instanceof QrTransferError) return err.message;
+    if (err instanceof Error) return err.message;
+    return 'Pairing payload schema is malformed';
+  }
+
+  async function exportQrPairing(): Promise<void> {
+    qrStatus = '';
+    try {
+      const envelope = await exportSessionQr(qrVault(), qrPin, Date.now());
+      qrPayload = JSON.stringify(envelope);
+      qrStatus = 'Pairing payload ready. It expires in 60 seconds.';
+    } catch (err) {
+      qrPayload = '';
+      qrStatus = qrMessage(err);
+    }
+  }
+
+  async function importQrPairing(): Promise<void> {
+    qrStatus = '';
+    let envelope: unknown;
+    try {
+      envelope = JSON.parse(qrPayload);
+    } catch {
+      qrStatus = 'Pairing payload schema is malformed';
+      return;
+    }
+    const before = JSON.stringify(deviceSnapshot);
+    try {
+      const next = await importSessionQr(qrVault(), envelope, qrPin, Date.now());
+      qrStatus = 'Credentials and column layout are on this device.';
+      dispatch('qrsync', next);
+    } catch (err) {
+      deviceSnapshot = JSON.parse(before) as DeviceSnapshot;
+      qrStatus = qrMessage(err);
+    }
+  }
+
+  function closeQrSync(): void {
+    showQrSync = false;
+  }
 
   function handleInput(e: Event) {
     const target = e.target as HTMLTextAreaElement;
@@ -238,8 +317,16 @@
       <button
         type="button"
         class="icon-btn"
+        on:click={() => { showQrSync = true; }}
+        title="Sync Device via QR"
+      >
+        Sync Device via QR
+      </button>
+      <button
+        type="button"
+        class="icon-btn"
         class:active={showDrawer || snapshot.contentWarning || snapshot.scheduledFor || snapshot.splitThread}
-        on:click={() => (showDrawer = !showDrawer)}
+        on:click={() => { showDrawer = !showDrawer; }}
         title="Options (Content Warnings, Schedule, Split-Thread)"
       >
         ⚙️ Options
@@ -427,6 +514,30 @@
       on:change={(e) => handleFileDrop((e.target as HTMLInputElement).files)}
     />
   </div>
+
+  <!-- qr-sync-start -->
+  {#if showQrSync}
+    <div class="qr-sync-root" role="dialog" aria-modal="true" aria-labelledby="qr-sync-title">
+      <!-- qr-sync-copy-start -->
+      <h2 id="qr-sync-title">Sync Device via QR</h2>
+      <p>Move credentials and column layout to another device with a 6 digit PIN. The payload expires in 60 seconds. Nothing is uploaded.</p>
+      <p>Local pairing by Alan Woodyard.</p>
+      <!-- qr-sync-copy-end -->
+      <label for="composer-qr-pin">6 digit pairing PIN</label>
+      <input id="composer-qr-pin" type="text" inputmode="numeric" maxlength="6" bind:value={qrPin} />
+      <label for="composer-qr-payload">Pairing payload</label>
+      <textarea id="composer-qr-payload" class="qr-sync-payload" bind:value={qrPayload}></textarea>
+      {#if qrStatus}
+        <p class="qr-sync-status">{qrStatus}</p>
+      {/if}
+      <div class="qr-sync-actions">
+        <button type="button" class="btn-primary" on:click={exportQrPairing}>Create pairing payload</button>
+        <button type="button" class="btn-secondary" on:click={importQrPairing}>Apply pairing payload</button>
+        <button type="button" class="btn-secondary" on:click={closeQrSync}>Close</button>
+      </div>
+    </div>
+  {/if}
+  <!-- qr-sync-end -->
 
   <!-- Footer Controls: Cancel and Broadcast Buttons -->
   <footer class="composer-footer">
@@ -884,5 +995,58 @@
     border-radius: 4px;
     font-size: 12px;
     cursor: pointer;
+  }
+
+  .qr-sync-root {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0 14px 12px;
+    padding: 12px;
+    background: var(--chassis, #1a1d23);
+    color: var(--text-main, #cbd5e1);
+    border: 1px solid var(--border, #2a303b);
+    border-top: 2px solid var(--border-bright, #3d4654);
+    border-radius: 3px;
+  }
+
+  .qr-sync-root h2,
+  .qr-sync-root p,
+  .qr-sync-root label {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-main, #cbd5e1);
+  }
+
+  .qr-sync-root p {
+    color: var(--text-muted, #64748b);
+    line-height: 1.45;
+  }
+
+  .qr-sync-root input,
+  .qr-sync-payload {
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--socket, #0d0f13);
+    color: var(--text-col-pop, #f8fafc);
+    border: 1px solid var(--border, #2a303b);
+    border-radius: 2px;
+    padding: 8px;
+    font: 12px var(--font-col-header, ui-monospace, monospace);
+  }
+
+  .qr-sync-payload {
+    min-height: 120px;
+    resize: vertical;
+  }
+
+  .qr-sync-status {
+    color: var(--signal-green, #2cee88);
+  }
+
+  .qr-sync-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 </style>
