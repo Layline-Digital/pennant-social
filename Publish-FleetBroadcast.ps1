@@ -54,6 +54,22 @@ function Add-PennantAttribution {
     return "$Body`n`n$line"
 }
 
+function ConvertTo-MatrixAttributionHtml {
+    param([string]$Text)
+    if ($null -eq $Text) { $Text = "" }
+    $escaped = $Text.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;').Replace('"', '&quot;').Replace("'", '&#39;')
+    $pattern = '(^|[\s>(])(@[A-Za-z0-9._=\-]+:[A-Za-z0-9.\-]+)(?=$|[\s<])'
+    $regex = New-Object System.Text.RegularExpressions.Regex($pattern)
+    $evaluator = [System.Text.RegularExpressions.MatchEvaluator]{
+        param($match)
+        $lead = $match.Groups[1].Value
+        $userId = $match.Groups[2].Value
+        return $lead + '<a href="https://matrix.to/#/' + $userId + '">' + $userId + '</a>'
+    }
+    $linked = $regex.Replace($escaped, $evaluator).Replace("`n", '<br/>')
+    return '<p>' + $linked + '</p>'
+}
+
 function Add-BroadcasterCandidate {
     param(
         [System.Collections.Generic.List[string]]$Paths,
@@ -300,7 +316,7 @@ if ($targetList.Contains("nostr")) {
                 $nodeArgs += "--dry-run"
                 Write-Host "    [DRY-RUN] Local NIP-01 signature only." -ForegroundColor Gray
             } else {
-                Write-Host "    [+] Publishing the signed note to wss://relay.damus.io and wss://nos.lol" -ForegroundColor Green
+                Write-Host "    [+] Publishing the signed note to wss://relay.damus.io, wss://nos.lol, and wss://relay.primal.net" -ForegroundColor Green
             }
             $previousNsec = [Environment]::GetEnvironmentVariable("NOSTR_NSEC", "Process")
             try {
@@ -331,35 +347,38 @@ if ($targetList.Contains("matrix")) {
     $token = Get-BroadcasterValue -Data $envData -Name "MATRIX_TOKEN_$uAcct"
     if (-not $token) { $token = Get-BroadcasterValue -Data $envData -Name "MATRIX_TOKEN" }
 
-    if (-not $hs -or -not $room -or -not$token) {
+    $statusMsg = $Message
+    if ($Url -and (-not $statusMsg.Contains($Url))) {
+        $statusMsg = "$statusMsg`n`n$Url"
+    }
+    $statusMsg = Add-PennantAttribution -Body $statusMsg -Protocol "matrix"
+    $formattedBody = ConvertTo-MatrixAttributionHtml -Text $statusMsg
+
+    if ($DryRun) {
+        Write-Host "    [DRY-RUN] Target Room: $room on $hs" -ForegroundColor Gray
+        Write-Host "    [DRY-RUN] Message Body: $statusMsg" -ForegroundColor Gray
+        Write-Host "    [DRY-RUN] format: org.matrix.custom.html" -ForegroundColor Gray
+        Write-Host "    [DRY-RUN] formatted_body: $formattedBody" -ForegroundColor Gray
+    } elseif (-not $hs -or -not $room -or -not $token) {
         Write-Warning "[-] Incomplete Matrix credentials in .env.broadcaster. Skipping Matrix."
     } else {
-        $statusMsg =$Message
-        if ($Url -and (-not $statusMsg.Contains($Url))) {
-            $statusMsg = "$statusMsg`n`n$Url"
-        }
-        $statusMsg = Add-PennantAttribution -Body $statusMsg -Protocol "matrix"
+        $txId = [System.Guid]::NewGuid().ToString()
+        $escapedRoom = [System.Uri]::EscapeDataString($room)
+        $targetUrl = "$hs/_matrix/client/v3/rooms/$escapedRoom/send/m.room.message/$txId"
+        $postJson = @{
+            msgtype        = "m.text"
+            body           = $statusMsg
+            format         = "org.matrix.custom.html"
+            formatted_body = $formattedBody
+        } | ConvertTo-Json -Compress
 
-        if ($DryRun) {
-            Write-Host "    [DRY-RUN] Target Room: $room on$hs" -ForegroundColor Gray
-            Write-Host "    [DRY-RUN] Message Body: $statusMsg" -ForegroundColor Gray
-        } else {
-            $txId = [System.Guid]::NewGuid().ToString()
-            $escapedRoom = [System.Uri]::EscapeDataString($room)
-            $targetUrl = "$hs/_matrix/client/v3/rooms/$escapedRoom/send/m.room.message/$txId"
-            $postJson = @{
-                msgtype = "m.text"
-                body    = $statusMsg
-            } | ConvertTo-Json -Compress
-
-            try {
-                $resp = Invoke-RestMethod -Uri $targetUrl -Method Put `
-                    -Headers @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" } `
-                    -Body $postJson
-                Write-Host "    [SUCCESS 200] Matrix Event Dispatched: $($resp.event_id)" -ForegroundColor Green
-            } catch {
-                Write-Error "[-] Matrix broadcast failed: $($_.Exception.Message)"
-            }
+        try {
+            $resp = Invoke-RestMethod -Uri $targetUrl -Method Put -TimeoutSec 15 `
+                -Headers @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" } `
+                -Body $postJson
+            Write-Host "    [SUCCESS 200] Matrix Event Dispatched: $($resp.event_id)" -ForegroundColor Green
+        } catch {
+            Write-Error "[-] Matrix broadcast failed: $($_.Exception.Message)"
         }
     }
 }

@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { handleBroadcastIngestRequest } from '../packages/core/src/adapters/fleet-ingest.ts';
+import { matrixAttributionHtml } from '../packages/core/src/attribution/protocol-badge.ts';
 import {
   countGraphemes,
   executeFleetCommand,
@@ -21,6 +22,7 @@ import {
   isLoopbackAddress,
   runFleetCli,
   transitionQueueStatus,
+  validateQuadPayload,
 } from '../packages/core/src/fleet/fleet-command.ts';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -118,6 +120,48 @@ async function main() {
   assert.deepStrictEqual(dry.protocols.map((item) => item.protocol), ['bluesky', 'mastodon', 'nostr', 'matrix']);
   assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM broadcast_queue').get().n, 0);
   console.log('[+] PASS: Dry-run blast plans all four protocols and does not write the queue');
+
+  console.log('[*] Testing Matrix HTML escaping on a dry-run plan...');
+  const matrixMessage = 'Fish & chips <room> "quoted" it\'s ready';
+  const matrixUrl = 'https://example.com/q?a=1&b=2';
+  const matrixDry = executeFleetCommand('blast', {
+    profileId: 'stax',
+    message: matrixMessage,
+    url: matrixUrl,
+    targets: ['matrix'],
+    dryRun: true,
+    appendAttributionBadge: true,
+  }, db);
+  assert.strictEqual(matrixDry.ok, true);
+  assert.strictEqual(matrixDry.dryRun, true);
+  assert.strictEqual(matrixDry.status, 'dry_run');
+  assert.strictEqual(matrixDry.queueId, null);
+  assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM broadcast_queue').get().n, 0);
+
+  const matrixPlan = validateQuadPayload('blast', {
+    profileId: 'stax',
+    message: matrixMessage,
+    url: matrixUrl,
+    targets: ['matrix'],
+    dryRun: true,
+    appendAttributionBadge: true,
+  });
+  assert.strictEqual(matrixPlan.ok, true);
+  assert.strictEqual(matrixPlan.dryRun, true);
+  const matrixTargets = matrixPlan.job?.broadcastPayload.targets as Array<{ protocol: string; text: string; formattedBody?: string }>;
+  assert.ok(matrixTargets);
+  assert.strictEqual(matrixTargets.length, 1);
+  const formatted = matrixTargets[0].formattedBody || '';
+  assert.strictEqual(formatted, matrixAttributionHtml(matrixTargets[0].text));
+  assert.ok(formatted.includes('Fish &amp; chips &lt;room&gt; &quot;quoted&quot; it&#39;s ready'));
+  assert.ok(formatted.includes('https://example.com/q?a=1&amp;b=2'));
+  assert.ok(formatted.includes('href="https://matrix.to/#/@pennant:laylinedigital.com"'));
+  assert.ok(formatted.includes('Alan Woodyard'));
+  assert.strictEqual(formatted.includes('\u2014'), false);
+  assert.strictEqual(formatted.includes(['M', 'eridian'].join('')), false);
+  assert.strictEqual(/\([^()\n]*\(/.test(formatted), false);
+  assert.strictEqual(/\)[ \t]*\(/.test(formatted), false);
+  console.log('[+] PASS: Dry-run Matrix plan escapes HTML and skips the queue');
 
   const over = executeFleetCommand('blast', {
     profileId: 'stax',
