@@ -831,8 +831,25 @@ function qrModules(payload: string): boolean[][] {
   return best;
 }
 
-export function renderPairingQrSvg(payload: string): string {
+function xmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export function renderPairingQrSvg(
+  payload: string,
+  options?: { label?: string; size?: number },
+): string {
   if (typeof payload !== 'string' || payload.length === 0) {
+    throw new QrTransferError('malformed', 'Pairing payload schema is malformed');
+  }
+  if (options?.label !== undefined && (options.label.length === 0 || options.label.length > 80)) {
+    throw new QrTransferError('malformed', 'Pairing payload schema is malformed');
+  }
+  if (options?.size !== undefined && (!Number.isInteger(options.size) || options.size < 32 || options.size > 1024)) {
     throw new QrTransferError('malformed', 'Pairing payload schema is malformed');
   }
   const modules = qrModules(payload);
@@ -854,5 +871,7 @@ export function renderPairingQrSvg(payload: string): string {
       path += `M${px} ${py}h${width}v1h-${width}z`;
     }
   }
-  return `<svg viewBox="0 0 ${size} ${size}" width="240" height="240" shape-rendering="crispEdges" role="img" aria-label="Pairing QR code"><rect width="${size}" height="${size}" fill="#ffffff"/><path fill="#000000" d="${path}"/></svg>`;
+  const label = options?.label ? xmlAttr(options.label) : 'Pairing QR code';
+  const sizePx = options?.size ? String(options.size) : '240';
+  return `<svg viewBox="0 0 ${size} ${size}" width="${sizePx}" height="${sizePx}" shape-rendering="crispEdges" role="img" aria-label="${label}"><rect width="${size}" height="${size}" fill="#ffffff"/><path fill="#000000" d="${path}"/></svg>`;
 }

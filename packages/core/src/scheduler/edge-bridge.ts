@@ -22,6 +22,8 @@ import { SessionVault, globalSessionVault, nsecToHex } from '../crypto/session-v
 
 export const DEFAULT_RELAY_URL = 'https://pennant-relay-worker.aewoodyard.workers.dev';
 export const DEFAULT_NOSTR_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol'];
+export const DEFAULT_V4V_LIGHTNING_ADDRESS = 'pennant@laylinedigital.com';
+export const V4V_ZAP_RELAY = 'wss://relay.damus.io';
 
 // Fallback keys for local development and test environments
 export const DEFAULT_DEV_AUTH_SECRET = 'auth_8490ab4f1b150a10a531906753b4047c983f85c728c0b197c60a34e9c4fb7f60';
@@ -297,15 +299,51 @@ export async function decryptAppPassword(encryptedPayload: string, hexKey: strin
   return new TextDecoder().decode(decryptedBuffer);
 }
 
+const V4V_ENABLE_TOKEN = /^(1|true|yes|on|default)$/i;
+const LIGHTNING_ADDRESS = /^[a-z0-9][a-z0-9._%+-]*@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/**
+ * Resolves an optional Value-for-Value lightning address.
+ * Undefined input and an empty env leave the zap tag off.
+ * Null forces the tag off. An empty string or an enable token selects
+ * pennant@laylinedigital.com.
+ */
+export function resolveV4VLightningAddress(
+  zapAddress?: string | null,
+  envAddress?: string | null,
+): string | null {
+  if (zapAddress === null) return null;
+  const raw = zapAddress !== undefined
+    ? String(zapAddress).trim()
+    : String(envAddress ?? '').trim();
+  if (zapAddress === undefined && !raw) return null;
+  if (!raw || V4V_ENABLE_TOKEN.test(raw)) return DEFAULT_V4V_LIGHTNING_ADDRESS;
+  const address = raw.toLowerCase();
+  if (address.length > 254 || address.includes('..') || !LIGHTNING_ADDRESS.test(address)) {
+    throw new Error('zapAddress must be a lightning address.');
+  }
+  return address;
+}
+
+export function nostrZapTag(pubkey: string): string[] {
+  if (!/^[0-9a-f]{64}$/.test(pubkey)) {
+    throw new Error('zap tag pubkey must be 64 hex characters.');
+  }
+  return ['zap', pubkey, V4V_ZAP_RELAY, '1'];
+}
+
 /**
  * Pre-signs a Nostr Kind 1 note according to NIP-01 canonical serialization (Zero Custody).
+ * Pass a lightning address, or set V4V_LIGHTNING_ADDRESS, to add a NIP-57 zap tag.
+ * Omit both and the tag list stays empty so existing event ids stay stable.
  */
 export function preSignNostrNote(
   text: string,
   nsecOrHex: string,
   scheduledAt: string,
-  relays: string[] = DEFAULT_NOSTR_RELAYS
-): { signedEvent: NostrSignedNote; signedEventJson: string; relays: string[] } {
+  relays: string[] = DEFAULT_NOSTR_RELAYS,
+  zapAddress?: string | null,
+): { signedEvent: NostrSignedNote; signedEventJson: string; relays: string[]; zapAddress: string | null } {
   const privKeyBytes = resolvePrivateKeyBytes(nsecOrHex);
   const pubKeyBytes = schnorr.getPublicKey(privKeyBytes);
   const pubKeyHex = bytesToHex(pubKeyBytes);
@@ -315,12 +353,17 @@ export function preSignNostrNote(
     ? Math.floor(Date.now() / 1000)
     : Math.floor(scheduledDate.getTime() / 1000);
 
+  const lightning = zapAddress === undefined
+    ? resolveV4VLightningAddress(undefined, process.env.V4V_LIGHTNING_ADDRESS)
+    : resolveV4VLightningAddress(zapAddress, undefined);
+  const tags = lightning ? [nostrZapTag(pubKeyHex)] : [];
+
   const canonicalEvent = [
     0,
     pubKeyHex,
     scheduledUnixSec,
     1,
-    [],
+    tags,
     text,
   ];
 
@@ -341,7 +384,7 @@ export function preSignNostrNote(
     pubkey: pubKeyHex,
     created_at: scheduledUnixSec,
     kind: 1,
-    tags: [],
+    tags,
     content: text,
     sig: sigHex,
   };
@@ -350,6 +393,7 @@ export function preSignNostrNote(
     signedEvent,
     signedEventJson: JSON.stringify(signedEvent),
     relays,
+    zapAddress: lightning,
   };
 }
 

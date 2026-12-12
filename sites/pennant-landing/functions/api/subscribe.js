@@ -3,6 +3,7 @@
  *
  * Checks the mailbox, drops honeypot posts, limits repeat posts from one
  * address, and stores one normalized record in PENNANT_WAITLIST_KV.
+ * A repeat signup for the same mailbox returns alreadySubscribed.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  * Licensed under the MIT License.
@@ -20,6 +21,7 @@ function json(status, body) {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
     },
   });
 }
@@ -61,7 +63,8 @@ function rateLimited(client, now) {
 }
 
 function normalizeEmail(value) {
-  return String(value || '').trim().toLowerCase();
+  if (typeof value !== 'string' || value.length > 254) return '';
+  return value.trim().toLowerCase();
 }
 
 export async function onRequestPost(context) {
@@ -109,9 +112,26 @@ export async function onRequestPost(context) {
     subscribedAt: new Date(now).toISOString(),
     source: 'pennant-landing',
   };
+  const storageKey = `subscriber:${email}`;
+
+  if (typeof kv.get === 'function') {
+    let existing;
+    try {
+      existing = await kv.get(storageKey);
+    } catch (readError) {
+      return json(503, {
+        ok: false,
+        error: 'kv_read_failed',
+        message: 'Waitlist storage could not read this address.',
+      });
+    }
+    if (existing) {
+      return json(200, { ok: true, email, alreadySubscribed: true });
+    }
+  }
 
   try {
-    await kv.put(`subscriber:${email}`, JSON.stringify(record));
+    await kv.put(storageKey, JSON.stringify(record));
   } catch (writeError) {
     return json(503, {
       ok: false,

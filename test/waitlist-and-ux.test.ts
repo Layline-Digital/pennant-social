@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onRequestPost } from '../sites/pennant-landing/functions/api/subscribe.js';
+import { renderPairingQrSvg } from '../packages/core/src/crypto/qr-transfer.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RETIRED_BRAND = ['M', 'eridian'].join('');
@@ -92,10 +93,18 @@ function memoryKv() {
   const store = new Map<string, string>();
   return {
     store,
+    async get(key: string) {
+      return store.has(key) ? store.get(key) : null;
+    },
     async put(key: string, value: string) {
       store.set(key, value);
     },
   };
+}
+
+function assertStoredHeaders(response: { headers: { get(name: string): string | null } }): void {
+  assert.strictEqual(response.headers.get('cache-control'), 'no-store');
+  assert.strictEqual(response.headers.get('x-content-type-options'), 'nosniff');
 }
 
 function loadLicenseParser(html: string) {
@@ -126,6 +135,7 @@ async function main(): Promise<void> {
     env: { PENNANT_WAITLIST_KV: kv },
   });
   assert.strictEqual(saved.status, 200);
+  assertStoredHeaders(saved);
   assert.ok((saved.headers.get('Content-Type') || '').includes('application/json'));
   const savedBody = await saved.json();
   assert.strictEqual(savedBody.ok, true);
@@ -137,15 +147,40 @@ async function main(): Promise<void> {
   assert.strictEqual(Number.isNaN(Date.parse(record.subscribedAt)), false);
 
   const again = memoryKv();
-  await onRequestPost({
-    request: post({ email: 'owner@example.com' }, '198.51.100.11'),
+  const firstSignup = await onRequestPost({
+    request: post({ email: 'Repeat@Example.com' }, '198.51.100.11'),
     env: { PENNANT_WAITLIST_KV: again },
   });
-  await onRequestPost({
-    request: post({ email: 'owner@example.com' }, '198.51.100.12'),
+  const firstSignupBody = await firstSignup.json();
+  assert.strictEqual(firstSignup.status, 200);
+  assert.strictEqual(firstSignupBody.email, 'repeat@example.com');
+  assert.strictEqual(firstSignupBody.alreadySubscribed, undefined);
+  assertStoredHeaders(firstSignup);
+  const firstRecord = again.store.get('subscriber:repeat@example.com');
+  const repeatSignup = await onRequestPost({
+    request: post({ email: 'REPEAT@example.com' }, '198.51.100.12'),
     env: { PENNANT_WAITLIST_KV: again },
   });
+  const repeatBody = await repeatSignup.json();
+  assert.strictEqual(repeatSignup.status, 200);
+  assert.strictEqual(repeatBody.ok, true);
+  assert.strictEqual(repeatBody.email, 'repeat@example.com');
+  assert.strictEqual(repeatBody.alreadySubscribed, true);
   assert.strictEqual(again.store.size, 1);
+  assert.strictEqual(again.store.get('subscriber:repeat@example.com'), firstRecord);
+  assertStoredHeaders(repeatSignup);
+
+  const tooLongKv = memoryKv();
+  const tooLongEmail = `${'a'.repeat(243)}@example.com`;
+  assert.ok(tooLongEmail.length > 254);
+  const tooLong = await onRequestPost({
+    request: post({ email: tooLongEmail }, '198.51.100.13'),
+    env: { PENNANT_WAITLIST_KV: tooLongKv },
+  });
+  assert.strictEqual(tooLong.status, 400);
+  assert.strictEqual((await tooLong.json()).error, 'invalid_email');
+  assert.strictEqual(tooLongKv.store.size, 0);
+  assertStoredHeaders(tooLong);
 
   for (const field of ['company', 'website', 'honeypot', 'hp']) {
     const trap = memoryKv();
@@ -244,6 +279,10 @@ async function main(): Promise<void> {
   assert.ok(subscribeSource.includes('PENNANT_WAITLIST_KV'));
   assert.ok(subscribeSource.includes("source: 'pennant-landing'"));
   assert.ok(subscribeSource.includes('onRequestPost'));
+  assert.ok(subscribeSource.includes('Cache-Control'));
+  assert.ok(subscribeSource.includes('X-Content-Type-Options'));
+  assert.ok(subscribeSource.includes('alreadySubscribed'));
+  assert.ok(subscribeSource.includes('value.length > 254'));
   assertPlain(commentText(subscribeSource), 'subscribe comments');
   assertCredits(commentText(subscribeSource), 'subscribe comments');
   assert.strictEqual(subscribeSource.includes('\u2014'), false);
@@ -294,6 +333,11 @@ async function main(): Promise<void> {
     read('sites/pennant-landing/releases/index.html'),
     read('sites/pennant-landing/dist/releases/index.html'),
   ];
+  const lightningAddress = 'pennant@laylinedigital.com';
+  const tipSvg = renderPairingQrSvg(`lightning:${lightningAddress}`, {
+    label: 'Value-for-Value tip QR code',
+    size: 112,
+  });
   for (const page of releasePages) {
     assert.ok(page.includes(FOOTER));
     assert.ok(page.includes('content="Alan Woodyard"'));
@@ -304,6 +348,21 @@ async function main(): Promise<void> {
     assert.ok(sha.includes('sha256sum'));
     assertPlain(sha, 'sha256 instructions');
     assertCredits(sha, 'sha256 instructions');
+    const tip = sliceBetween(page, '<!-- v4v-support-start -->', '<!-- v4v-support-end -->');
+    assert.ok(tip.includes('Value-for-Value &amp; Supporter Tip Jar'));
+    assert.ok(tip.includes('id="v4v-lightning-address"'));
+    assert.ok(tip.includes(lightningAddress));
+    assert.ok(tip.includes('id="btn-copy-v4v"'));
+    assert.ok(tip.includes(`data-copy="${lightningAddress}"`));
+    assert.ok(tip.includes(tipSvg));
+    assert.ok(tip.includes('Studio ($49/yr)'));
+    assert.ok(tip.includes('Agency ($149/yr)'));
+    assert.ok(tip.includes('onCopyV4v'));
+    assert.ok(page.includes('--card-bg'));
+    assert.ok(page.includes('--font-mono'));
+    assert.ok(page.includes('<h1>// PENNANT DISTRIBUTION DIRECTORY</h1>'));
+    assertPlain(tip, 'v4v tip jar');
+    assertCredits(tip, 'v4v tip jar');
   }
 
   const hoistPages = [
@@ -408,6 +467,20 @@ async function main(): Promise<void> {
     assert.ok(page.includes('id="btn-dismiss-roster-quick-start"'));
     assert.ok(page.includes('pennantDescribeLicense'));
     assert.ok(page.includes("localStorage.setItem('pennant_license_tier', view.tier)"));
+    const support = sliceBetween(page, '<!-- v4v-support-start -->', '<!-- v4v-support-end -->');
+    assert.ok(support.includes('id="section-support"'));
+    assert.ok(support.includes('>Support<'));
+    assert.ok(support.includes('Value-for-Value &amp; Supporter Tip Jar'));
+    assert.ok(support.includes('id="v4v-lightning-address"'));
+    assert.ok(support.includes(lightningAddress));
+    assert.ok(support.includes('id="btn-copy-v4v"'));
+    assert.ok(support.includes(`data-copy="${lightningAddress}"`));
+    assert.ok(support.includes(tipSvg));
+    assert.ok(support.includes('Studio ($49/yr)'));
+    assert.ok(support.includes('Agency ($149/yr)'));
+    assert.ok(support.includes('onCopyV4v'));
+    assertPlain(support, 'settings support');
+    assertCredits(support, 'settings support');
   }
 
   const composer = read('apps/hoist-web/src/components/composer/Composer.svelte');

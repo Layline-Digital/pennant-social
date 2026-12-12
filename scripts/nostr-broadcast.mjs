@@ -6,6 +6,9 @@
  * message, an optional URL, and --dry-run. Dry-run prints the event id
  * and pubkey after the local signature. A live publish exits 0 when at
  * least one relay accepts the note.
+ * V4V_LIGHTNING_ADDRESS or --zap-address adds a NIP-57 zap tag. An enable
+ * token or an empty --zap selects pennant@laylinedigital.com. Omitting both
+ * leaves the tag list empty.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  * Licensed under the MIT License.
@@ -14,7 +17,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attributionLine } from '../packages/core/src/attribution/protocol-badge.ts';
-import { preSignNostrNote } from '../packages/core/src/scheduler/edge-bridge.ts';
+import { preSignNostrNote, resolveV4VLightningAddress } from '../packages/core/src/scheduler/edge-bridge.ts';
 
 export const NOSTR_ATTRIBUTION_LINE = attributionLine('nostr');
 export const RELAY_URLS = [
@@ -37,7 +40,7 @@ export function composeNostrContent(message, url) {
   return `${body}\n\n${NOSTR_ATTRIBUTION_LINE}`;
 }
 
-export function signBroadcastNote({ message, url, nsec, createdAt }) {
+export function signBroadcastNote({ message, url, nsec, createdAt, zapAddress, env }) {
   const secret = String(nsec ?? '').trim();
   if (!secret) {
     throw new Error('NOSTR_NSEC is not set.');
@@ -47,7 +50,12 @@ export function signBroadcastNote({ message, url, nsec, createdAt }) {
   }
   const content = composeNostrContent(message, url);
   const when = createdAt || new Date().toISOString();
-  return preSignNostrNote(content, secret, when, RELAY_URLS);
+  const source = env || process.env;
+  const lightning = resolveV4VLightningAddress(
+    zapAddress,
+    zapAddress === undefined ? source.V4V_LIGHTNING_ADDRESS : undefined,
+  );
+  return preSignNostrNote(content, secret, when, RELAY_URLS, lightning);
 }
 
 function defaultOpenSocket(url) {
@@ -177,11 +185,14 @@ function relayAccepted(receipt, eventId) {
 
 export async function runNostrBroadcast(options, hooks = {}) {
   const nsec = options.nsec ?? hooks.env?.NOSTR_NSEC ?? process.env.NOSTR_NSEC;
+  const env = hooks.env || process.env;
   const signed = signBroadcastNote({
     message: options.message,
     url: options.url,
     nsec,
     createdAt: options.createdAt,
+    zapAddress: options.zapAddress,
+    env,
   });
   const event = signed.signedEvent;
   const write = hooks.write || ((text) => { console.log(text); });
@@ -195,6 +206,8 @@ export async function runNostrBroadcast(options, hooks = {}) {
       kind: event.kind,
       created_at: event.created_at,
       content: event.content,
+      tags: event.tags,
+      zapAddress: signed.zapAddress,
       relays: signed.relays,
     }));
     return { dryRun: true, event, relays: signed.relays, receipts: [] };
@@ -221,7 +234,7 @@ export async function runNostrBroadcast(options, hooks = {}) {
 }
 
 function refuseCliSecret(argv) {
-  const valueFlags = new Set(['--message', '--url', '--created-at']);
+  const valueFlags = new Set(['--message', '--url', '--created-at', '--zap-address']);
   for (let i = 0; i < argv.length; i += 1) {
     const arg = String(argv[i] ?? '');
     const flag = arg.split('=')[0];
@@ -242,7 +255,7 @@ function refuseCliSecret(argv) {
 }
 
 export function parseBroadcastArgs(argv) {
-  const parsed = { dryRun: false, message: '', url: '', createdAt: '' };
+  const parsed = { dryRun: false, message: '', url: '', createdAt: '', zap: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = String(argv[i] ?? '');
     if (arg === '--dry-run') {
@@ -260,6 +273,16 @@ export function parseBroadcastArgs(argv) {
     if (arg === '--created-at' || arg.startsWith('--created-at=')) {
       parsed.createdAt = arg.startsWith('--created-at=')
         ? arg.slice('--created-at='.length)
+        : String(argv[++i] ?? '');
+      continue;
+    }
+    if (arg === '--zap') {
+      parsed.zap = true;
+      continue;
+    }
+    if (arg === '--zap-address' || arg.startsWith('--zap-address=')) {
+      parsed.zapAddress = arg.startsWith('--zap-address=')
+        ? arg.slice('--zap-address='.length)
         : String(argv[++i] ?? '');
       continue;
     }
@@ -283,14 +306,18 @@ export async function cli(argv, env = process.env, hooks = {}) {
     console.error('NOSTR_NSEC is not set.');
     return 1;
   }
+  const zapAddress = Object.prototype.hasOwnProperty.call(parsed, 'zapAddress') || parsed.zap
+    ? (parsed.zapAddress || '')
+    : undefined;
   const result = await runNostrBroadcast({
     message: parsed.message,
     url: parsed.url,
     createdAt: parsed.createdAt || undefined,
     dryRun: parsed.dryRun,
     nsec: env.NOSTR_NSEC,
+    zapAddress,
     relays: hooks.relays,
-  }, hooks);
+  }, { ...hooks, env });
   if (result.dryRun) return 0;
   const accepted = result.receipts.some((receipt) => relayAccepted(receipt, result.event.id));
   return accepted ? 0 : 1;

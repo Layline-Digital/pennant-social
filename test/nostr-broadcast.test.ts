@@ -17,7 +17,15 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { schnorr } from '@noble/curves/secp256k1.js';
-import { bytesToHex, hexToBytes, resolvePrivateKeyBytes } from '../packages/core/src/scheduler/edge-bridge.ts';
+import {
+  bytesToHex,
+  hexToBytes,
+  preSignNostrNote,
+  resolvePrivateKeyBytes,
+  resolveV4VLightningAddress,
+  DEFAULT_V4V_LIGHTNING_ADDRESS,
+  V4V_ZAP_RELAY,
+} from '../packages/core/src/scheduler/edge-bridge.ts';
 import {
   NOSTR_ATTRIBUTION_LINE,
   RELAY_URLS,
@@ -367,6 +375,115 @@ async function main(): Promise<void> {
   assert.ok(noneWarnings.every((line) => line.includes('false')));
   assert.strictEqual(noneLines.some((line) => line.includes('true')), false);
   console.log('[+] PASS: One accepted relay exits 0 and zero accepted relays exits 1');
+
+  assert.strictEqual(DEFAULT_V4V_LIGHTNING_ADDRESS, 'pennant@laylinedigital.com');
+  assert.strictEqual(V4V_ZAP_RELAY, 'wss://relay.damus.io');
+  assert.strictEqual(resolveV4VLightningAddress(undefined, undefined), null);
+  assert.strictEqual(resolveV4VLightningAddress(null, '1'), null);
+  for (const token of ['', '1', 'true', 'yes', 'on', 'default', 'DEFAULT']) {
+    assert.strictEqual(resolveV4VLightningAddress(token, undefined), DEFAULT_V4V_LIGHTNING_ADDRESS, token);
+  }
+  assert.strictEqual(
+    resolveV4VLightningAddress('  Pennant@LaylineDigital.com  ', undefined),
+    DEFAULT_V4V_LIGHTNING_ADDRESS,
+  );
+  assert.throws(() => resolveV4VLightningAddress('not-an-address', undefined), /lightning address/);
+  assert.throws(() => resolveV4VLightningAddress(`${'a'.repeat(243)}@example.com`, undefined), /lightning address/);
+
+  const untagged = preSignNostrNote(content, NSEC, CREATED, RELAY_URLS, null);
+  assert.deepStrictEqual(untagged.signedEvent.tags, []);
+  assert.strictEqual(untagged.signedEvent.id, event.id);
+  assert.strictEqual(untagged.zapAddress, null);
+
+  const zapped = signBroadcastNote({
+    message: MESSAGE,
+    url: URL,
+    nsec: NSEC,
+    createdAt: CREATED,
+    zapAddress: '',
+  });
+  const zapTag = ['zap', zapped.signedEvent.pubkey, V4V_ZAP_RELAY, '1'];
+  assert.strictEqual(zapped.zapAddress, DEFAULT_V4V_LIGHTNING_ADDRESS);
+  assert.deepStrictEqual(zapped.signedEvent.tags, [zapTag]);
+  const zapCanonical = JSON.stringify([
+    0,
+    zapped.signedEvent.pubkey,
+    zapped.signedEvent.created_at,
+    zapped.signedEvent.kind,
+    zapped.signedEvent.tags,
+    zapped.signedEvent.content,
+  ]);
+  const zapId = crypto.createHash('sha256').update(zapCanonical, 'utf8').digest('hex');
+  assert.strictEqual(zapped.signedEvent.id, zapId);
+  assert.notStrictEqual(zapped.signedEvent.id, event.id);
+  assert.strictEqual(
+    schnorr.verify(hexToBytes(zapped.signedEvent.sig), hexToBytes(zapped.signedEvent.id), hexToBytes(zapped.signedEvent.pubkey)),
+    true,
+  );
+  const customZap = signBroadcastNote({
+    message: MESSAGE,
+    url: URL,
+    nsec: NSEC,
+    createdAt: CREATED,
+    zapAddress: 'desk@example.com',
+    env: { V4V_LIGHTNING_ADDRESS: '1' },
+  });
+  assert.strictEqual(customZap.zapAddress, 'desk@example.com');
+  assert.deepStrictEqual(customZap.signedEvent.tags, [['zap', customZap.signedEvent.pubkey, V4V_ZAP_RELAY, '1']]);
+  const forcedOff = signBroadcastNote({
+    message: MESSAGE,
+    url: URL,
+    nsec: NSEC,
+    createdAt: CREATED,
+    zapAddress: null,
+    env: { V4V_LIGHTNING_ADDRESS: '1' },
+  });
+  assert.strictEqual(forcedOff.zapAddress, null);
+  assert.strictEqual(forcedOff.signedEvent.id, event.id);
+
+  const previousZap = process.env.V4V_LIGHTNING_ADDRESS;
+  process.env.V4V_LIGHTNING_ADDRESS = 'default';
+  try {
+    const fromEnv = preSignNostrNote(content, NSEC, CREATED, RELAY_URLS);
+    assert.strictEqual(fromEnv.zapAddress, DEFAULT_V4V_LIGHTNING_ADDRESS);
+    assert.deepStrictEqual(fromEnv.signedEvent.tags, [zapTag]);
+    assert.strictEqual(fromEnv.signedEvent.id, zapped.signedEvent.id);
+  } finally {
+    if (previousZap === undefined) delete process.env.V4V_LIGHTNING_ADDRESS;
+    else process.env.V4V_LIGHTNING_ADDRESS = previousZap;
+  }
+  const restored = preSignNostrNote(content, NSEC, CREATED, RELAY_URLS);
+  assert.deepStrictEqual(restored.signedEvent.tags, []);
+  assert.strictEqual(restored.signedEvent.id, event.id);
+
+  const zapCli = await runNode([
+    '--dry-run',
+    '--zap',
+    '--message', MESSAGE,
+    '--url', URL,
+    '--created-at', CREATED,
+  ], childEnv({ NOSTR_NSEC: NSEC }));
+  assert.strictEqual(zapCli.code, 0, zapCli.stderr);
+  const zapJson = JSON.parse(zapCli.stdout.trim().split(/\r?\n/).find((line) => line.startsWith('{')) || '{}');
+  assert.strictEqual(zapJson.zapAddress, DEFAULT_V4V_LIGHTNING_ADDRESS);
+  assert.deepStrictEqual(zapJson.tags, [zapTag]);
+  assert.strictEqual(zapJson.id, zapped.signedEvent.id);
+  assert.notStrictEqual(zapJson.id, event.id);
+
+  const addressCli = await runNode([
+    '--dry-run',
+    '--zap-address', 'desk@example.com',
+    '--message', MESSAGE,
+    '--created-at', CREATED,
+  ], childEnv({ NOSTR_NSEC: NSEC, V4V_LIGHTNING_ADDRESS: '1' }));
+  assert.strictEqual(addressCli.code, 0, addressCli.stderr);
+  const addressJson = JSON.parse(addressCli.stdout.trim().split(/\r?\n/).find((line) => line.startsWith('{')) || '{}');
+  assert.strictEqual(addressJson.zapAddress, 'desk@example.com');
+  assert.strictEqual(addressJson.tags[0][0], 'zap');
+  assert.strictEqual(addressJson.tags[0][1], event.pubkey);
+  assert.strictEqual(addressJson.tags[0][2], V4V_ZAP_RELAY);
+  assert.strictEqual(addressJson.tags[0][3], '1');
+  console.log('[+] PASS: NIP-57 zap tag stays off unless a lightning address is set');
 }
 
 main().then(() => {
