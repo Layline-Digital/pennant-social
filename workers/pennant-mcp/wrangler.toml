@@ -1,0 +1,40 @@
+# Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
+# Licensed under the MIT License.
+# Layline Digital hosted MCP tenant nodes.
+# Cloudflare for SaaS custom hostnames arrive with the customer Host header.
+
+name = "pennant-mcp"
+main = "src/index.ts"
+compatibility_date = "2026-12-13"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+[observability]
+enabled = true
+
+[[durable_objects.bindings]]
+name = "TENANT_NODE"
+class_name = "TenantNodeDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TenantNodeDO"]
+
+[[r2_buckets]]
+binding = "MCP_BACKUPS"
+bucket_name = "pennant-mcp-backups"
+
+[[kv_namespaces]]
+binding = "MCP_EDGE_QUOTA"
+id = "00000000000000000000000000000001"
+
+[[routes]]
+pattern = "mcp.alanwoodyard.com/*"
+zone_name = "alanwoodyard.com"
+
+[[routes]]
+pattern = "*.pennant.laylinedigital.com/*"
+zone_name = "laylinedigital.com"
+
+[triggers]
+crons = ["17 * * * *"]

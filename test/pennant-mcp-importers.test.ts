@@ -1,0 +1,247 @@
+/**
+ * Wave 1 importer checks for Pennant MCP.
+ *
+ * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
+ * Licensed under the MIT License.
+ */
+
+import assert from 'node:assert';
+import zlib from 'node:zlib';
+import {
+  IMPORT_MAX_BYTES,
+  IMPORT_TIMEOUT_MS,
+} from '../workers/pennant-mcp/src/guardrails.ts';
+import {
+  blueskyFeedUrl,
+  clampDelayHours,
+  fetchPublic,
+  githubVisible,
+  ingestMarkdownZip,
+  notesFromHoistPush,
+  parseBlueskyFeed,
+  parseFeed,
+  parseGithub,
+  parseMastodon,
+  parseNostr,
+  parsePodcast,
+  parseTranscriptTimestamps,
+  runImport,
+  type ImportSourceState,
+} from '../workers/pennant-mcp/src/importers.ts';
+
+function storeZip(files: { name: string; data: Buffer }[]): Buffer {
+  const parts: Buffer[] = [];
+  for (const file of files) {
+    const name = Buffer.from(file.name);
+    const header = Buffer.alloc(30);
+    header.writeUInt32LE(0x04034b50, 0);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt16LE(0, 8);
+    header.writeUInt32LE(file.data.length, 18);
+    header.writeUInt32LE(file.data.length, 22);
+    header.writeUInt16LE(name.length, 26);
+    parts.push(header, name, file.data);
+  }
+  return Buffer.concat(parts);
+}
+
+function deflateZip(name: string, data: Buffer): Buffer {
+  const compressed = zlib.deflateRawSync(data);
+  const fileName = Buffer.from(name);
+  const header = Buffer.alloc(30);
+  header.writeUInt32LE(0x04034b50, 0);
+  header.writeUInt16LE(20, 4);
+  header.writeUInt16LE(8, 8);
+  header.writeUInt32LE(compressed.length, 18);
+  header.writeUInt32LE(data.length, 22);
+  header.writeUInt16LE(fileName.length, 26);
+  return Buffer.concat([header, fileName, compressed]);
+}
+
+async function main(): Promise<void> {
+  console.log('[*] Testing Pennant MCP importers...');
+  assert.strictEqual(IMPORT_TIMEOUT_MS, 5000);
+  assert.strictEqual(IMPORT_MAX_BYTES, 5 * 1024 * 1024);
+  assert.strictEqual(clampDelayHours(12), 24);
+  assert.strictEqual(clampDelayHours(72), 48);
+  assert.strictEqual(clampDelayHours(36), 36);
+
+  const now = Date.parse('2026-12-13T00:00:00.000Z');
+  assert.strictEqual(githubVisible(new Date(now - 60 * 60 * 1000).toISOString(), now, 24), false);
+  assert.strictEqual(githubVisible(new Date(now - 49 * 60 * 60 * 1000).toISOString(), now, 24), true);
+  assert.strictEqual(githubVisible(new Date(now - 30 * 60 * 60 * 1000).toISOString(), now, 36), false);
+  assert.strictEqual(githubVisible(new Date(now - 47 * 60 * 60 * 1000).toISOString(), now, 48), false);
+
+  const rss = `<?xml version="1.0"?><rss><channel><generator>Ghost 5</generator><item><title><![CDATA[Ghost post]]></title><link>https://example.com/ghost</link><description>Hello from Ghost</description><pubDate>Mon, 01 Dec 2026 00:00:00 GMT</pubDate></item></channel></rss>`;
+  const ghost = parseFeed(rss, 'rss');
+  assert.strictEqual(ghost[0].source, 'ghost');
+  assert.strictEqual(ghost[0].title, 'Ghost post');
+  const substack = parseFeed(`<rss><channel><link>https://example.substack.com/feed</link><item><title>Letter</title><content:encoded><![CDATA[<p>Substack body</p>]]></content:encoded></item></channel></rss>`, 'rss');
+  assert.strictEqual(substack[0].source, 'substack');
+  assert.ok(substack[0].body.includes('Substack body'));
+  const atom = parseFeed(`<feed><entry><title>Atom title</title><updated>2026-12-01T00:00:00Z</updated><content>Atom body</content><link href="https://example.com/a"/></entry></feed>`, 'atom');
+  assert.strictEqual(atom[0].title, 'Atom title');
+  assert.ok(atom[0].body.includes('Atom body'));
+
+  const podcastXml = `<rss><channel><item><title>Episode One</title><description>Show notes</description><pubDate>Mon, 01 Dec 2026 00:00:00 GMT</pubDate><podcast:transcript url="https://cdn.example/ep.txt" type="text/plain"/></item></channel></rss>`;
+  const podcast = parsePodcast(podcastXml);
+  assert.strictEqual(podcast.transcripts[0].url, 'https://cdn.example/ep.txt');
+  assert.deepStrictEqual(parseTranscriptTimestamps('00:00:01 Intro\nnope\n00:01:02 Topic'), ['00:00:01 Intro', '00:01:02 Topic']);
+
+  const bsky = parseBlueskyFeed(JSON.stringify({ feed: [{ post: { uri: 'at://did/post/1', record: { text: 'Public skeet', createdAt: '2026-12-01T00:00:00.000Z' } } }] }), 'alan.bsky.social');
+  assert.strictEqual(bsky[0].body, 'Public skeet');
+  assert.strictEqual(blueskyFeedUrl('@alan.bsky.social'), 'https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=alan.bsky.social');
+
+  const mastodon = parseMastodon(JSON.stringify([{ id: '1', content: '<p>Hello &amp; welcome</p>', url: 'https://social.example/@ada/1', created_at: '2026-12-01T00:00:00.000Z' }]));
+  assert.strictEqual(mastodon[0].body.includes('Hello & welcome'), true);
+  assert.strictEqual(mastodon[0].body.includes('<p>'), false);
+
+  const nostr = parseNostr(JSON.stringify([
+    { kind: 1, content: 'short note', created_at: 1764547200, pubkey: 'abc', tags: [['t', 'deck']] },
+    { kind: 30023, content: '# Long\n\nEssay', created_at: 1764547200, pubkey: 'abc', tags: [['title', 'Long essay'], ['summary', 'A public essay']] },
+    { kind: 4, content: 'secret dm', created_at: 1764547200, pubkey: 'abc', tags: [] },
+  ]));
+  assert.strictEqual(nostr.length, 2);
+  assert.strictEqual(nostr[1].title, 'Long essay');
+  assert.strictEqual(nostr.some((note) => note.body.includes('secret dm')), false);
+
+  const github = parseGithub(JSON.stringify({
+    readme: '# Read me',
+    readme_published_at: new Date(now - 49 * 60 * 60 * 1000).toISOString(),
+    releases: [
+      { tag_name: 'v1', name: 'Held', body: 'too new', published_at: new Date(now - 60 * 60 * 1000).toISOString() },
+      { tag_name: 'v0', name: 'Ready', body: 'old enough', published_at: new Date(now - 49 * 60 * 60 * 1000).toISOString() },
+      { tag_name: 'v9', name: 'Draft', body: 'hidden', draft: true, published_at: new Date(now - 90 * 60 * 60 * 1000).toISOString() },
+    ],
+    files: [{ path: 'docs/adr/0001.md', content: '# ADR\n\nUse SQLite', published_at: new Date(now - 50 * 60 * 60 * 1000).toISOString() }],
+  }), now, 36);
+  assert.strictEqual(github.held, 1);
+  assert.ok(github.notes.some((note) => note.title === 'Ready'));
+  assert.ok(github.notes.some((note) => note.tags.includes('adr')));
+  assert.strictEqual(github.notes.some((note) => note.title === 'Held'), false);
+  assert.strictEqual(github.notes.some((note) => note.body.includes('hidden')), false);
+
+  const secret = Buffer.from('---\ntitle: Secret\nvisibility: private\n---\nHidden source line\n');
+  const pub = Buffer.from('---\ntitle: Public page\nvisibility: public\nsummary: A public page\n---\nSee [[Secret]] and [[Secret|the note]] plus [[Public page]].\n');
+  const zip = storeZip([
+    { name: 'Secret.md', data: secret },
+    { name: 'Public.md', data: pub },
+  ]);
+  const snapshot = Buffer.from(zip);
+  const ingested = ingestMarkdownZip(zip);
+  assert.ok(snapshot.equals(Buffer.from(zip)));
+  assert.strictEqual(ingested.notes.length, 1);
+  assert.strictEqual(ingested.notes[0].body.includes('[[Secret]]'), false);
+  assert.ok(ingested.notes[0].body.includes('the note'));
+  assert.ok(ingested.notes[0].body.includes('[[Public page]]'));
+  assert.strictEqual(ingested.notes[0].body.includes('Hidden source line'), false);
+  const deflated = ingestMarkdownZip(deflateZip('Note.md', Buffer.from('---\ntitle: Deflated\nvisibility: public\n---\n# Deflated\n\nPlain text\n')));
+  assert.strictEqual(deflated.notes[0].title, 'Deflated');
+
+  const hoist = notesFromHoistPush({ source: 'pennant-hoist', notes: [{ title: 'From Hoist', body: 'pushed' }] }, '2026-12-13T00:00:00.000Z');
+  assert.strictEqual(hoist[0].source, 'pennant-hoist');
+  assert.throws(() => notesFromHoistPush({ source: 'other', notes: [] }, '2026-12-13T00:00:00.000Z'), /Pennant Hoist/);
+
+  let fetches = 0;
+  const state: ImportSourceState = { id: 'pod', kind: 'podcast', url: 'https://cdn.example/feed.xml', etag: null, failures: 0, paused: false };
+  const first = await runImport(state, {
+    nowMs: now,
+    fetchImpl: async (input, init) => {
+      fetches += 1;
+      const url = String(input);
+      if (url.endsWith('/feed.xml')) {
+        return new Response(podcastXml, { status: 200, headers: { etag: 'W/"pod"', 'content-type': 'application/xml' } });
+      }
+      assert.strictEqual(init?.signal instanceof AbortSignal, true);
+      return new Response('00:00:01 Intro\n00:01:02 Topic\n', { status: 200, headers: { 'content-type': 'text/plain' } });
+    },
+  });
+  assert.ok(first.notes[0].body.includes('00:01:02 Topic'));
+  assert.strictEqual(first.state.etag, 'W/"pod"');
+  const second = await runImport(first.state, {
+    nowMs: now,
+    fetchImpl: async (input, init) => {
+      fetches += 1;
+      assert.strictEqual(new Headers(init?.headers).get('if-none-match'), 'W/"pod"');
+      return new Response(null, { status: 304, headers: { etag: 'W/"pod"' } });
+    },
+  });
+  assert.strictEqual(second.skipped, true);
+  assert.strictEqual(second.notes.length, 0);
+
+  let failedCalls = 0;
+  let failed = { ...state, id: 'fail', url: 'https://cdn.example/fail.xml', kind: 'rss' as const };
+  for (let i = 0; i < 3; i += 1) {
+    const result = await runImport(failed, {
+      nowMs: now,
+      fetchImpl: async () => {
+        failedCalls += 1;
+        return new Response('nope', { status: 200, headers: { 'content-type': 'video/mp4' } });
+      },
+    });
+    failed = result.state;
+  }
+  assert.strictEqual(failed.paused, true);
+  assert.strictEqual(failed.failures, 3);
+  const paused = await runImport(failed, {
+    nowMs: now,
+    fetchImpl: async () => {
+      failedCalls += 1;
+      return new Response('nope');
+    },
+  });
+  assert.strictEqual(failedCalls, 3);
+  assert.strictEqual(paused.skipped, true);
+
+  const blocked: string[] = [];
+  const blockFetch = async (input: RequestInfo | URL) => {
+    blocked.push(String(input));
+    return new Response('no');
+  };
+  const urls = [
+    'http://example.com/a',
+    'https://127.0.0.1/a',
+    'https://10.1.2.3/a',
+    'https://192.168.1.9/a',
+    'https://172.16.0.5/a',
+    'https://169.254.169.254/latest',
+    'https://localhost/a',
+    'https://[::1]/a',
+    'https://api.openai.com/v1/chat/completions',
+  ];
+  for (const url of urls) {
+    await assert.rejects(() => fetchPublic(url, { fetchImpl: blockFetch }), /public HTTPS URL required|server-side model calls/);
+  }
+  assert.strictEqual(blocked.length, 0);
+  await assert.rejects(() => fetchPublic('https://evil.example/a', {
+    fetchImpl: blockFetch,
+    resolveHost: async () => ['10.0.0.1'],
+  }), /public HTTPS URL required/);
+  assert.strictEqual(blocked.length, 0);
+  await assert.rejects(() => fetchPublic('https://cdn.example/video', {
+    fetchImpl: async () => new Response('nope', { headers: { 'content-type': 'audio/mpeg' } }),
+  }), /audio and video/);
+
+  await assert.rejects(() => fetchPublic('https://cdn.example/big', {
+    fetchImpl: async () => new Response(new Uint8Array(IMPORT_MAX_BYTES + 1), { headers: { 'content-type': 'text/plain' } }),
+  }), /5 MB/);
+
+  await assert.rejects(() => fetchPublic('https://cdn.example/slow', {
+    timeoutMs: 20,
+    fetchImpl: (_input, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        const error = new Error('aborted');
+        error.name = 'AbortError';
+        reject(error);
+      });
+    }),
+  }), /timed out/);
+
+  assert.ok(fetches >= 2);
+  console.log('[+] Pennant MCP importers passed');
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

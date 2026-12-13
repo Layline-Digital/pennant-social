@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pennant MCP: Hosted tenant nodes</title>
+  <meta name="description" content="Hosted MCP nodes from Layline Digital. Solo, Network, and bundles. Hoist Free, Studio, and Agency stay on their own plans." />
+  <meta name="author" content="Alan Woodyard" />
+  <meta property="og:title" content="Pennant MCP: Hosted tenant nodes" />
+  <meta property="og:description" content="Hosted MCP nodes from Layline Digital. No free hosted node." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://pennant.laylinedigital.com/mcp" />
+  <style>
+    :root {
+      --bg: #0b0d11;
+      --card: #131720;
+      --border: #222938;
+      --border-bright: #384257;
+      --accent: #e0562d;
+      --accent-glow: rgba(224, 86, 45, 0.4);
+      --green: #2cee88;
+      --text-main: #f1f5f9;
+      --text-sub: #94a3b8;
+      --mono: 'JetBrains Mono', monospace;
+      --plex: 'IBM Plex Mono', monospace;
+      --sans: 'Inter', sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text-main);
+      font-family: var(--sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      line-height: 1.6;
+    }
+    header {
+      width: 100%;
+      max-width: 1100px;
+      padding: 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #fff; }
+    .flag { width: 20px; height: 20px; background: var(--accent); clip-path: polygon(0 0, 100% 50%, 0 100%, 25% 50%); }
+    .brand-title { font-family: var(--mono); font-weight: 800; letter-spacing: 0.12em; font-size: 15px; }
+    .badge { font-family: var(--mono); font-size: 10px; background: #181d28; border: 1px solid var(--border); padding: 3px 8px; border-radius: 2px; color: var(--text-sub); }
+    .nav-links { display: flex; gap: 16px; align-items: center; }
+    .nav-link { font-family: var(--plex); font-size: 12px; color: var(--text-sub); text-decoration: none; }
+    .nav-link:hover { color: #fff; }
+    .hero { width: 100%; max-width: 900px; padding: 64px 24px 20px; text-align: center; }
+    h1 { font-family: var(--mono); font-size: clamp(32px, 5vw, 48px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+    .subtitle { font-size: 17px; color: var(--text-sub); max-width: 680px; margin: 16px auto 0; }
+    .section-label { width: 100%; max-width: 1000px; padding: 28px 24px 0; font-family: var(--plex); font-size: 11px; letter-spacing: 0.08em; color: var(--green); }
+    .grid { width: 100%; max-width: 1000px; padding: 16px 24px 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 24px; display: flex; flex-direction: column; gap: 10px; }
+    .card-title { font-family: var(--mono); font-size: 14px; font-weight: 700; color: #fff; }
+    .card-p { font-size: 13.5px; color: var(--text-sub); }
+    .price { font-family: var(--mono); color: #fff; font-size: 18px; }
+    .cta-group { display: flex; gap: 14px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+    .btn-primary { background: linear-gradient(180deg, #e55c32 0%, #b8401c 100%); border: 1px solid #7c2409; color: #fff; font-family: var(--mono); font-size: 12px; font-weight: 800; letter-spacing: 0.06em; padding: 13px 26px; border-radius: 3px; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; box-shadow: 0 4px 14px var(--accent-glow); }
+    footer { width: 100%; border-top: 1px solid var(--border); padding: 30px 24px; display: flex; justify-content: space-between; max-width: 1100px; font-family: var(--plex); font-size: 11px; color: var(--text-sub); margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/" class="brand">
+      <div class="flag"></div>
+      <div class="brand-title">PENNANT SOCIAL</div>
+      <span class="badge">MCP</span>
+    </a>
+    <div class="nav-links">
+      <a href="/" class="nav-link">Deck</a>
+      <a href="https://mcp.alanwoodyard.com" class="nav-link">Live node</a>
+    </div>
+  </header>
+  <section class="hero">
+    <h1>Hosted MCP, priced per node.</h1>
+    <p class="subtitle">Layline Digital runs the hosted nodes. There is no free hosted node. Hoist on your own machine keeps the plans you already have: Free $0, Studio $49/yr, Agency $149/yr.</p>
+    <div class="cta-group">
+      <a class="btn-primary" href="https://mcp.alanwoodyard.com">OPEN mcp.alanwoodyard.com</a>
+    </div>
+  </section>
+
+  <div class="section-label">HOIST STANDALONE</div>
+  <section class="grid">
+    <article class="card">
+      <div class="card-title">// HOIST FREE</div>
+      <div class="price">$0</div>
+      <p class="card-p">Local posting on this workstation. Not a hosted MCP node.</p>
+    </article>
+    <article class="card">
+      <div class="card-title">// STUDIO</div>
+      <div class="price">$49/yr</div>
+      <p class="card-p">Hoist Studio annual seat. The root page still sells Studio ($49/yr).</p>
+    </article>
+    <article class="card">
+      <div class="card-title">// AGENCY</div>
+      <div class="price">$149/yr</div>
+      <p class="card-p">Hoist Agency annual seat for 5 people. The root page still sells Agency ($149/yr).</p>
+    </article>
+  </section>
+
+  <div class="section-label">HOSTED MCP</div>
+  <section class="grid">
+    <article class="card" id="plan-mcp-solo">
+      <div class="card-title">// MCP SOLO</div>
+      <div class="price">$9/mo or $89/yr</div>
+      <p class="card-p">One node. 250 MB and 25000 chunks. Stripe Connect fee 8%. Lightning and L402 fee 0%.</p>
+    </article>
+    <article class="card" id="plan-mcp-network">
+      <div class="card-title">// MCP NETWORK</div>
+      <div class="price">$24/mo or $229/yr</div>
+      <p class="card-p">5 nodes. 1 GB and 100000 chunks. Fee 4%.</p>
+    </article>
+  </section>
+
+  <div class="section-label">BUNDLES</div>
+  <section class="grid">
+    <article class="card" id="plan-pennant-full-mast">
+      <div class="card-title">// PENNANT FULL MAST</div>
+      <div class="price">$12/mo or $119/yr</div>
+      <p class="card-p">Hoist Studio plus one mcp-solo node.</p>
+    </article>
+    <article class="card" id="plan-pennant-fleet">
+      <div class="card-title">// PENNANT FLEET</div>
+      <div class="price">$29/mo or $299/yr</div>
+      <p class="card-p">Hoist Agency plus mcp-network.</p>
+    </article>
+  </section>
+  <footer>
+    <div>Layline Digital &copy; 2026 // MIT License</div>
+    <div>Author: Alan Woodyard</div>
+  </footer>
+</body>
+</html>
