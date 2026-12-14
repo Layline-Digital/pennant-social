@@ -138,8 +138,15 @@ async function main(): Promise<void> {
   const deflated = ingestMarkdownZip(deflateZip('Note.md', Buffer.from('---\ntitle: Deflated\nvisibility: public\n---\n# Deflated\n\nPlain text\n')));
   assert.strictEqual(deflated.notes[0].title, 'Deflated');
 
-  const hoist = notesFromHoistPush({ source: 'pennant-hoist', notes: [{ title: 'From Hoist', body: 'pushed' }] }, '2026-12-13T00:00:00.000Z');
+  const hoist = notesFromHoistPush({
+    source: 'pennant-hoist',
+    notes: [
+      { title: 'From Hoist', body: 'pushed' },
+      { title: 'Seeded', body: 'kept', source: 'seed' },
+    ],
+  }, '2026-12-13T00:00:00.000Z');
   assert.strictEqual(hoist[0].source, 'pennant-hoist');
+  assert.strictEqual(hoist[1].source, 'seed');
   assert.throws(() => notesFromHoistPush({ source: 'other', notes: [] }, '2026-12-13T00:00:00.000Z'), /Pennant Hoist/);
 
   let fetches = 0;
