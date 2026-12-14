@@ -84,8 +84,54 @@ export function createSqlStorage(db: SqlDatabase): SqlStorage {
   };
 }
 
+type RowsCursor = {
+  toArray?: () => unknown;
+  [Symbol.iterator]?: () => Iterator<Record<string, unknown>>;
+};
+
 function rowsOf(sql: SqlStorage, query: string, ...bindings: unknown[]): Record<string, unknown>[] {
-  return Array.from(sql.exec(query, ...bindings));
+  return readRows(sql.exec(query, ...bindings) as RowsCursor | null);
+}
+
+function readRows(cursor: RowsCursor | null): Record<string, unknown>[] {
+  if (cursor != null && typeof cursor.toArray === 'function') {
+    const rows = cursor.toArray();
+    if (Array.isArray(rows)) return rows.slice();
+    if (rows != null && typeof (rows as Iterable<Record<string, unknown>>)[Symbol.iterator] === 'function') {
+      return Array.from(rows as Iterable<Record<string, unknown>>);
+    }
+    throw new TypeError('SQL cursor toArray() did not return rows');
+  }
+  if (cursor != null && typeof cursor[Symbol.iterator] === 'function') {
+    return Array.from(cursor as Iterable<Record<string, unknown>>);
+  }
+  throw new TypeError('SQL cursor is not iterable and has no toArray()');
+}
+
+function utf8ByteLength(value: string): number {
+  const text = String(value);
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code < 0xd800 || code >= 0xe000) {
+      bytes += 3;
+    } else if (index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (code < 0xdc00 && next >= 0xdc00 && next < 0xe000) {
+        bytes += 4;
+        index += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
 }
 
 function migrate(sql: SqlStorage): void {
@@ -280,7 +326,7 @@ export class TenantNodeDO {
     const visibility: NoteVisibility = input.visibility === 'supporter' ? 'supporter' : 'public';
     const tags = input.tags || '';
     const hash = noteContentHash({ title: input.title, body: input.body, visibility, tags });
-    const bytes = Buffer.byteLength([input.title, input.body, tags, teaser.teaser, teaser.headings].join('\n'), 'utf8');
+    const bytes = utf8ByteLength([input.title, input.body, tags, teaser.teaser, teaser.headings].join('\n'));
     const id = input.id.toLowerCase().replace(/[^a-z0-9._:-]+/g, '-').replace(/^-|-$/g, '').slice(0, 120) || 'note';
     const existing = rowsOf(this.sql(), 'SELECT content_hash, bytes FROM notes WHERE id = ? LIMIT 20', id);
     if (existing.length && hashesMatch(String(existing[0].content_hash), hash)) {
@@ -449,7 +495,8 @@ export class TenantNodeDO {
       if (error instanceof GuardrailError) {
         return Response.json({ ok: false, error: error.message, code: error.code }, { status: error.status });
       }
-      return Response.json({ ok: false, error: 'request failed' }, { status: 400 });
+      const detail = error instanceof Error ? error.message : String(error);
+      return Response.json({ ok: false, error: 'request failed', detail }, { status: 400 });
     }
   }
 

@@ -12,8 +12,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { TenantNodeDO, createSqlStorage } from '../workers/pennant-mcp/src/durable-object.ts';
+import { TenantNodeDO, createSqlStorage, type SqlStorage } from '../workers/pennant-mcp/src/durable-object.ts';
 import { handleFetch, type EdgeKv, type McpEnv } from '../workers/pennant-mcp/src/index.ts';
+import { buildTeaser } from '../workers/pennant-mcp/src/guardrails.ts';
 import {
   BRANDS,
   GALLEY_URL,
@@ -36,6 +37,31 @@ class MemoryKv implements EdgeKv {
   async put(key: string, value: string): Promise<void> {
     this.rows.set(key, value);
   }
+}
+
+function cursorStorage(shape: 'iterable' | 'toArray'): SqlStorage {
+  const inner = createSqlStorage(new DatabaseSync(':memory:'));
+  return {
+    exec(query: string, ...bindings: unknown[]) {
+      const rows = Array.from(inner.exec(query, ...bindings));
+      if (shape === 'toArray') {
+        return { toArray: () => rows } as unknown as Iterable<Record<string, unknown>>;
+      }
+      return {
+        [Symbol.iterator]() {
+          let index = 0;
+          return {
+            next(): IteratorResult<Record<string, unknown>> {
+              if (index >= rows.length) return { done: true, value: undefined };
+              const value = rows[index];
+              index += 1;
+              return { done: false, value };
+            },
+          };
+        },
+      };
+    },
+  };
 }
 
 function rootBlock(html: string): string {
@@ -89,6 +115,7 @@ async function main(): Promise<void> {
 
   const kv = new MemoryKv();
   const nodes = new Map<string, TenantNodeDO>();
+  const sqlByHandle = new Map<string, { exec: SqlStorage['exec'] }>();
   const env = {
     MCP_EDGE_QUOTA: kv,
     MCP_BACKUPS: { async put() { return undefined; } },
@@ -105,9 +132,16 @@ async function main(): Promise<void> {
           let node = nodes.get(key);
           if (!node) {
             const db = new DatabaseSync(':memory:');
+            const inner = createSqlStorage(db);
+            const gate: { exec: SqlStorage['exec'] } = {
+              exec(query: string, ...bindings: unknown[]) {
+                return inner.exec(query, ...bindings);
+              },
+            };
+            sqlByHandle.set(key, gate);
             node = new TenantNodeDO({
               blockConcurrencyWhile: async (fn) => fn(),
-              storage: { sql: createSqlStorage(db), deleteAll: async () => undefined },
+              storage: { sql: gate, deleteAll: async () => undefined },
             }, env);
             nodes.set(key, node);
           }
@@ -174,6 +208,73 @@ async function main(): Promise<void> {
   assert.ok(streamText.startsWith('event: message'));
   assert.ok(streamText.includes('Layline Digital'));
   assert.strictEqual(stream.headers.get('content-type'), 'text/event-stream');
+
+  async function mcp(ip: string, method: string, params: Record<string, unknown> = {}): Promise<{ status: number; text: string }> {
+    const response = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+      method: 'POST',
+      headers: {
+        host: 'mcp.alanwoodyard.com',
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'cf-connecting-ip': ip,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: method, method, params }),
+    }), env);
+    return { status: response.status, text: await response.text() };
+  }
+
+  const initialized = await mcp('203.0.113.90', 'initialize');
+  assert.strictEqual(initialized.status, 200, initialized.text);
+  assert.ok(initialized.text.includes('"protocolVersion":"2025-06-18"'), initialized.text);
+  assert.ok(initialized.text.includes('Layline Digital'), initialized.text);
+
+  const started = await mcp('203.0.113.91', 'tools/call', { name: 'start_here', arguments: {} });
+  assert.strictEqual(started.status, 200, started.text);
+  assert.ok(started.text.includes('Alan Woodyard'), started.text);
+  assert.ok(started.text.includes('Architect Vault'), started.text);
+  assert.strictEqual(started.text.includes('VAULT-PAID-BODY'), false);
+
+  const found = await mcp('203.0.113.92', 'tools/call', { name: 'search', arguments: { query: 'vault' } });
+  assert.strictEqual(found.status, 200, found.text);
+  assert.ok(found.text.includes('Architect Vault'), found.text);
+  assert.strictEqual(found.text.includes('VAULT-PAID-BODY'), false);
+
+  const gate = sqlByHandle.get('alanwoodyard');
+  assert.ok(gate);
+  gate.exec = () => {
+    throw new Error('tenant node exploded');
+  };
+  const failed = await mcp('203.0.113.93', 'tools/call', { name: 'start_here', arguments: {} });
+  assert.strictEqual(failed.status, 400, failed.text);
+  const failedBody = JSON.parse(failed.text) as { ok: boolean; error: string; detail: string };
+  assert.strictEqual(failedBody.ok, false);
+  assert.strictEqual(failedBody.error, 'request failed');
+  assert.strictEqual(failedBody.detail, 'tenant node exploded');
+
+  const sample = {
+    id: 'utf8-length',
+    title: 'Café',
+    body: 'A public note with 🛰️ and café.',
+    tags: 'proof',
+    visibility: 'public' as const,
+    source: 'test',
+    updatedAt: '2026-12-13T15:00:00.000Z',
+  };
+  const teaser = buildTeaser({ body: sample.body });
+  const expectedBytes = Buffer.byteLength([sample.title, sample.body, sample.tags, teaser.teaser, teaser.headings].join('\n'), 'utf8');
+  for (const shape of ['iterable', 'toArray'] as const) {
+    const node = new TenantNodeDO({
+      blockConcurrencyWhile: async (fn) => fn(),
+      storage: { sql: cursorStorage(shape), deleteAll: async () => undefined },
+    }, { now: () => NOW });
+    assert.strictEqual((await node.fetch(new Request('https://tenant.internal/internal/usage'))).status, 200, shape);
+    const written = node.writeNote(sample);
+    assert.strictEqual(written.skipped, false, shape);
+    assert.strictEqual(written.id, 'utf8-length', shape);
+    const usage = await (await node.fetch(new Request('https://tenant.internal/internal/usage'))).json() as { bytes: number };
+    assert.strictEqual(usage.bytes, expectedBytes, shape);
+    assert.strictEqual(node.listCards()[0]?.title, 'Café', shape);
+  }
 
   const landing = fs.readFileSync(path.join(root, 'sites/pennant-landing/index.html'), 'utf8');
   const distLanding = fs.readFileSync(path.join(root, 'sites/pennant-landing/dist/index.html'), 'utf8');
