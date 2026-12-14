@@ -510,7 +510,7 @@ export async function runImport(state: ImportSourceState, options: FetchPublicOp
 export interface HoistPush {
   source: string;
   handle?: string;
-  notes?: { id?: string; title?: string; body?: string; tags?: string; visibility?: string; summary?: string; updatedAt?: string }[];
+  notes?: { id?: string; title?: string; body?: string; tags?: string; visibility?: string; summary?: string; updatedAt?: string; source?: string }[];
 }
 
 export function notesFromHoistPush(push: HoistPush, nowIso: string): DraftNote[] {
@@ -522,7 +522,7 @@ export function notesFromHoistPush(push: HoistPush, nowIso: string): DraftNote[]
     title: note.title || 'Untitled',
     body: note.body || '',
     tags: note.tags || 'hoist',
-    source: 'pennant-hoist',
+    source: note.source === 'seed' ? 'seed' : 'pennant-hoist',
     summary: note.summary,
     visibility: note.visibility === 'supporter' ? 'supporter' : 'public',
     updatedAt: note.updatedAt || nowIso,
