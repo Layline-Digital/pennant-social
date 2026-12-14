@@ -61,9 +61,21 @@
     .card-title { font-family: var(--mono); font-size: 14px; font-weight: 700; color: #fff; }
     .card-p { font-size: 13.5px; color: var(--text-sub); }
     .price { font-family: var(--mono); color: #fff; font-size: 18px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
     .cta-group { display: flex; gap: 14px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
-    .btn-primary { background: linear-gradient(180deg, #e55c32 0%, #b8401c 100%); border: 1px solid #7c2409; color: #fff; font-family: var(--mono); font-size: 12px; font-weight: 800; letter-spacing: 0.06em; padding: 13px 26px; border-radius: 3px; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; box-shadow: 0 4px 14px var(--accent-glow); }
+    .btn-primary { background: linear-gradient(180deg, #e55c32 0%, #b8401c 100%); border: 1px solid #7c2409; color: #fff; font-family: var(--mono); font-size: 12px; font-weight: 800; letter-spacing: 0.06em; padding: 13px 26px; border-radius: 3px; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; box-shadow: 0 4px 14px var(--accent-glow); cursor: pointer; }
+    .btn-secondary { background: var(--card); border: 1px solid var(--border-bright); color: var(--text-main); font-family: var(--plex); font-size: 12px; font-weight: 700; padding: 10px 14px; border-radius: 3px; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+    .panel { width: 100%; max-width: 1000px; padding: 8px 24px 24px; }
+    .panel .card { gap: 12px; }
+    label { font-family: var(--plex); font-size: 11px; color: var(--text-sub); display: flex; flex-direction: column; gap: 6px; }
+    input, select, textarea, button.btn-secondary { font-family: var(--plex); font-size: 12px; }
+    input, select, textarea { background: var(--bg); border: 1px solid var(--border); color: var(--text-main); padding: 10px; width: 100%; }
+    .source-row { display: grid; grid-template-columns: 180px 1fr; gap: 8px; }
+    pre, code { font-family: var(--plex); font-size: 12px; }
+    #tool-out, #onboard-status { white-space: pre-wrap; color: var(--text-sub); }
+    #handle-host, #mcp-endpoint, #ingest-token { color: var(--green); word-break: break-all; }
     footer { width: 100%; border-top: 1px solid var(--border); padding: 30px 24px; display: flex; justify-content: space-between; max-width: 1100px; font-family: var(--plex); font-size: 11px; color: var(--text-sub); margin-top: 24px; }
+    @media (max-width: 640px) { .source-row { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -83,6 +95,7 @@
     <p class="subtitle">Layline Digital runs the hosted nodes. There is no free hosted node. Hoist on your own machine keeps the plans you already have: Free $0, Studio $49/yr, Agency $149/yr.</p>
     <div class="cta-group">
       <a class="btn-primary" href="https://mcp.alanwoodyard.com">OPEN mcp.alanwoodyard.com</a>
+      <a class="btn-secondary" href="#onboard">Start a node</a>
     </div>
   </section>
 
@@ -111,11 +124,21 @@
       <div class="card-title">// MCP SOLO</div>
       <div class="price">$9/mo or $89/yr</div>
       <p class="card-p">One node. 250 MB and 25000 chunks. Stripe Connect fee 8%. Lightning and L402 fee 0%.</p>
+      <div class="actions">
+        <a id="checkout-mcp-solo-month" class="btn-primary" data-sku="mcp-solo-month" data-checkout-tier="mcp-solo" data-interval="month" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=mcp-solo&amp;interval=month">Checkout $9/mo</a>
+        <a id="checkout-mcp-solo-year" class="btn-primary" data-sku="mcp-solo-year" data-checkout-tier="mcp-solo" data-interval="year" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=mcp-solo&amp;interval=year">Checkout $89/yr</a>
+        <a class="btn-secondary" data-unlock-tier="mcp-solo" href="#onboard">Unlock</a>
+      </div>
     </article>
     <article class="card" id="plan-mcp-network">
       <div class="card-title">// MCP NETWORK</div>
       <div class="price">$24/mo or $229/yr</div>
       <p class="card-p">5 nodes. 1 GB and 100000 chunks. Fee 4%.</p>
+      <div class="actions">
+        <a id="checkout-mcp-network-month" class="btn-primary" data-sku="mcp-network-month" data-checkout-tier="mcp-network" data-interval="month" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=mcp-network&amp;interval=month">Checkout $24/mo</a>
+        <a id="checkout-mcp-network-year" class="btn-primary" data-sku="mcp-network-year" data-checkout-tier="mcp-network" data-interval="year" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=mcp-network&amp;interval=year">Checkout $229/yr</a>
+        <a class="btn-secondary" data-unlock-tier="mcp-network" href="#onboard">Unlock</a>
+      </div>
     </article>
   </section>
 
@@ -125,16 +148,240 @@
       <div class="card-title">// PENNANT FULL MAST</div>
       <div class="price">$12/mo or $119/yr</div>
       <p class="card-p">Hoist Studio plus one mcp-solo node.</p>
+      <div class="actions">
+        <a id="checkout-pennant-full-mast-month" class="btn-primary" data-sku="pennant-full-mast-month" data-checkout-tier="pennant-full-mast" data-interval="month" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-full-mast&amp;interval=month">Checkout $12/mo</a>
+        <a id="checkout-pennant-full-mast-year" class="btn-primary" data-sku="pennant-full-mast-year" data-checkout-tier="pennant-full-mast" data-interval="year" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-full-mast&amp;interval=year">Checkout $119/yr</a>
+        <a class="btn-secondary" data-unlock-tier="pennant-full-mast" href="#onboard">Unlock</a>
+      </div>
     </article>
     <article class="card" id="plan-pennant-fleet">
       <div class="card-title">// PENNANT FLEET</div>
       <div class="price">$29/mo or $299/yr</div>
       <p class="card-p">Hoist Agency plus mcp-network.</p>
+      <div class="actions">
+        <a id="checkout-pennant-fleet-month" class="btn-primary" data-sku="pennant-fleet-month" data-checkout-tier="pennant-fleet" data-interval="month" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-fleet&amp;interval=month">Checkout $29/mo</a>
+        <a id="checkout-pennant-fleet-year" class="btn-primary" data-sku="pennant-fleet-year" data-checkout-tier="pennant-fleet" data-interval="year" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-fleet&amp;interval=year">Checkout $299/yr</a>
+        <a class="btn-secondary" data-unlock-tier="pennant-fleet" href="#onboard">Unlock</a>
+      </div>
     </article>
+  </section>
+
+  <div class="section-label">SIXTY SECONDS</div>
+  <section class="panel" id="onboard">
+    <form class="card" id="onboard-form">
+      <div class="card-title">// CLAIM A HANDLE</div>
+      <p class="card-p">Enter a handle, unlock it with a Supporter Key, run two public sources, then test start_here and search. There is no free hosted node.</p>
+      <label>Handle
+        <input id="onboard-handle" name="handle" autocomplete="off" placeholder="ada" />
+      </label>
+      <p class="card-p">Node host: <code id="handle-host">&lt;handle&gt;.pennant.laylinedigital.com</code></p>
+      <label>Plan
+        <input id="onboard-plan" name="plan" readonly value="mcp-solo" />
+      </label>
+      <label>Supporter Key
+        <input id="onboard-key" name="key" autocomplete="off" placeholder="v1 supporter key" />
+      </label>
+      <div class="source-row">
+        <label>Source A
+          <select id="source-a-kind" name="source-a-kind">
+            <option value="bluesky">Bluesky @handle</option>
+            <option value="rss">RSS or Substack</option>
+            <option value="github">GitHub</option>
+            <option value="markdown">Markdown .zip</option>
+          </select>
+        </label>
+        <label>Value
+          <input id="source-a-value" name="source-a-value" placeholder="@handle or https://" />
+        </label>
+      </div>
+      <label>Markdown .zip for source A
+        <input id="source-a-file" name="source-a-file" type="file" accept=".zip,application/zip" />
+      </label>
+      <div class="source-row">
+        <label>Source B
+          <select id="source-b-kind" name="source-b-kind">
+            <option value="rss">RSS or Substack</option>
+            <option value="bluesky">Bluesky @handle</option>
+            <option value="github">GitHub</option>
+            <option value="markdown">Markdown .zip</option>
+          </select>
+        </label>
+        <label>Value
+          <input id="source-b-value" name="source-b-value" placeholder="https://example.substack.com/feed" />
+        </label>
+      </div>
+      <label>Markdown .zip for source B
+        <input id="source-b-file" name="source-b-file" type="file" accept=".zip,application/zip" />
+      </label>
+      <div class="actions">
+        <button class="btn-primary" id="run-sources" type="submit">Run two sources</button>
+      </div>
+      <p id="onboard-status" role="status"></p>
+      <p class="card-p">MCP endpoint</p>
+      <code id="mcp-endpoint"></code>
+      <p class="card-p">Ingest token</p>
+      <code id="ingest-token"></code>
+      <label>Search query
+        <input id="search-query" name="query" value="note" />
+      </label>
+      <div class="actions">
+        <button class="btn-secondary" id="test-start-here" type="button">Test start_here</button>
+        <button class="btn-secondary" id="test-search" type="button">Test search</button>
+      </div>
+      <pre id="tool-out"></pre>
+    </form>
   </section>
   <footer>
     <div>Layline Digital &copy; 2026 // MIT License</div>
     <div>Author: Alan Woodyard</div>
   </footer>
+  <script>
+    function byId(id) {
+      return document.getElementById(id);
+    }
+    function setStatus(message) {
+      var node = byId('onboard-status');
+      if (node) node.textContent = message;
+    }
+    function handleValue() {
+      var node = byId('onboard-handle');
+      return node ? node.value.trim().toLowerCase() : '';
+    }
+    function paintHost() {
+      var host = byId('handle-host');
+      var handle = handleValue();
+      if (!host) return;
+      host.textContent = /^[a-z0-9-]{1,63}$/.test(handle)
+        ? handle + '.pennant.laylinedigital.com'
+        : '<handle>.pennant.laylinedigital.com';
+    }
+    function readZip(input) {
+      return new Promise(function (resolve) {
+        var file = input && input.files && input.files[0];
+        if (!file) { resolve(''); return; }
+        var reader = new FileReader();
+        reader.onload = function () {
+          var text = String(reader.result || '');
+          var comma = text.indexOf(',');
+          resolve(comma >= 0 ? text.slice(comma + 1) : '');
+        };
+        reader.onerror = function () { resolve(''); };
+        reader.readAsDataURL(file);
+      });
+    }
+    function sourceFrom(kind, value, zip) {
+      if (kind === 'bluesky') return { kind: 'bluesky', handle: value };
+      if (kind === 'markdown') return { kind: 'markdown', zipBase64: zip };
+      return { kind: kind, url: value };
+    }
+    function sourceReady(kind, value, zip) {
+      if (kind === 'markdown') return Boolean(zip);
+      return Boolean(value && value.trim());
+    }
+    var handleInput = byId('onboard-handle');
+    if (handleInput) handleInput.addEventListener('input', paintHost);
+    document.querySelectorAll('[data-unlock-tier]').forEach(function (link) {
+      link.addEventListener('click', function () {
+        var plan = byId('onboard-plan');
+        if (plan) plan.value = link.getAttribute('data-unlock-tier') || 'mcp-solo';
+        var key = byId('onboard-key');
+        if (key) key.focus();
+      });
+    });
+    var form = byId('onboard-form');
+    if (form) form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var handle = handleValue();
+      if (!/^[a-z0-9-]{1,63}$/.test(handle)) {
+        setStatus('Use a handle of letters, numbers, and hyphens.');
+        return;
+      }
+      var keyNode = byId('onboard-key');
+      var key = keyNode ? keyNode.value.trim() : '';
+      if (!key) {
+        setStatus('No free hosted node. Checkout a plan or paste a Supporter Key.');
+        return;
+      }
+      var kindA = byId('source-a-kind');
+      var kindB = byId('source-b-kind');
+      var valueA = byId('source-a-value');
+      var valueB = byId('source-b-value');
+      readZip(byId('source-a-file')).then(function (zipA) {
+        return readZip(byId('source-b-file')).then(function (zipB) {
+          return { zipA: zipA, zipB: zipB };
+        });
+      }).then(function (files) {
+        var aKind = kindA ? kindA.value : 'bluesky';
+        var bKind = kindB ? kindB.value : 'rss';
+        var aValue = valueA ? valueA.value.trim() : '';
+        var bValue = valueB ? valueB.value.trim() : '';
+        if (!sourceReady(aKind, aValue, files.zipA) || !sourceReady(bKind, bValue, files.zipB)) {
+          setStatus('Add two sources. Bluesky wants an @handle. RSS, Substack, and GitHub want a public https URL. Markdown wants a .zip.');
+          return null;
+        }
+        setStatus('Running two sources.');
+        return fetch('https://' + handle + '.pennant.laylinedigital.com/api/onboard', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'accept': 'application/json',
+            'authorization': 'Bearer ' + key
+          },
+          body: JSON.stringify({
+            key: key,
+            plan: (byId('onboard-plan') || {}).value || 'mcp-solo',
+            sources: [sourceFrom(aKind, aValue, files.zipA), sourceFrom(bKind, bValue, files.zipB)]
+          })
+        });
+      }).then(function (res) {
+        if (!res) return null;
+        return res.text().then(function (text) {
+          return { ok: res.ok, text: text };
+        });
+      }).then(function (result) {
+        if (!result) return;
+        var data = {};
+        try { data = JSON.parse(result.text); } catch (err) { data = {}; }
+        if (!result.ok || !data.endpoint || !data.ingestToken) {
+          setStatus(data.error || 'The node did not open. Checkout a plan or check the Supporter Key.');
+          return;
+        }
+        var endpoint = byId('mcp-endpoint');
+        var token = byId('ingest-token');
+        if (endpoint) endpoint.textContent = data.endpoint;
+        if (token) token.textContent = data.ingestToken;
+        setStatus('Node is ready. Test start_here and search below.');
+      }).catch(function () {
+        setStatus('The node did not respond. Check the handle and try again.');
+      });
+    });
+    function callNode(name, args) {
+      var endpointNode = byId('mcp-endpoint');
+      var endpoint = endpointNode ? endpointNode.textContent.trim() : '';
+      if (!endpoint) {
+        var empty = byId('tool-out');
+        if (empty) empty.textContent = 'Run two sources before testing tools.';
+        return;
+      }
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'accept': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: name, method: 'tools/call', params: { name: name, arguments: args } })
+      }).then(function (res) { return res.text(); }).then(function (text) {
+        var out = byId('tool-out');
+        if (out) out.textContent = text;
+      }).catch(function () {
+        var out = byId('tool-out');
+        if (out) out.textContent = 'The tool call did not complete.';
+      });
+    }
+    var startButton = byId('test-start-here');
+    if (startButton) startButton.addEventListener('click', function () { callNode('start_here', {}); });
+    var searchButton = byId('test-search');
+    if (searchButton) searchButton.addEventListener('click', function () {
+      var queryNode = byId('search-query');
+      callNode('search', { query: queryNode ? queryNode.value : 'note' });
+    });
+  </script>
 </body>
 </html>

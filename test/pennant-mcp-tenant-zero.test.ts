@@ -6,12 +6,15 @@
  */
 
 import assert from 'node:assert';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { encodeSupporterToken, signSupporter, type SupporterClaims } from '../workers/pennant-mcp/src/ed25519.ts';
+import { renderShowpiece } from '../workers/pennant-mcp/src/html-showpiece.ts';
 import { TenantNodeDO, createSqlStorage, type SqlStorage } from '../workers/pennant-mcp/src/durable-object.ts';
 import { handleFetch, type EdgeCache, type EdgeKv, type McpEnv } from '../workers/pennant-mcp/src/index.ts';
 import { buildTeaser } from '../workers/pennant-mcp/src/guardrails.ts';
@@ -235,9 +238,30 @@ async function main(): Promise<void> {
   const searched = await tool('search', { query: 'vault' });
   assert.ok(searched.includes('Architect Vault'));
   assert.strictEqual(searched.includes('VAULT-PAID-BODY'), false);
-  const locked = await tool('read_note', { id: 'architect-vault' });
+  const lockedResponse = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+    method: 'POST',
+    headers: { host: 'mcp.alanwoodyard.com', 'content-type': 'application/json', accept: 'application/json', 'cf-connecting-ip': '203.0.113.84' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'locked', method: 'tools/call', params: { name: 'read_note', arguments: { id: 'architect-vault' } } }),
+  }), env);
+  const locked = await lockedResponse.text();
+  assert.strictEqual(lockedResponse.status, 200, locked);
+  assert.ok((lockedResponse.headers.get('www-authenticate') || '').startsWith('L402 '));
   assert.strictEqual(locked.includes('VAULT-PAID-BODY'), false);
+  assert.strictEqual(locked.includes('The paid section lists the vault map'), false);
+  assert.strictEqual(locked.includes('Office hours sit with the supporter key'), false);
   assert.ok(locked.includes('https://pennant.laylinedigital.com/support/alanwoodyard'));
+  assert.ok(locked.includes('The public teaser stops here'));
+  const lockedCard = (JSON.parse(locked) as {
+    result: { structuredContent: { teaser: string; outline: string[]; supportUrl: string; l402: string; locked: boolean; body?: string } };
+  }).result.structuredContent;
+  assert.strictEqual(lockedCard.locked, true);
+  assert.strictEqual('body' in lockedCard, false);
+  assert.strictEqual(lockedCard.supportUrl, 'https://pennant.laylinedigital.com/support/alanwoodyard');
+  assert.ok(lockedCard.l402.startsWith('L402 '));
+  assert.ok(lockedCard.outline.includes('# Architect Vault'));
+  assert.ok(lockedCard.outline.includes('## Map'));
+  assert.ok(lockedCard.outline.includes('## Hours'));
+  assert.strictEqual(lockedCard.teaser.includes('VAULT-PAID-BODY'), false);
   const demos = await tool('read_note', { id: 'studio-demos' });
   for (const demo of STUDIO_DEMOS) assert.ok(demos.includes(demo));
   const boost = await tool('boost_creator');
@@ -519,6 +543,38 @@ async function main(): Promise<void> {
     assert.ok(page.includes('Fee 4%'));
     assert.strictEqual(page.includes('\u2014'), false);
     assert.strictEqual(page.includes(['pages', '.dev'].join('')), false);
+    const skus = [
+      ['mcp-solo-month', 'mcp-solo', 'month', 'Checkout $9/mo'],
+      ['mcp-solo-year', 'mcp-solo', 'year', 'Checkout $89/yr'],
+      ['mcp-network-month', 'mcp-network', 'month', 'Checkout $24/mo'],
+      ['mcp-network-year', 'mcp-network', 'year', 'Checkout $229/yr'],
+      ['pennant-full-mast-month', 'pennant-full-mast', 'month', 'Checkout $12/mo'],
+      ['pennant-full-mast-year', 'pennant-full-mast', 'year', 'Checkout $119/yr'],
+      ['pennant-fleet-month', 'pennant-fleet', 'month', 'Checkout $29/mo'],
+      ['pennant-fleet-year', 'pennant-fleet', 'year', 'Checkout $299/yr'],
+    ];
+    for (const [sku, tier, interval, label] of skus) {
+      assert.ok(page.includes(`data-sku="${sku}"`), sku);
+      assert.ok(page.includes(`data-checkout-tier="${tier}"`), tier);
+      assert.ok(page.includes(`data-interval="${interval}"`), interval);
+      assert.ok(page.includes(`tier=${tier}&amp;interval=${interval}`), tier);
+      assert.ok(page.includes(label), label);
+    }
+    assert.ok(page.includes('id="onboard-handle"'));
+    assert.ok(page.includes('id="source-a-kind"'));
+    assert.ok(page.includes('id="source-b-kind"'));
+    assert.ok(page.includes('Bluesky @handle'));
+    assert.ok(page.includes('RSS or Substack'));
+    assert.ok(page.includes('GitHub'));
+    assert.ok(page.includes('Markdown .zip'));
+    assert.ok(page.includes('id="mcp-endpoint"'));
+    assert.ok(page.includes('id="ingest-token"'));
+    assert.ok(page.includes('id="test-start-here"'));
+    assert.ok(page.includes('id="test-search"'));
+    assert.ok(page.includes('.pennant.laylinedigital.com'));
+    assert.ok(page.includes('No free hosted node. Checkout a plan or paste a Supporter Key.'));
+    assert.ok(page.includes('data-unlock-tier="mcp-solo"'));
+    assert.ok(page.includes('data-unlock-tier="pennant-fleet"'));
   }
 
   const bust = cachedTenantEnv();
@@ -589,6 +645,214 @@ async function main(): Promise<void> {
   }).result.structuredContent.notes;
   assert.ok(freshNotes.some((card) => card.id === 'fresh-public-note'), freshText);
   assert.strictEqual(freshText.includes('"notes":[]'), false);
+
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const supporter: SupporterClaims = {
+    key: 'supporter-launch',
+    email: 'reader@example.com',
+    handle: 'alanwoodyard',
+    expiresAt: '2027-01-01T00:00:00.000Z',
+    noteId: '*',
+  };
+  const supporterToken = encodeSupporterToken(supporter, signSupporter(supporter, privatePem));
+  const launch = cachedTenantEnv();
+  launch.env.SUPPORTER_PUBKEY = publicPem;
+  const seeded = await handleFetch(new Request('https://mcp.alanwoodyard.com/api/ingest', {
+    method: 'POST',
+    headers: {
+      host: 'mcp.alanwoodyard.com',
+      authorization: 'Bearer ingest-test-token',
+      'content-type': 'application/json',
+      'cf-connecting-ip': '203.0.113.150',
+    },
+    body: JSON.stringify({ source: 'pennant-hoist', handle: 'alanwoodyard', notes: seed }),
+  }), launch.env);
+  assert.strictEqual(seeded.status, 200, await seeded.text());
+  async function launchTool(name: string, args: Record<string, unknown>, ip: string): Promise<string> {
+    const response = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+      method: 'POST',
+      headers: {
+        host: 'mcp.alanwoodyard.com',
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'cf-connecting-ip': ip,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: name, method: 'tools/call', params: { name, arguments: args } }),
+    }), launch.env);
+    const text = await response.text();
+    assert.strictEqual(response.status, 200, text);
+    return text;
+  }
+  const paired = await launchTool('pair', { key: supporterToken }, '203.0.113.151');
+  assert.ok(paired.includes('"unlocked":true'), paired);
+  assert.strictEqual(paired.includes('VAULT-PAID-BODY'), false);
+  const viaPair = await launchTool('read_note', { id: 'architect-vault', pair: supporterToken }, '203.0.113.152');
+  assert.ok(viaPair.includes('VAULT-PAID-BODY'), viaPair);
+  const viaBearer = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+    method: 'POST',
+    headers: {
+      host: 'mcp.alanwoodyard.com',
+      'content-type': 'application/json',
+      accept: 'application/json',
+      authorization: `Bearer ${supporterToken}`,
+      'cf-connecting-ip': '203.0.113.130',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'bearer', method: 'tools/call', params: { name: 'read_note', arguments: { id: 'architect-vault' } } }),
+  }), launch.env);
+  const bearerText = await viaBearer.text();
+  assert.strictEqual(viaBearer.status, 200, bearerText);
+  assert.ok(bearerText.includes('VAULT-PAID-BODY'), bearerText);
+  const rejected = await launchTool('read_note', { id: 'architect-vault', pair: 'v1.not-a-real-key' }, '203.0.113.153');
+  assert.strictEqual(rejected.includes('VAULT-PAID-BODY'), false);
+
+  const showpiece = renderShowpiece('https://mcp.alanwoodyard.com');
+  assert.ok(showpiece.includes('id="copy-claude"'));
+  assert.ok(showpiece.includes('id="copy-cursor"'));
+  assert.ok(showpiece.includes('id="copy-chatgpt"'));
+  assert.ok(showpiece.includes('id="rpc-form"'));
+  assert.ok(showpiece.includes('id="waitlist-form"'));
+  assert.ok(showpiece.includes('id="leave-form"'));
+  assert.ok(showpiece.includes('https://mcp.alanwoodyard.com/mcp'));
+  assert.ok(showpiece.includes('Alan Woodyard'));
+  assert.ok(showpiece.includes('Layline Digital'));
+  assert.strictEqual(showpiece.includes('console.'), false);
+  assert.strictEqual(showpiece.includes('\u2014'), false);
+  const shown = await handleFetch(new Request('https://mcp.alanwoodyard.com/', {
+    headers: { host: 'mcp.alanwoodyard.com', accept: 'text/html', 'cf-connecting-ip': '203.0.113.131' },
+  }), launch.env);
+  const shownText = await shown.text();
+  assert.strictEqual(shown.status, 200, shownText);
+  assert.ok(shownText.includes('id="copy-claude"'));
+  assert.ok(shownText.includes('id="leave-form"'));
+
+  const badWait = await handleFetch(new Request('https://mcp.alanwoodyard.com/api/waitlist', {
+    method: 'POST',
+    headers: { host: 'mcp.alanwoodyard.com', 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.132' },
+    body: JSON.stringify({ email: 'not-an-email' }),
+  }), launch.env);
+  assert.strictEqual(badWait.status, 400);
+  const joinedWait = await handleFetch(new Request('https://mcp.alanwoodyard.com/api/waitlist', {
+    method: 'POST',
+    headers: { host: 'mcp.alanwoodyard.com', 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.133' },
+    body: JSON.stringify({ email: 'reader@example.com', company: '' }),
+  }), launch.env);
+  const joinedWaitText = await joinedWait.text();
+  assert.strictEqual(joinedWait.status, 200, joinedWaitText);
+  assert.ok(joinedWaitText.includes('"ok":true'));
+  const againWait = await handleFetch(new Request('https://mcp.alanwoodyard.com/api/waitlist', {
+    method: 'POST',
+    headers: { host: 'mcp.alanwoodyard.com', 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.134' },
+    body: JSON.stringify({ email: 'reader@example.com' }),
+  }), launch.env);
+  assert.ok((await againWait.text()).includes('alreadySubscribed'));
+  const honey = await handleFetch(new Request('https://mcp.alanwoodyard.com/api/waitlist', {
+    method: 'POST',
+    headers: { host: 'mcp.alanwoodyard.com', 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.135' },
+    body: JSON.stringify({ email: 'other@example.com', company: 'spam' }),
+  }), launch.env);
+  assert.strictEqual(honey.status, 400);
+
+  const left = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+    method: 'POST',
+    headers: { host: 'mcp.alanwoodyard.com', 'content-type': 'application/json', accept: 'application/json', 'cf-connecting-ip': '203.0.113.136' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'leave',
+      method: 'tools/call',
+      params: { name: 'leave_note', arguments: { author: 'Reader', body: 'Hello from the showpiece', pairingCode: '' } },
+    }),
+  }), launch.env);
+  const leftText = await left.text();
+  assert.strictEqual(left.status, 200, leftText);
+  assert.ok(leftText.includes('pairing code or Turnstile token required'), leftText);
+
+  const freeNode = await handleFetch(new Request('https://ada.pennant.laylinedigital.com/api/onboard', {
+    method: 'POST',
+    headers: { host: 'ada.pennant.laylinedigital.com', 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.137' },
+    body: JSON.stringify({
+      sources: [
+        { kind: 'bluesky', handle: '@ada.bsky.social' },
+        { kind: 'rss', url: 'https://example.substack.com/feed' },
+      ],
+    }),
+  }), launch.env);
+  const freeText = await freeNode.text();
+  assert.strictEqual(freeNode.status, 402, freeText);
+  assert.ok(freeText.includes('no free hosted node'), freeText);
+
+  const adaKey: SupporterClaims = {
+    key: 'ada-launch',
+    email: 'ada@example.com',
+    handle: 'ada',
+    expiresAt: '2027-01-01T00:00:00.000Z',
+    noteId: '*',
+  };
+  const adaToken = encodeSupporterToken(adaKey, signSupporter(adaKey, privatePem));
+  launch.env.fetchImpl = async (input) => {
+    const url = String(input);
+    if (url.includes('public.api.bsky.app')) {
+      return new Response(JSON.stringify({ feed: [{ post: { uri: 'at://did/post/ada', record: { text: 'BLUESKYWORD from Ada', createdAt: '2026-12-01T00:00:00.000Z' } } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (url.includes('substack.com')) {
+      return new Response('<rss><channel><link>https://example.substack.com/feed</link><item><title>SUBSTACKWORD letter</title><description>A public letter</description></item></channel></rss>', { status: 200, headers: { 'content-type': 'application/xml' } });
+    }
+    return new Response('missing', { status: 404, headers: { 'content-type': 'text/plain' } });
+  };
+  const openedNode = await handleFetch(new Request('https://ada.pennant.laylinedigital.com/api/onboard', {
+    method: 'POST',
+    headers: {
+      host: 'ada.pennant.laylinedigital.com',
+      'content-type': 'application/json',
+      authorization: `Bearer ${adaToken}`,
+      'cf-connecting-ip': '203.0.113.138',
+    },
+    body: JSON.stringify({
+      sources: [
+        { kind: 'bluesky', handle: '@ada.bsky.social' },
+        { kind: 'rss', url: 'https://example.substack.com/feed' },
+      ],
+    }),
+  }), launch.env);
+  const openedNodeText = await openedNode.text();
+  assert.strictEqual(openedNode.status, 200, openedNodeText);
+  const openedNodeJson = JSON.parse(openedNodeText) as { endpoint: string; ingestToken: string; ran: string[] };
+  assert.strictEqual(openedNodeJson.endpoint, 'https://ada.pennant.laylinedigital.com/mcp');
+  assert.ok(openedNodeJson.ingestToken.length >= 32);
+  assert.ok(openedNodeJson.ran.includes('bluesky'));
+  assert.ok(openedNodeJson.ran.includes('rss'));
+  const adaStart = await handleFetch(new Request('https://ada.pennant.laylinedigital.com/mcp', {
+    method: 'POST',
+    headers: { host: 'ada.pennant.laylinedigital.com', 'content-type': 'application/json', accept: 'application/json', 'cf-connecting-ip': '203.0.113.139' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'ada-start', method: 'tools/call', params: { name: 'start_here', arguments: {} } }),
+  }), launch.env);
+  const adaStartText = await adaStart.text();
+  assert.strictEqual(adaStart.status, 200, adaStartText);
+  assert.ok(adaStartText.includes('BLUESKYWORD'), adaStartText);
+  assert.ok(adaStartText.includes('SUBSTACKWORD'), adaStartText);
+  const adaSearch = await handleFetch(new Request('https://ada.pennant.laylinedigital.com/mcp', {
+    method: 'POST',
+    headers: { host: 'ada.pennant.laylinedigital.com', 'content-type': 'application/json', accept: 'application/json', 'cf-connecting-ip': '203.0.113.141' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'ada-search', method: 'tools/call', params: { name: 'search', arguments: { query: 'BLUESKYWORD' } } }),
+  }), launch.env);
+  const adaSearchText = await adaSearch.text();
+  assert.ok(adaSearchText.includes('BLUESKYWORD'), adaSearchText);
+  assert.strictEqual(adaSearchText.includes('VAULT-PAID-BODY'), false);
+  const tokenIngest = await handleFetch(new Request('https://ada.pennant.laylinedigital.com/api/ingest', {
+    method: 'POST',
+    headers: {
+      host: 'ada.pennant.laylinedigital.com',
+      authorization: `Bearer ${openedNodeJson.ingestToken}`,
+      'content-type': 'application/json',
+      'cf-connecting-ip': '203.0.113.142',
+    },
+    body: JSON.stringify({
+      source: 'pennant-hoist',
+      notes: [{ id: 'after-token', title: 'After token', body: 'TOKENWORD landed after the issued ingest token.', visibility: 'public' }],
+    }),
+  }), launch.env);
+  assert.strictEqual(tokenIngest.status, 200, await tokenIngest.text());
 
   console.log('[+] Pennant MCP tenant zero passed');
 }

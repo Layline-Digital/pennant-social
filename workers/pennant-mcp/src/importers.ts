@@ -458,7 +458,11 @@ export function parseImportBody(kind: ImportKind, body: Uint8Array, extra: { han
   if (kind === 'bluesky') return parseBlueskyFeed(text, extra.handle || 'handle');
   if (kind === 'mastodon') return parseMastodon(text);
   if (kind === 'nostr') return parseNostr(text);
-  if (kind === 'github') return parseGithub(text, extra.nowMs, extra.delayHours).notes;
+  if (kind === 'github') {
+    const parsed = parseGithub(text, extra.nowMs, extra.delayHours);
+    if (parsed.notes.length > 0 || parsed.held > 0) return parsed.notes;
+    return notesFromGithubContents(text, extra.nowMs);
+  }
   if (kind === 'markdown') return ingestMarkdownZip(body).notes;
   return [];
 }
@@ -511,6 +515,110 @@ export interface HoistPush {
   source: string;
   handle?: string;
   notes?: { id?: string; title?: string; body?: string; tags?: string; visibility?: string; summary?: string; updatedAt?: string; source?: string }[];
+}
+
+export function githubReadmeUrl(input: string): string {
+  const trimmed = input.trim().replace(/\.git$/, '').replace(/\/$/, '');
+  const match = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(trimmed);
+  if (!match) return input.trim();
+  return `https://api.github.com/repos/${match[1]}/${match[2]}/contents/README.md`;
+}
+
+function notesFromGithubContents(jsonText: string, nowMs: number): DraftNote[] {
+  let parsed: { content?: string; encoding?: string; name?: string; path?: string };
+  try {
+    parsed = JSON.parse(jsonText) as { content?: string; encoding?: string; name?: string; path?: string };
+  } catch {
+    return [];
+  }
+  if (parsed.encoding !== 'base64' || typeof parsed.content !== 'string') return [];
+  const body = Buffer.from(parsed.content.replace(/\s+/g, ''), 'base64').toString('utf8').trim();
+  if (!body) return [];
+  const name = parsed.name || parsed.path || 'README.md';
+  return [noteFrom({
+    id: `github-${name}`,
+    title: name,
+    body,
+    tags: 'github readme',
+    source: 'github',
+    updatedAt: new Date(nowMs - 49 * 60 * 60 * 1000).toISOString(),
+  })];
+}
+
+export interface OnboardSourceInput {
+  kind?: string;
+  handle?: string;
+  url?: string;
+  zipBase64?: string;
+}
+
+export async function runOnboardSources(
+  sources: OnboardSourceInput[],
+  options: { nowMs: number; handle?: string; fetchImpl?: typeof fetch },
+): Promise<{ notes: DraftNote[]; ran: string[] }> {
+  if (!Array.isArray(sources) || sources.length < 2) {
+    throw new GuardrailError(400, 'ingest', 'two sources required');
+  }
+  const notes: DraftNote[] = [];
+  const ran: string[] = [];
+  for (const source of sources.slice(0, 4)) {
+    const batch = await importOnboardSource(source, options);
+    if (!batch) continue;
+    ran.push(batch.kind);
+    for (const note of batch.notes) notes.push(note);
+  }
+  if (ran.length < 2) throw new GuardrailError(400, 'ingest', 'two sources required');
+  return { notes, ran };
+}
+
+async function importOnboardSource(
+  source: OnboardSourceInput,
+  options: { nowMs: number; handle?: string; fetchImpl?: typeof fetch },
+): Promise<{ kind: string; notes: DraftNote[] } | null> {
+  const kind = String(source.kind || '');
+  try {
+    if (kind === 'markdown') {
+      const raw = String(source.zipBase64 || '');
+      if (!raw) return null;
+      const bytes = Buffer.from(raw, 'base64');
+      if (bytes.byteLength === 0 || bytes.byteLength > IMPORT_MAX_BYTES) return null;
+      return { kind, notes: ingestMarkdownZip(bytes).notes };
+    }
+    let url = String(source.url || '').trim();
+    let importKind: ImportKind = 'rss';
+    const headers: Record<string, string> = {};
+    if (kind === 'bluesky') {
+      url = blueskyFeedUrl(String(source.handle || source.url || ''));
+      importKind = 'bluesky';
+    } else if (kind === 'github') {
+      url = githubReadmeUrl(url);
+      importKind = 'github';
+      headers.accept = 'application/vnd.github+json';
+      headers['user-agent'] = 'pennant-mcp';
+    } else if (kind === 'rss' || kind === 'atom') {
+      importKind = kind;
+    } else {
+      return null;
+    }
+    const state: ImportSourceState = {
+      id: `${importKind}-onboard`,
+      kind: importKind,
+      url,
+      etag: null,
+      failures: 0,
+      paused: false,
+    };
+    const result = await runImport(state, {
+      nowMs: options.nowMs,
+      fetchImpl: options.fetchImpl,
+      handle: options.handle,
+      headers,
+    });
+    if (result.notes.length === 0 && result.state.failures > 0) return null;
+    return { kind: importKind, notes: result.notes };
+  } catch {
+    return null;
+  }
 }
 
 export function notesFromHoistPush(push: HoistPush, nowIso: string): DraftNote[] {

@@ -139,31 +139,124 @@ export function renderShowpiece(origin: string): string {
       </form>
       <pre id="rpc-out"></pre>
     </article>
+    <article class="card">
+      <div class="card-title">// WAITLIST</div>
+      <p class="card-p">Leave an email for release notes from Layline Digital.</p>
+      <form id="waitlist-form">
+        <input id="waitlist-email" name="email" type="email" autocomplete="email" placeholder="you@domain.com" />
+        <input id="waitlist-company" name="company" tabindex="-1" autocomplete="off" aria-hidden="true" style="display:none" />
+        <button type="submit">Join waitlist</button>
+      </form>
+      <pre id="waitlist-out"></pre>
+    </article>
+    <article class="card">
+      <div class="card-title">// LEAVE A NOTE</div>
+      <p class="card-p">Sends leave_note on this node. A free note needs a pairing code.</p>
+      <form id="leave-form">
+        <input id="leave-author" name="author" value="Reader" />
+        <textarea id="leave-body" rows="3" placeholder="Note for the creator"></textarea>
+        <input id="leave-code" name="pairingCode" placeholder="Pairing code" />
+        <button type="submit">Leave note</button>
+      </form>
+      <pre id="leave-out"></pre>
+    </article>
   </section>
   <footer>
     <div>Layline Digital &copy; 2026 // MIT License</div>
     <div><a href="${safeOrigin}/.well-known/mcp.json">mcp.json</a></div>
   </footer>
   <script>
-    async function copyText(id) {
-      var node = document.getElementById(id);
-      if (!node) return;
-      await navigator.clipboard.writeText(node.textContent || '');
+    function byId(id) {
+      return document.getElementById(id);
     }
-    document.getElementById('copy-claude').addEventListener('click', function () { copyText('cfg-claude'); });
-    document.getElementById('copy-cursor').addEventListener('click', function () { copyText('cfg-cursor'); });
-    document.getElementById('copy-chatgpt').addEventListener('click', function () { copyText('cfg-chatgpt'); });
-    document.getElementById('rpc-form').addEventListener('submit', async function (event) {
-      event.preventDefault();
-      var tool = document.getElementById('rpc-tool').value;
-      var args = {};
-      try { args = JSON.parse(document.getElementById('rpc-args').value || '{}'); } catch (err) { args = {}; }
-      var res = await fetch('/mcp', {
+    function writeOut(id, text) {
+      var node = byId(id);
+      if (node) node.textContent = text;
+    }
+    function copyText(id, button) {
+      var node = byId(id);
+      var text = node ? (node.textContent || '') : '';
+      function mark() {
+        if (!button) return;
+        button.setAttribute('data-copied', '1');
+        button.textContent = 'Copied';
+      }
+      function fallback() {
+        var area = document.createElement('textarea');
+        area.value = text;
+        document.body.appendChild(area);
+        area.select();
+        try { document.execCommand('copy'); } catch (err) { mark(); }
+        area.remove();
+        mark();
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(mark).catch(fallback);
+        return;
+      }
+      fallback();
+    }
+    function bindClick(id, fn) {
+      var node = byId(id);
+      if (node) node.addEventListener('click', fn);
+    }
+    function postJson(url, payload) {
+      return fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'accept': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } })
-      });
-      document.getElementById('rpc-out').textContent = await res.text();
+        body: JSON.stringify(payload)
+      }).then(function (res) { return res.text(); });
+    }
+    bindClick('copy-claude', function (event) { copyText('cfg-claude', event.currentTarget); });
+    bindClick('copy-cursor', function (event) { copyText('cfg-cursor', event.currentTarget); });
+    bindClick('copy-chatgpt', function (event) { copyText('cfg-chatgpt', event.currentTarget); });
+    var rpcForm = byId('rpc-form');
+    if (rpcForm) rpcForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var toolNode = byId('rpc-tool');
+      var argsNode = byId('rpc-args');
+      var tool = toolNode ? toolNode.value : 'start_here';
+      var args = {};
+      try { args = JSON.parse((argsNode && argsNode.value) || '{}'); }
+      catch (err) {
+        writeOut('rpc-out', 'Arguments must be JSON.');
+        return;
+      }
+      postJson('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } })
+        .then(function (text) { writeOut('rpc-out', text); })
+        .catch(function () { writeOut('rpc-out', 'The tool call did not complete.'); });
+    });
+    var waitlistForm = byId('waitlist-form');
+    if (waitlistForm) waitlistForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var emailNode = byId('waitlist-email');
+      var companyNode = byId('waitlist-company');
+      var email = emailNode ? emailNode.value.trim() : '';
+      var company = companyNode ? companyNode.value : '';
+      postJson('/api/waitlist', { email: email, company: company })
+        .then(function (text) { writeOut('waitlist-out', text); })
+        .catch(function () { writeOut('waitlist-out', 'The waitlist is not available right now. Try again later.'); });
+    });
+    var leaveForm = byId('leave-form');
+    if (leaveForm) leaveForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var authorNode = byId('leave-author');
+      var bodyNode = byId('leave-body');
+      var codeNode = byId('leave-code');
+      postJson('/mcp', {
+        jsonrpc: '2.0',
+        id: 'leave',
+        method: 'tools/call',
+        params: {
+          name: 'leave_note',
+          arguments: {
+            author: authorNode ? authorNode.value : 'Reader',
+            body: bodyNode ? bodyNode.value : '',
+            pairingCode: codeNode ? codeNode.value : ''
+          }
+        }
+      }).then(function (text) { writeOut('leave-out', text); })
+        .catch(function () { writeOut('leave-out', 'The note was not sent.'); });
     });
   </script>
 </body>
