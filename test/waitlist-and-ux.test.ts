@@ -453,8 +453,8 @@ async function main(): Promise<void> {
     assert.ok(quick.includes('id="pennant-quick-start"'));
     assert.ok(quick.includes('id="btn-dismiss-quick-start"'));
     assert.ok(quick.includes('data-session-vault="empty"'));
+    assert.strictEqual(quick.includes('Quick Start by Alan Woodyard'), false, 'quick start card must not include attribution footer');
     assertPlain(quick, 'quick start card');
-    assertCredits(quick, 'quick start card');
     assert.ok(license.includes('Activate License Key'));
     assert.ok(license.includes('id="license-key-input"'));
     assert.ok(license.includes('id="btn-activate-license"'));
@@ -491,8 +491,8 @@ async function main(): Promise<void> {
   assert.ok(composerQuick.includes('dismissQuickStart'));
   assert.ok(composer.includes('availableProfiles.length === 0'));
   assert.ok(composer.includes('deviceSnapshot.profiles.length === 0'));
+  assert.strictEqual(composerQuick.includes('Quick Start by Alan Woodyard'), false, 'composer quick start must not include attribution footer');
   assertPlain(composerQuick, 'composer quick start');
-  assertCredits(composerQuick, 'composer quick start');
   assert.strictEqual(composer.includes(RETIRED_BRAND), false);
 
   console.log('[+] PASS: Waitlist intake, release checksums, and Hoist onboarding.');

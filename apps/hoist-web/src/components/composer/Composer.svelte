@@ -522,7 +522,6 @@
         <li>Draft or split a thread</li>
         <li>Post now or schedule</li>
       </ol>
-      <p class="quick-start-credit">Quick Start by Alan Woodyard.</p>
     </section>
   {/if}
   <!-- quick-start-end -->
@@ -1319,11 +1318,5 @@
     color: #cbd5e1;
     font-size: 13px;
     line-height: 1.5;
-  }
-
-  .quick-start-credit {
-    margin: 0;
-    font-size: 11px;
-    color: #94a3b8;
   }
 </style>
