@@ -19,6 +19,8 @@
 /testflight              https://testflight.apple.com/join/1trCYAhB 302
 /beta                    https://testflight.apple.com/join/1trCYAhB 302
 /app                     https://app.pennant.laylinedigital.com 302
+/hoist                   https://app.pennant.laylinedigital.com 301
+/hoist/                  https://app.pennant.laylinedigital.com 301
 
 # --- Native Workstation GUI Installers (v0.2.5) ---
 /download/windows-exe    https://github.com/Layline-Digital/pennant-social/releases/latest/download/Pennant.Social_0.2.5_x64-setup.exe 302

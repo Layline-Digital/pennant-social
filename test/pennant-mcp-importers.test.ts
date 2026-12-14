@@ -7,14 +7,17 @@
 
 import assert from 'node:assert';
 import zlib from 'node:zlib';
+import { DatabaseSync } from 'node:sqlite';
 import {
   IMPORT_MAX_BYTES,
   IMPORT_TIMEOUT_MS,
 } from '../workers/pennant-mcp/src/guardrails.ts';
+import { TenantNodeDO, createSqlStorage } from '../workers/pennant-mcp/src/durable-object.ts';
 import {
   blueskyFeedUrl,
   clampDelayHours,
   fetchPublic,
+  githubReadmeUrl,
   githubVisible,
   ingestMarkdownZip,
   notesFromHoistPush,
@@ -26,6 +29,7 @@ import {
   parsePodcast,
   parseTranscriptTimestamps,
   runImport,
+  runOnboardSources,
   type ImportSourceState,
 } from '../workers/pennant-mcp/src/importers.ts';
 
@@ -245,6 +249,74 @@ async function main(): Promise<void> {
   }), /timed out/);
 
   assert.ok(fetches >= 2);
+
+  assert.strictEqual(
+    githubReadmeUrl('https://github.com/example/pennant'),
+    'https://api.github.com/repos/example/pennant/contents/README.md',
+  );
+  await assert.rejects(
+    () => runOnboardSources([{ kind: 'bluesky', handle: '@ada.bsky.social' }], { nowMs: now }),
+    /two sources required/,
+  );
+  const launchZip = storeZip([{
+    name: 'Launch.md',
+    data: Buffer.from('---\ntitle: Launch note\nvisibility: public\nsummary: MARKDOWNWORD is public.\n---\nMARKDOWNWORD stays in the file.\n'),
+  }]);
+  const readme = Buffer.from('# README\n\nGITHUBWORD is public.\n').toString('base64');
+  const imported = await runOnboardSources([
+    { kind: 'bluesky', handle: '@ada.bsky.social' },
+    { kind: 'rss', url: 'https://example.substack.com/feed' },
+    { kind: 'github', url: 'https://github.com/example/pennant' },
+    { kind: 'markdown', zipBase64: launchZip.toString('base64') },
+  ], {
+    nowMs: now,
+    handle: 'ada',
+    fetchImpl: async (input) => {
+      const url = String(input);
+      if (url.includes('public.api.bsky.app')) {
+        return new Response(JSON.stringify({ feed: [{ post: { uri: 'at://did/post/ada', record: { text: 'BLUESKYWORD from Ada', createdAt: '2026-12-01T00:00:00.000Z' } } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.includes('substack.com')) {
+        return new Response('<rss><channel><link>https://example.substack.com/feed</link><item><title>SUBSTACKWORD letter</title><content:encoded><![CDATA[<p>Letter body</p>]]></content:encoded></item></channel></rss>', { status: 200, headers: { 'content-type': 'application/xml' } });
+      }
+      if (url.includes('api.github.com') && url.includes('README.md')) {
+        return new Response(JSON.stringify({ name: 'README.md', path: 'README.md', encoding: 'base64', content: readme }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('missing', { status: 404, headers: { 'content-type': 'text/plain' } });
+    },
+  });
+  assert.deepStrictEqual(imported.ran.sort(), ['bluesky', 'github', 'markdown', 'rss']);
+  assert.ok(imported.notes.some((note) => note.body.includes('BLUESKYWORD')));
+  assert.ok(imported.notes.some((note) => note.title.includes('SUBSTACKWORD') && note.source === 'substack'));
+  assert.ok(imported.notes.some((note) => note.body.includes('GITHUBWORD') && note.source === 'github'));
+  assert.ok(imported.notes.some((note) => note.body.includes('MARKDOWNWORD') && note.source === 'markdown'));
+
+  const node = new TenantNodeDO({
+    blockConcurrencyWhile: async (fn) => fn(),
+    storage: { sql: createSqlStorage(new DatabaseSync(':memory:')), deleteAll: async () => undefined },
+  }, { now: () => now });
+  assert.strictEqual((await node.fetch(new Request('https://tenant.internal/internal/usage'))).status, 200);
+  for (const note of imported.notes) node.writeNote(note);
+  const started = await node.fetch(new Request('https://tenant.internal/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-pennant-handle': 'ada' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'start', method: 'tools/call', params: { name: 'start_here', arguments: {} } }),
+  }));
+  const startedText = await started.text();
+  assert.strictEqual(started.status, 200, startedText);
+  assert.ok(startedText.includes('BLUESKYWORD'), startedText);
+  assert.ok(startedText.includes('SUBSTACKWORD'), startedText);
+  assert.ok(startedText.includes('GITHUBWORD'), startedText);
+  assert.ok(startedText.includes('MARKDOWNWORD'), startedText);
+  const found = await node.fetch(new Request('https://tenant.internal/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-pennant-handle': 'ada' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'search', method: 'tools/call', params: { name: 'search', arguments: { query: 'GITHUBWORD' } } }),
+  }));
+  const foundText = await found.text();
+  assert.ok(foundText.includes('GITHUBWORD'), foundText);
+  assert.strictEqual(foundText.includes('MARKDOWNWORD'), false);
+
   console.log('[+] Pennant MCP importers passed');
 }
 

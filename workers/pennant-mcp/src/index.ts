@@ -184,6 +184,127 @@ async function authed(request: Request, env: McpEnv, handle: string): Promise<bo
   return verifySupporterToken({ token, publicKey: env.SUPPORTER_PUBKEY, handle, nowMs: nowMs(env) });
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function corsFor(request: Request): Headers {
+  const headers = new Headers();
+  const origin = request.headers.get('origin') || '';
+  const allowed = origin === 'https://pennant.laylinedigital.com'
+    || origin === 'https://mcp.alanwoodyard.com'
+    || /^https:\/\/[a-z0-9-]{1,63}\.pennant\.laylinedigital\.com$/.test(origin)
+    || /^http:\/\/127\.0\.0\.1:\d+$/.test(origin)
+    || /^http:\/\/localhost:\d+$/.test(origin);
+  if (allowed) {
+    headers.set('access-control-allow-origin', origin);
+    headers.set('vary', 'origin');
+  }
+  headers.set('access-control-allow-methods', 'GET, POST, OPTIONS');
+  headers.set('access-control-allow-headers', 'authorization, content-type, accept');
+  headers.set('access-control-max-age', '600');
+  return headers;
+}
+
+function finish(request: Request, response: Response): Response {
+  const extra = corsFor(request);
+  if (!extra.get('access-control-allow-origin')) return response;
+  const headers = new Headers(response.headers);
+  extra.forEach((value, key) => headers.set(key, value));
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+async function issuedIngestToken(env: McpEnv, handle: string, presented: string | null): Promise<boolean> {
+  const stored = await env.MCP_EDGE_QUOTA.get(`ingest-token:${handle}`);
+  return timingToken(presented, stored || undefined);
+}
+
+async function waitlist(request: Request, env: McpEnv, handle: string): Promise<Response> {
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return json({ ok: false, error: 'invalid_json' }, 400);
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return json({ ok: false, error: 'invalid_json' }, 400);
+  }
+  const honeypot = ['company', 'website', 'honeypot', 'hp'].some((name) => {
+    const value = body[name];
+    if (typeof value === 'string') return value.trim() !== '';
+    return value != null && value !== false;
+  });
+  if (honeypot) return json({ ok: false, error: 'honeypot' }, 400);
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!EMAIL_PATTERN.test(email) || email.length > 254 || email.includes('..')) {
+    return json({ ok: false, error: 'invalid_email' }, 400);
+  }
+  const storageKey = `waitlist:${handle}:${email}`;
+  try {
+    const existing = await env.MCP_EDGE_QUOTA.get(storageKey);
+    if (existing) return json({ ok: true, email, alreadySubscribed: true });
+    await env.MCP_EDGE_QUOTA.put(storageKey, JSON.stringify({
+      email,
+      handle,
+      subscribedAt: new Date(nowMs(env)).toISOString(),
+      source: 'pennant-mcp',
+    }));
+  } catch {
+    return json({ ok: false, error: 'kv_write_failed', message: 'Waitlist storage could not save this address.' }, 503);
+  }
+  return json({ ok: true, email });
+}
+
+function forwardedIngestHeaders(request: Request, ingestBearer: string): Headers {
+  const headers = new Headers(request.headers);
+  headers.set('authorization', `Bearer ${ingestBearer}`);
+  headers.delete('content-length');
+  headers.delete('transfer-encoding');
+  return headers;
+}
+
+async function onboard(request: Request, env: McpEnv, cache: EdgeCache, handle: string, origin: string): Promise<Response> {
+  let body: { sources?: unknown; key?: unknown };
+  try {
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return json({ ok: false, error: 'bad json' }, 400);
+    body = parsed as { sources?: unknown; key?: unknown };
+  } catch {
+    return json({ ok: false, error: 'bad json' }, 400);
+  }
+  if (!Array.isArray(body.sources) || body.sources.length < 2) {
+    return json({ ok: false, error: 'two sources required' }, 400);
+  }
+  const headerToken = bearer(request.headers.get('authorization'));
+  const bodyToken = typeof body.key === 'string' ? body.key.trim() : '';
+  const token = headerToken || bodyToken;
+  if (!token || !token.startsWith('v1.') || !env.SUPPORTER_PUBKEY) {
+    return json({ ok: false, error: 'no free hosted node' }, 402);
+  }
+  const allowed = await verifySupporterToken({ token, publicKey: env.SUPPORTER_PUBKEY, handle, nowMs: nowMs(env) });
+  if (!allowed) return json({ ok: false, error: 'no free hosted node' }, 402);
+  const response = await forward(env, handle, new Request('https://tenant.internal/internal/onboard', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-pennant-handle': handle },
+    body: JSON.stringify({ sources: body.sources.slice(0, 4) }),
+  }));
+  if (!response.ok) return response;
+  const payload = await response.json() as { written?: unknown; ran?: unknown };
+  const ingestToken = crypto.randomBytes(24).toString('hex');
+  await env.MCP_EDGE_QUOTA.put(`ingest-token:${handle}`, ingestToken);
+  await rememberTenant(env, handle);
+  if (cache.delete) await cache.delete(new Request(`${origin}/__cache/start_here`));
+  const host = origin.replace(/^https:\/\//, '');
+  return json({
+    ok: true,
+    handle,
+    endpoint: `https://${host}/mcp`,
+    ingestToken,
+    node: `https://${host}`,
+    written: payload.written || [],
+    ran: payload.ran || [],
+  });
+}
+
 export async function handleFetch(request: Request, env: McpEnv): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === '/webhooks/stripe' && request.method === 'POST') {
@@ -194,6 +315,11 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
   const handle = resolveHandle(host, custom);
   if (!handle) return json({ error: 'unknown host' }, 404);
   if (url.pathname.startsWith('/internal/')) return json({ error: 'not found' }, 404);
+  if (request.method === 'OPTIONS') {
+    const headers = corsFor(request);
+    headers.set('x-content-type-options', 'nosniff');
+    return new Response(null, { status: 204, headers });
+  }
 
   const cache = pickCache(env);
   const origin = `https://${host.split(':')[0]}`;
@@ -208,42 +334,59 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     return response;
   }
 
+  if (request.method === 'POST' && url.pathname === '/api/waitlist') {
+    const blocked = await postShield(request, env, cache, handle);
+    if (blocked) return finish(request, blocked);
+    return finish(request, await waitlist(request, env, handle));
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/onboard') {
+    const blocked = await postShield(request, env, cache, handle);
+    if (blocked) return finish(request, blocked);
+    return finish(request, await onboard(request, env, cache, handle, origin));
+  }
+
   if (request.method === 'POST' && (url.pathname === '/' || url.pathname === '/mcp' || url.pathname === '/api/ingest')) {
     const blocked = await postShield(request, env, cache, handle);
-    if (blocked) return blocked;
+    if (blocked) return finish(request, blocked);
     if (url.pathname === '/api/ingest') {
       const raw = await request.text();
       let push: { plan?: string } = {};
       try { push = JSON.parse(raw) as { plan?: string }; } catch { return json({ error: 'bad json' }, 400); }
-      if (!timingToken(bearer(request.headers.get('authorization')), env.INGEST_BEARER)) {
-        return json({ error: 'bearer required' }, 401);
-      }
+      const presented = bearer(request.headers.get('authorization'));
+      const operator = timingToken(presented, env.INGEST_BEARER);
+      const issued = operator ? false : await issuedIngestToken(env, handle, presented);
+      if (!operator && !issued) return json({ error: 'bearer required' }, 401);
+      if (!operator && !env.INGEST_BEARER) return json({ error: 'bearer required' }, 401);
       if (push.plan === 'mcp-solo' || push.plan === 'mcp-network') {
         await env.MCP_EDGE_QUOTA.put(`plan:${handle}`, push.plan);
       }
       await rememberTenant(env, handle);
-      const response = await forward(env, handle, tenantRequest(request, handle, raw));
+      const inbound = issued
+        ? new Request(request.url, { method: 'POST', headers: forwardedIngestHeaders(request, env.INGEST_BEARER || ''), body: raw })
+        : request;
+      const response = await forward(env, handle, tenantRequest(inbound, handle, raw));
       if (response.ok && cache.delete) {
         await cache.delete(new Request(`${origin}/__cache/start_here`));
       }
-      return response;
+      return finish(request, response);
     }
     const raw = await request.text();
     let payload: unknown = null;
     try { payload = JSON.parse(raw); } catch { payload = null; }
     if (isStartHere(payload)) {
       const hit = await cache.match(new Request(`${origin}/__cache/start_here`));
-      if (hit) return hit;
+      if (hit) return finish(request, hit);
     }
     if (!(await authed(request, env, handle))) {
       const limited = await monthlyShield(env, cache, handle, clientIp(request));
-      if (limited) return limited;
+      if (limited) return finish(request, limited);
     }
     const response = await forward(env, handle, tenantRequest(request, handle, raw));
     if (isStartHere(payload) && response.ok) {
       await cache.put(new Request(`${origin}/__cache/start_here`), response.clone());
     }
-    return response;
+    return finish(request, response);
   }
 
   if (request.method === 'GET' && url.pathname === '/start_here') {

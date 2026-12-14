@@ -22,7 +22,7 @@ import {
   type NoteVisibility,
 } from './guardrails.ts';
 import { verifyL402, verifySupporterToken } from './ed25519.ts';
-import { notesFromHoistPush, runImport, type HoistPush, type ImportSourceState } from './importers.ts';
+import { notesFromHoistPush, runImport, runOnboardSources, type HoistPush, type ImportSourceState, type OnboardSourceInput } from './importers.ts';
 import type { BackupRow } from './reaper.ts';
 import {
   boostCreator,
@@ -236,6 +236,29 @@ function asNote(row: Record<string, unknown>): NoteRow {
 
 function cardOf(note: NoteRow): PublicCard {
   return publicCard(note);
+}
+
+function sameText(left: string, right: string): boolean {
+  return left.replace(/\s+/g, ' ').trim() === right.replace(/\s+/g, ' ').trim();
+}
+
+function clearTeaser(note: NoteRow): string {
+  const summary = note.summary.trim();
+  if (summary && !sameText(summary, note.body)) return summary;
+  const lead = (note.teaser.split('\n\n')[0] || '').trim();
+  if (lead && !sameText(lead, note.body)) return lead;
+  return 'This note is for supporters.';
+}
+
+function headingOutline(note: NoteRow): string[] {
+  return note.headings.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
+}
+
+function supporterMaterial(args?: Record<string, unknown>): string {
+  if (!args) return '';
+  if (typeof args.pair === 'string') return args.pair.trim();
+  if (typeof args.key === 'string') return args.key.trim();
+  return '';
 }
 
 export class TenantNodeDO {
@@ -475,6 +498,16 @@ export class TenantNodeDO {
         }
         return Response.json({ ok: true, notes, sources: next });
       }
+      if (request.method === 'POST' && url.pathname === '/internal/onboard') {
+        const body = await request.json() as { sources?: OnboardSourceInput[] };
+        const imported = await runOnboardSources(body.sources || [], {
+          nowMs: this.now(),
+          handle,
+          fetchImpl: this.env.fetchImpl,
+        });
+        const written = imported.notes.map((note) => this.writeNote(note));
+        return Response.json({ ok: true, written, ran: imported.ran });
+      }
       if (request.method === 'POST' && url.pathname === '/api/ingest') {
         const presented = bearer(request.headers.get('authorization'));
         if (!timingToken(presented, this.env.INGEST_BEARER)) {
@@ -552,7 +585,7 @@ export class TenantNodeDO {
       const params = message.params || {};
       const name = String(params.name || '');
       const args = (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>;
-      if (name === 'read_note') return this.readResult(id, handle, String(args.id || ''), request);
+      if (name === 'read_note') return this.readResult(id, handle, String(args.id || ''), request, args);
       const called = await this.callTool(name, args, handle, request);
       if (called.authenticate) {
         return { status: 200, body: rpcResult(id, called.value), authenticate: called.authenticate };
@@ -562,12 +595,12 @@ export class TenantNodeDO {
     return { status: 200, body: { jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } } };
   }
 
-  private async readResult(id: unknown, handle: string, noteId: string, request: Request): Promise<{ status: number; body: unknown; authenticate?: string }> {
+  private async readResult(id: unknown, handle: string, noteId: string, request: Request, args?: Record<string, unknown>): Promise<{ status: number; body: unknown; authenticate?: string }> {
     const note = this.readRow(noteId);
     if (!note) {
       return { status: 200, body: rpcResult(id, { error: 'note not found' }, true) };
     }
-    if (note.visibility === 'public' || await this.canReadSupporter(request, handle, note.id)) {
+    if (note.visibility === 'public' || await this.canReadSupporter(request, handle, note.id, args)) {
       return { status: 200, body: rpcResult(id, { id: note.id, title: note.title, visibility: note.visibility, body: note.body }) };
     }
     const secret = this.env.MACAROON_SECRET || '';
@@ -578,10 +611,11 @@ export class TenantNodeDO {
       id: note.id,
       title: note.title,
       visibility: note.visibility,
-      teaser: note.teaser,
-      outline: note.headings ? note.headings.split('\n') : [],
+      teaser: clearTeaser(note),
+      outline: headingOutline(note),
       supportUrl: supportUrl(handle),
       locked: true,
+      ...(challenge ? { l402: challenge.header } : {}),
     };
     return {
       status: 200,
@@ -590,22 +624,26 @@ export class TenantNodeDO {
     };
   }
 
-  private async canReadSupporter(request: Request, handle: string, noteId: string): Promise<boolean> {
+  private async canReadSupporter(request: Request, handle: string, noteId: string, args?: Record<string, unknown>): Promise<boolean> {
     const header = request.headers.get('authorization') || '';
     if (header.toLowerCase().startsWith('l402 ') && this.env.MACAROON_SECRET) {
       if (verifyL402(header, this.env.MACAROON_SECRET, handle, noteId, 'read')) return true;
     }
-    const token = bearer(header);
-    if (token && this.env.SUPPORTER_PUBKEY) {
-      return verifySupporterToken({
-        token,
-        publicKey: this.env.SUPPORTER_PUBKEY,
-        handle,
-        noteId,
-        nowMs: this.now(),
-      });
-    }
+    if (await this.supporterTokenOk(bearer(header), handle, noteId)) return true;
+    const paired = supporterMaterial(args);
+    if (paired.startsWith('v1.') && await this.supporterTokenOk(paired, handle, noteId)) return true;
     return false;
+  }
+
+  private async supporterTokenOk(token: string | null, handle: string, noteId?: string): Promise<boolean> {
+    if (!token || !token.startsWith('v1.') || !this.env.SUPPORTER_PUBKEY) return false;
+    return verifySupporterToken({
+      token,
+      publicKey: this.env.SUPPORTER_PUBKEY,
+      handle,
+      noteId,
+      nowMs: this.now(),
+    });
   }
 
   private async callTool(name: string, args: Record<string, unknown>, handle: string, request: Request): Promise<{ value: unknown; isError?: boolean; authenticate?: string }> {
@@ -625,6 +663,12 @@ export class TenantNodeDO {
     if (name === 'vibe_code_check') return { value: vibeCodeCheck(String(args.text || '')) };
     if (name === 'boost_creator') return { value: boostCreator(handle) };
     if (name === 'pair') {
+      const key = typeof args.key === 'string' ? args.key.trim() : '';
+      if (key.startsWith('v1.')) {
+        const unlocked = await this.supporterTokenOk(key, handle);
+        if (!unlocked) return { value: { error: 'supporter key rejected', unlocked: false }, isError: true };
+        return { value: { unlocked: true, handle, supportUrl: supportUrl(handle) } };
+      }
       const code = crypto.randomBytes(4).toString('hex').toUpperCase();
       this.setCounter(`pair:${sha256Hex(code)}`, 1, new Date(this.now()).toISOString());
       return { value: { code, ingest: '/api/ingest', source: 'pennant-hoist' } };
