@@ -383,7 +383,10 @@ export class TenantNodeDO {
   listCards(): PublicCard[] {
     const found = rowsOf(
       this.sql(),
-      'SELECT id, title, tags, headings, teaser, visibility, body, summary, content_hash, bytes, source, updated_at FROM notes ORDER BY updated_at DESC LIMIT 20',
+      `SELECT id, title, tags, headings, teaser, visibility
+       FROM notes
+       ORDER BY CASE WHEN source = 'seed' THEN 0 WHEN visibility = 'public' THEN 1 ELSE 2 END, updated_at DESC
+       LIMIT 20`,
     );
     return found.map((row) => cardOf(asNote(row)));
   }

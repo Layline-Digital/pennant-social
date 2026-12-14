@@ -233,6 +233,74 @@ async function main(): Promise<void> {
   assert.ok(started.text.includes('Alan Woodyard'), started.text);
   assert.ok(started.text.includes('Architect Vault'), started.text);
   assert.strictEqual(started.text.includes('VAULT-PAID-BODY'), false);
+  const startedNotes = (JSON.parse(started.text) as {
+    result: { structuredContent: { notes: Array<{ id: string; title: string; visibility: string; teaser: string; body?: string }> } };
+  }).result.structuredContent.notes;
+  assert.ok(startedNotes.length > 0);
+  assert.ok(startedNotes.some((card) => card.visibility === 'public'));
+  const supporterCards = startedNotes.filter((card) => card.visibility === 'supporter');
+  assert.ok(supporterCards.length > 0);
+  for (const card of startedNotes) {
+    assert.ok(card.visibility === 'public' || card.visibility === 'supporter', card.title);
+    assert.strictEqual('body' in card, false, card.title);
+    assert.ok(card.teaser.length > 0, card.title);
+  }
+  for (const card of supporterCards) {
+    assert.strictEqual(card.teaser.includes('VAULT-PAID-BODY'), false, card.title);
+    assert.strictEqual(card.teaser.includes('The paid section lists the vault map'), false, card.title);
+  }
+
+  const orderNode = new TenantNodeDO({
+    blockConcurrencyWhile: async (fn) => fn(),
+    storage: { sql: cursorStorage('iterable'), deleteAll: async () => undefined },
+  }, { now: () => NOW });
+  assert.strictEqual((await orderNode.fetch(new Request('https://tenant.internal/internal/usage'))).status, 200);
+  orderNode.writeNote({
+    id: 'recent-public',
+    title: 'Recent public dispatch',
+    body: 'A newer public note that follows the seed cards.',
+    tags: 'public',
+    visibility: 'public',
+    source: 'social',
+    updatedAt: '2026-12-12T00:00:00.000Z',
+  });
+  orderNode.writeNote({
+    id: 'featured-seed',
+    title: 'Featured seed note',
+    body: 'A seed note that leads start_here.',
+    tags: 'seed',
+    visibility: 'public',
+    source: 'seed',
+    updatedAt: '2026-11-01T00:00:00.000Z',
+  });
+  orderNode.writeNote({
+    id: 'seed-supporter',
+    title: 'Supporter seed teaser',
+    body: 'SECRET-SUPPORTER-BODY stays in the paid section.',
+    tags: 'supporter',
+    visibility: 'supporter',
+    summary: 'A public supporter teaser.',
+    source: 'seed',
+    updatedAt: '2026-11-02T00:00:00.000Z',
+  });
+  const ordered = await orderNode.fetch(new Request('https://tenant.internal/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-pennant-handle': 'alanwoodyard' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'order', method: 'tools/call', params: { name: 'start_here', arguments: {} } }),
+  }));
+  const orderedText = await ordered.text();
+  assert.strictEqual(ordered.status, 200, orderedText);
+  const orderedNotes = (JSON.parse(orderedText) as {
+    result: { structuredContent: { notes: Array<{ id: string; visibility: string; teaser: string; body?: string }> } };
+  }).result.structuredContent.notes;
+  assert.deepStrictEqual(orderedNotes.map((card) => card.id), ['seed-supporter', 'featured-seed', 'recent-public']);
+  assert.ok(orderedNotes.some((card) => card.visibility === 'public'));
+  assert.ok(orderedNotes.some((card) => card.visibility === 'supporter' && card.teaser.includes('A public supporter teaser.')));
+  assert.strictEqual(orderedText.includes('SECRET-SUPPORTER-BODY'), false);
+  for (const card of orderedNotes) {
+    assert.ok(card.visibility === 'public' || card.visibility === 'supporter');
+    assert.strictEqual('body' in card, false);
+  }
 
   const found = await mcp('203.0.113.92', 'tools/call', { name: 'search', arguments: { query: 'vault' } });
   assert.strictEqual(found.status, 200, found.text);
