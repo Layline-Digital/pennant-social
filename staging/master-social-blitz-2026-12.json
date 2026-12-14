@@ -1,0 +1,1123 @@
+{
+  "queue_id": "master-social-blitz-2026-12",
+  "profile_id": "pennant",
+  "account": "pennant",
+  "dispatch": "dry-run-only",
+  "created": "2026-12-13",
+  "limits": {
+    "bluesky": {
+      "limit": 300,
+      "unit": "grapheme"
+    },
+    "mastodon": {
+      "limit": 500,
+      "unit": "char"
+    },
+    "nostr": {
+      "limit": 1000,
+      "unit": "char"
+    },
+    "x": {
+      "limit": 280,
+      "unit": "char"
+    },
+    "linkedin": {
+      "limit": 3000,
+      "unit": "char"
+    },
+    "pinterest": {
+      "limit": 500,
+      "unit": "char"
+    }
+  },
+  "attribution": {
+    "bluesky": "via @pennant.laylinedigital.com by Alan Woodyard",
+    "mastodon": "via @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+    "nostr": "via nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard"
+  },
+  "sources": [
+    {
+      "file": "fleet-social-blitz-2026-12.json",
+      "note": "File was not on disk. BLITZ-01 through BLITZ-08 are the unused Dec 13 drafts, all included."
+    },
+    {
+      "file": "pennant-mcp-launch-2026-12.json",
+      "note": "File was not on disk. PENNANT-MCP-01 through PENNANT-MCP-03 are the unused Dec 13 drafts, all included."
+    }
+  ],
+  "asset_root": "C:\\dev\\staging\\ipad-blitz-pack",
+  "entries": [
+    {
+      "slot_id": "BLITZ-01",
+      "scheduled_ct": "2026-12-14T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "layline-digital",
+      "product": "outrigger-protocol",
+      "status": "HELD_VISUAL_QA",
+      "source_queue": "fleet-social-blitz-2026-12.json",
+      "asset": "outrigger-protocol-demo.mp4",
+      "asset_rel": "00-demo-videos/outrigger-protocol-demo.mp4",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\00-demo-videos\\outrigger-protocol-demo.mp4",
+      "media_sha256": "b285b4498d730370defa3661bd320d73f7590a8d1301804614f04cdb9e35d132",
+      "showcase_url": "https://laylinedigital.com/studio/",
+      "pretty_url": "https://laylinedigital.com/studio/",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "System prompts do not stop an agent from opening .env. Outrigger Protocol blocks path traversal at the stdio MCP proxy with JSON-RPC -32602 and fails closed on diffs outside the task manifest.\n\nhttps://laylinedigital.com/studio/",
+      "linkedin_body": "Prompt instructions are suggestions, not security boundaries. If an AI coding agent has filesystem write access, a single prompt drift can read or modify .env and sensitive configuration paths.\n\nOutrigger Protocol enforces scope boundaries in deterministic code outside the model loop. At runtime, its stdio MCP proxy intercepts tool calls and blocks path traversal attempts such as ../../.env and ../../etc/passwd with JSON-RPC error -32602 before any file is touched. Before code reaches review, its zero-dependency Python CLI and GitHub Action validate git diffs against a task manifest and fail closed on out-of-scope changes.\n\nSource and documentation: https://github.com/woodyardae/outrigger-protocol\nStudio showcase: https://laylinedigital.com/studio/",
+      "copy": {
+        "linkedin": "Prompt instructions are suggestions, not security boundaries. If an AI coding agent has filesystem write access, a single prompt drift can read or modify .env and sensitive configuration paths.\n\nOutrigger Protocol enforces scope boundaries in deterministic code outside the model loop. At runtime, its stdio MCP proxy intercepts tool calls and blocks path traversal attempts such as ../../.env and ../../etc/passwd with JSON-RPC error -32602 before any file is touched. Before code reaches review, its zero-dependency Python CLI and GitHub Action validate git diffs against a task manifest and fail closed on out-of-scope changes.\n\nSource and documentation: https://github.com/woodyardae/outrigger-protocol\nStudio showcase: https://laylinedigital.com/studio/",
+        "x": "System prompts do not stop an agent from opening .env. Outrigger Protocol blocks path traversal at the stdio MCP proxy with JSON-RPC -32602 and fails closed on diffs outside the task manifest.\n\nhttps://laylinedigital.com/studio/",
+        "bluesky": "System prompts do not stop an agent from opening .env. Outrigger Protocol blocks path traversal at the stdio MCP proxy with JSON-RPC -32602 and fails closed on diffs outside the task manifest.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "System prompts do not stop an agent from opening .env. Outrigger Protocol blocks path traversal at the stdio MCP proxy with JSON-RPC -32602 and fails closed on diffs outside the task manifest.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "System prompts do not stop an agent from opening .env. Outrigger Protocol blocks path traversal at the stdio MCP proxy with JSON-RPC -32602 and fails closed on diffs outside the task manifest.\n\nhttps://laylinedigital.com/studio/\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "System prompts do not stop an agent from opening .env. Outrigger Protocol blocks path traversal at the stdio MCP proxy with JSON-RPC -32602 and fails closed on diffs outside the task manifest.\n\nhttps://laylinedigital.com/studio/"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 758,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 228,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 278,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 293,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 320,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 228,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "BLITZ-02",
+      "scheduled_ct": "2026-12-16T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "alanwoodyard-photo",
+      "product": "aw-signature-digital-presets",
+      "status": "READY_FOR_SIGN_OFF",
+      "source_queue": "fleet-social-blitz-2026-12.json",
+      "asset": "AlanWoodyard-Photo-og-card-1200x630.png",
+      "asset_rel": "01-brand-assets/AlanWoodyard-Photo/AlanWoodyard-Photo-og-card-1200x630.png",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\01-brand-assets\\AlanWoodyard-Photo\\AlanWoodyard-Photo-og-card-1200x630.png",
+      "media_sha256": "2150fdcd32468c8e4291bf4f77846f28fbd51d31583dd0dd37a7d24ffb1cfc4d",
+      "showcase_url": "https://alanwoodyard.photo/",
+      "pretty_url": "https://alanwoodyard.photo/",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/",
+      "linkedin_body": "Physical holiday print shipping windows have closed, so I packaged the exact color and monochrome profiles I use on my coastal and architectural field shoots for instant download.\n\nThe AW Signature Grading Suite ships direct from alanwoodyard.photo with zero shipping delays:\n- Desktop Lightroom / ACR Pack ($24): 10 .xmp presets plus a 1-page calibration guide.\n- Complete Cross-Platform Bundle ($39): 10 desktop .xmp presets, 10 Lightroom Mobile .dng reference profiles, and 10 33-point .cube 3D LUTs for DaVinci Resolve, Premiere Pro, and Final Cut.\n- Monochrome and Grain Finishing Kit ($12): 4 silver-halide B&W .xmp presets and matching .cube LUTs.\n\nEvery profile is tuned for clean highlight roll-off and natural skin tones without clipped skies or crushed shadows.\n\nDirect download: https://alanwoodyard.photo/",
+      "copy": {
+        "linkedin": "Physical holiday print shipping windows have closed, so I packaged the exact color and monochrome profiles I use on my coastal and architectural field shoots for instant download.\n\nThe AW Signature Grading Suite ships direct from alanwoodyard.photo with zero shipping delays:\n- Desktop Lightroom / ACR Pack ($24): 10 .xmp presets plus a 1-page calibration guide.\n- Complete Cross-Platform Bundle ($39): 10 desktop .xmp presets, 10 Lightroom Mobile .dng reference profiles, and 10 33-point .cube 3D LUTs for DaVinci Resolve, Premiere Pro, and Final Cut.\n- Monochrome and Grain Finishing Kit ($12): 4 silver-halide B&W .xmp presets and matching .cube LUTs.\n\nEvery profile is tuned for clean highlight roll-off and natural skin tones without clipped skies or crushed shadows.\n\nDirect download: https://alanwoodyard.photo/",
+        "x": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/",
+        "bluesky": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 818,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 168,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 218,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 233,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 260,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 168,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "BLITZ-03",
+      "scheduled_ct": "2026-12-18T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "layline-digital",
+      "product": "marlinspike",
+      "status": "HELD_VISUAL_QA",
+      "source_queue": "fleet-social-blitz-2026-12.json",
+      "asset": "marlinspike-demo.mp4",
+      "asset_rel": "00-demo-videos/marlinspike-demo.mp4",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\00-demo-videos\\marlinspike-demo.mp4",
+      "media_sha256": "a0ea86b539564c0d8523a3f7f019c085f67de836beaf277530c1c0cdb2b42ec5",
+      "showcase_url": "https://laylinedigital.com/studio/",
+      "pretty_url": "https://laylinedigital.com/studio/",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "Regex edits drop comments and blank lines in Markdown. Marlinspike patches one concrete-syntax node and writes the rest of the file back byte for byte.\n\nhttps://laylinedigital.com/studio/",
+      "linkedin_body": "When AI agents or batch scripts edit Markdown documentation and YAML frontmatter, regex replacements and lossy AST serializers silently strip blank lines, scramble comments, and break formatting.\n\nMarlinspike solves this with a pure-Rust concrete syntax tree parser and patcher built on rowan. Every whitespace character, newline, and comment lives in an immutable green node. Marlinspike toggles tasks and applies batch patches by splicing only the target node and writing the file back with a byte-exact SHA-256 diff across untouched lines.\n\nSource and live docs: https://github.com/Bosun-PKM-Tools/marlinspike\nStudio showcase: https://laylinedigital.com/studio/",
+      "copy": {
+        "linkedin": "When AI agents or batch scripts edit Markdown documentation and YAML frontmatter, regex replacements and lossy AST serializers silently strip blank lines, scramble comments, and break formatting.\n\nMarlinspike solves this with a pure-Rust concrete syntax tree parser and patcher built on rowan. Every whitespace character, newline, and comment lives in an immutable green node. Marlinspike toggles tasks and applies batch patches by splicing only the target node and writing the file back with a byte-exact SHA-256 diff across untouched lines.\n\nSource and live docs: https://github.com/Bosun-PKM-Tools/marlinspike\nStudio showcase: https://laylinedigital.com/studio/",
+        "x": "Regex edits drop comments and blank lines in Markdown. Marlinspike patches one concrete-syntax node and writes the rest of the file back byte for byte.\n\nhttps://laylinedigital.com/studio/",
+        "bluesky": "Regex edits drop comments and blank lines in Markdown. Marlinspike patches one concrete-syntax node and writes the rest of the file back byte for byte.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "Regex edits drop comments and blank lines in Markdown. Marlinspike patches one concrete-syntax node and writes the rest of the file back byte for byte.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "Regex edits drop comments and blank lines in Markdown. Marlinspike patches one concrete-syntax node and writes the rest of the file back byte for byte.\n\nhttps://laylinedigital.com/studio/\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "Regex edits drop comments and blank lines in Markdown. Marlinspike patches one concrete-syntax node and writes the rest of the file back byte for byte.\n\nhttps://laylinedigital.com/studio/"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 664,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 187,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 237,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 252,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 279,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 187,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "BLITZ-04",
+      "scheduled_ct": "2026-12-20T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "bosun-pkm",
+      "product": "charthouse-worldbuilders-vault",
+      "status": "READY_FOR_SIGN_OFF",
+      "source_queue": "fleet-social-blitz-2026-12.json",
+      "asset": "bosun-pkm-tools-og-card-1200x630.png",
+      "asset_rel": "01-brand-assets/bosun-pkm-tools/bosun-pkm-tools-og-card-1200x630.png",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\01-brand-assets\\bosun-pkm-tools\\bosun-pkm-tools-og-card-1200x630.png",
+      "media_sha256": "9c5f141652c55f8b1446a46d98a182c8b0100c745b1bf8071534f604966d0743",
+      "showcase_url": "https://charthouse-site.pages.dev/",
+      "pretty_url": "https://charthouse-site.pages.dev/",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "Worldbuilder's Vault v1.0.0 is $12 on itch.io and DriveThruRPG. Notes stay in UTF-8 CommonMark with YAML frontmatter for Charthouse and Git.\n\nhttps://charthouse-site.pages.dev/",
+      "linkedin_body": "Novelists, tabletop game masters, and narrative designers should not have years of campaign lore locked inside a proprietary cloud wiki or binary database.\n\nWorldbuilder's Vault v1.0.0 is now available on itch.io and DriveThruRPG for $12 one-time. The archive includes 5 UTF-8 CommonMark starter templates with structured YAML frontmatter, a binder.yaml workspace manifest, and full setup documentation.\n\nDrop the vault into any Git repository or open it directly in Charthouse Desktop to organize characters, factions, locations, and timelines across an interactive Corkboard, Outliner, and Split-Pane editor with clean diffs and no subscription.\n\nCharthouse and release details: https://charthouse-site.pages.dev/",
+      "copy": {
+        "linkedin": "Novelists, tabletop game masters, and narrative designers should not have years of campaign lore locked inside a proprietary cloud wiki or binary database.\n\nWorldbuilder's Vault v1.0.0 is now available on itch.io and DriveThruRPG for $12 one-time. The archive includes 5 UTF-8 CommonMark starter templates with structured YAML frontmatter, a binder.yaml workspace manifest, and full setup documentation.\n\nDrop the vault into any Git repository or open it directly in Charthouse Desktop to organize characters, factions, locations, and timelines across an interactive Corkboard, Outliner, and Split-Pane editor with clean diffs and no subscription.\n\nCharthouse and release details: https://charthouse-site.pages.dev/",
+        "x": "Worldbuilder's Vault v1.0.0 is $12 on itch.io and DriveThruRPG. Notes stay in UTF-8 CommonMark with YAML frontmatter for Charthouse and Git.\n\nhttps://charthouse-site.pages.dev/",
+        "bluesky": "Worldbuilder's Vault v1.0.0 is $12 on itch.io and DriveThruRPG. Notes stay in UTF-8 CommonMark with YAML frontmatter for Charthouse and Git.\n\nhttps://charthouse-site.pages.dev/\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "Worldbuilder's Vault v1.0.0 is $12 on itch.io and DriveThruRPG. Notes stay in UTF-8 CommonMark with YAML frontmatter for Charthouse and Git.\n\nhttps://charthouse-site.pages.dev/\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "Worldbuilder's Vault v1.0.0 is $12 on itch.io and DriveThruRPG. Notes stay in UTF-8 CommonMark with YAML frontmatter for Charthouse and Git.\n\nhttps://charthouse-site.pages.dev/\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "Worldbuilder's Vault v1.0.0 is $12 on itch.io and DriveThruRPG. Notes stay in UTF-8 CommonMark with YAML frontmatter for Charthouse and Git.\n\nhttps://charthouse-site.pages.dev/"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 715,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 176,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 226,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 241,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 268,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 176,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "BLITZ-05",
+      "scheduled_ct": "2026-12-22T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "layline-digital",
+      "product": "ap-multitool",
+      "status": "HELD_VISUAL_QA",
+      "source_queue": "fleet-social-blitz-2026-12.json",
+      "asset": "ap-multitool-demo.mp4",
+      "asset_rel": "00-demo-videos/ap-multitool-demo.mp4",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\00-demo-videos\\ap-multitool-demo.mp4",
+      "media_sha256": "9bae15f333e6b55694e2b668f7b66fd1a97e810922bc8bba3f86d0367c15b3dd",
+      "showcase_url": "https://laylinedigital.com/studio/",
+      "pretty_url": "https://laylinedigital.com/studio/",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "Discovery files stay on the workstation. AP-Multitool strips XMP, redacts, stamps Bates numbers, and checks an offline Ed25519 license.\n\nhttps://laylinedigital.com/studio/",
+      "linkedin_body": "Litigation teams cannot upload privileged discovery files to cloud PDF utilities, and solo practitioners should not pay a monthly fee for core production work.\n\nAP-Multitool runs air-gapped on Windows and macOS with zero network dependencies. On a local workstation, its Production Desk strips XMP metadata, applies permanent redactions, stamps sequential Bates ranges, builds hyperlinked exhibit binders and Concordance/Opticon loadfiles, and validates offline Ed25519 license certificates locally.\n\nProduct details: https://software.accessparalegalservices.com/\nStudio showcase: https://laylinedigital.com/studio/",
+      "copy": {
+        "linkedin": "Litigation teams cannot upload privileged discovery files to cloud PDF utilities, and solo practitioners should not pay a monthly fee for core production work.\n\nAP-Multitool runs air-gapped on Windows and macOS with zero network dependencies. On a local workstation, its Production Desk strips XMP metadata, applies permanent redactions, stamps sequential Bates ranges, builds hyperlinked exhibit binders and Concordance/Opticon loadfiles, and validates offline Ed25519 license certificates locally.\n\nProduct details: https://software.accessparalegalservices.com/\nStudio showcase: https://laylinedigital.com/studio/",
+        "x": "Discovery files stay on the workstation. AP-Multitool strips XMP, redacts, stamps Bates numbers, and checks an offline Ed25519 license.\n\nhttps://laylinedigital.com/studio/",
+        "bluesky": "Discovery files stay on the workstation. AP-Multitool strips XMP, redacts, stamps Bates numbers, and checks an offline Ed25519 license.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "Discovery files stay on the workstation. AP-Multitool strips XMP, redacts, stamps Bates numbers, and checks an offline Ed25519 license.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "Discovery files stay on the workstation. AP-Multitool strips XMP, redacts, stamps Bates numbers, and checks an offline Ed25519 license.\n\nhttps://laylinedigital.com/studio/\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "Discovery files stay on the workstation. AP-Multitool strips XMP, redacts, stamps Bates numbers, and checks an offline Ed25519 license.\n\nhttps://laylinedigital.com/studio/"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 615,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 171,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 221,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 236,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 263,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 171,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "BLITZ-06",
+      "scheduled_ct": "2026-12-24T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "layline-digital",
+      "product": "pennant-social",
+      "status": "READY_FOR_SIGN_OFF",
+      "source_queue": "fleet-social-blitz-2026-12.json",
+      "asset": "Layline-Digital-og-card-1200x630.png",
+      "asset_rel": "01-brand-assets/Layline-Digital/Layline-Digital-og-card-1200x630.png",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\01-brand-assets\\Layline-Digital\\Layline-Digital-og-card-1200x630.png",
+      "media_sha256": "e2a369ac93865159f7f2b053ab8f7207df125e864452532e3eb937909fac6e7b",
+      "showcase_url": "https://laylinedigital.com/studio/",
+      "pretty_url": "https://laylinedigital.com/studio/",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "Pennant Social keeps tokens and signing keys on your machine. Studio is $49/yr. Agency is $149/yr. The queue stays local until you send it.\n\nhttps://laylinedigital.com/studio/",
+      "linkedin_body": "Cross-posting across Bluesky, Mastodon, and Nostr should not require handing live OAuth tokens and private signing keys to a third-party cloud scheduler.\n\nPennant Social is a local-first desktop publishing console packaged with Tauri v2 and backed by a 127.0.0.1:7420 loopback daemon with a SQLite WAL outbox and SHA-256 media staging. Draft once, check per-network grapheme limits in real time, run dry-run payload validation, and keep credentials isolated on your own workstation.\n\nCommercial licensing is live for solo creators and multi-brand teams:\n- Pennant Studio ($49/yr): single-operator desktop console across the supported networks.\n- Pennant Agency ($149/yr): multi-profile workspace and batch queue scheduling for studios and agencies.\n\nDetails and source: https://github.com/Layline-Digital/pennant-social\nStudio showcase: https://laylinedigital.com/studio/",
+      "copy": {
+        "linkedin": "Cross-posting across Bluesky, Mastodon, and Nostr should not require handing live OAuth tokens and private signing keys to a third-party cloud scheduler.\n\nPennant Social is a local-first desktop publishing console packaged with Tauri v2 and backed by a 127.0.0.1:7420 loopback daemon with a SQLite WAL outbox and SHA-256 media staging. Draft once, check per-network grapheme limits in real time, run dry-run payload validation, and keep credentials isolated on your own workstation.\n\nCommercial licensing is live for solo creators and multi-brand teams:\n- Pennant Studio ($49/yr): single-operator desktop console across the supported networks.\n- Pennant Agency ($149/yr): multi-profile workspace and batch queue scheduling for studios and agencies.\n\nDetails and source: https://github.com/Layline-Digital/pennant-social\nStudio showcase: https://laylinedigital.com/studio/",
+        "x": "Pennant Social keeps tokens and signing keys on your machine. Studio is $49/yr. Agency is $149/yr. The queue stays local until you send it.\n\nhttps://laylinedigital.com/studio/",
+        "bluesky": "Pennant Social keeps tokens and signing keys on your machine. Studio is $49/yr. Agency is $149/yr. The queue stays local until you send it.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "Pennant Social keeps tokens and signing keys on your machine. Studio is $49/yr. Agency is $149/yr. The queue stays local until you send it.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "Pennant Social keeps tokens and signing keys on your machine. Studio is $49/yr. Agency is $149/yr. The queue stays local until you send it.\n\nhttps://laylinedigital.com/studio/\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "Pennant Social keeps tokens and signing keys on your machine. Studio is $49/yr. Agency is $149/yr. The queue stays local until you send it.\n\nhttps://laylinedigital.com/studio/"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 871,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 175,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 225,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 240,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 267,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 175,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "BLITZ-07",
+      "scheduled_ct": "2026-12-26T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "layline-digital",
+      "product": "pennant-social-demo",
+      "status": "HELD_VISUAL_QA",
+      "source_queue": "fleet-social-blitz-2026-12.json",
+      "asset": "pennant-social-demo.mp4",
+      "asset_rel": "00-demo-videos/pennant-social-demo.mp4",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\00-demo-videos\\pennant-social-demo.mp4",
+      "media_sha256": "7dd3de627de93b807f95b33ebab8968b4ff7c166ae3fbb40340219e6fa598353",
+      "showcase_url": "https://laylinedigital.com/studio/",
+      "pretty_url": "https://laylinedigital.com/studio/",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "Pennant Social drafts once for Bluesky, Mastodon, Nostr, and Matrix. The outbox is SQLite on 127.0.0.1:7420 until you send it.\n\nhttps://laylinedigital.com/studio/",
+      "linkedin_body": "Publishing across decentralized and federated networks usually means juggling four web tabs or trusting cloud schedulers with live OAuth tokens and signing keys.\n\nPennant Social is a local-first desktop publishing console packaged with Tauri v2 and backed by a 127.0.0.1:7420 loopback daemon. Its quad-protocol composer validates per-network grapheme limits in real time, stages media with SHA-256 hashes in a local SQLite WAL outbox, and keeps draft ingestion isolated from credentials across Bluesky, Mastodon, Nostr, and Matrix.\n\nSource repository: https://github.com/Layline-Digital/pennant-social\nStudio showcase: https://laylinedigital.com/studio/",
+      "copy": {
+        "linkedin": "Publishing across decentralized and federated networks usually means juggling four web tabs or trusting cloud schedulers with live OAuth tokens and signing keys.\n\nPennant Social is a local-first desktop publishing console packaged with Tauri v2 and backed by a 127.0.0.1:7420 loopback daemon. Its quad-protocol composer validates per-network grapheme limits in real time, stages media with SHA-256 hashes in a local SQLite WAL outbox, and keeps draft ingestion isolated from credentials across Bluesky, Mastodon, Nostr, and Matrix.\n\nSource repository: https://github.com/Layline-Digital/pennant-social\nStudio showcase: https://laylinedigital.com/studio/",
+        "x": "Pennant Social drafts once for Bluesky, Mastodon, Nostr, and Matrix. The outbox is SQLite on 127.0.0.1:7420 until you send it.\n\nhttps://laylinedigital.com/studio/",
+        "bluesky": "Pennant Social drafts once for Bluesky, Mastodon, Nostr, and Matrix. The outbox is SQLite on 127.0.0.1:7420 until you send it.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "Pennant Social drafts once for Bluesky, Mastodon, Nostr, and Matrix. The outbox is SQLite on 127.0.0.1:7420 until you send it.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "Pennant Social drafts once for Bluesky, Mastodon, Nostr, and Matrix. The outbox is SQLite on 127.0.0.1:7420 until you send it.\n\nhttps://laylinedigital.com/studio/\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "Pennant Social drafts once for Bluesky, Mastodon, Nostr, and Matrix. The outbox is SQLite on 127.0.0.1:7420 until you send it.\n\nhttps://laylinedigital.com/studio/"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 653,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 162,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 212,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 227,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 254,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 162,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "BLITZ-08",
+      "scheduled_ct": "2026-12-28T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "layline-digital",
+      "product": "freemydata",
+      "status": "HELD_VISUAL_QA",
+      "source_queue": "fleet-social-blitz-2026-12.json",
+      "asset": "freemydata-demo.mp4",
+      "asset_rel": "00-demo-videos/freemydata-demo.mp4",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\00-demo-videos\\freemydata-demo.mp4",
+      "media_sha256": "4b451d34487dfa723c7f765d49b7faa843e512c734af4bbbd3eb3def9e2e4722",
+      "showcase_url": "https://laylinedigital.com/studio/",
+      "pretty_url": "https://laylinedigital.com/studio/",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "FreeMyData converts Evernote .enex files to CommonMark in the browser. The archive is not uploaded.\n\nhttps://laylinedigital.com/studio/",
+      "linkedin_body": "Migrating years of personal notes or research archives out of legacy Evernote .enex exports should not require uploading private files to a third-party conversion server.\n\nFreeMyData runs the entire conversion pipeline inside the browser using an isolated Web Worker and Origin Private File System storage. Multi-gigabyte .enex archives parse into clean CommonMark Markdown locally on your machine with zero server uploads, zero backend queues, and zero data retention risk.\n\nLive utility: https://freemydata.tech/\nStudio showcase: https://laylinedigital.com/studio/",
+      "copy": {
+        "linkedin": "Migrating years of personal notes or research archives out of legacy Evernote .enex exports should not require uploading private files to a third-party conversion server.\n\nFreeMyData runs the entire conversion pipeline inside the browser using an isolated Web Worker and Origin Private File System storage. Multi-gigabyte .enex archives parse into clean CommonMark Markdown locally on your machine with zero server uploads, zero backend queues, and zero data retention risk.\n\nLive utility: https://freemydata.tech/\nStudio showcase: https://laylinedigital.com/studio/",
+        "x": "FreeMyData converts Evernote .enex files to CommonMark in the browser. The archive is not uploaded.\n\nhttps://laylinedigital.com/studio/",
+        "bluesky": "FreeMyData converts Evernote .enex files to CommonMark in the browser. The archive is not uploaded.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "FreeMyData converts Evernote .enex files to CommonMark in the browser. The archive is not uploaded.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "FreeMyData converts Evernote .enex files to CommonMark in the browser. The archive is not uploaded.\n\nhttps://laylinedigital.com/studio/\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "FreeMyData converts Evernote .enex files to CommonMark in the browser. The archive is not uploaded.\n\nhttps://laylinedigital.com/studio/"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 566,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 135,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 185,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 200,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 227,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 135,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "PENNANT-MCP-01",
+      "scheduled_ct": "2026-12-15T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "layline-digital",
+      "product": "pennant-mcp",
+      "status": "READY_FOR_SIGN_OFF",
+      "source_queue": "pennant-mcp-launch-2026-12.json",
+      "asset": "mcp-og-card-1200x630.png",
+      "asset_rel": "01-brand-assets/mcp/mcp-og-card-1200x630.png",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\01-brand-assets\\mcp\\mcp-og-card-1200x630.png",
+      "media_sha256": "07d93b4e443c575652ad35c5ed9f70d17ffd6ad49d721e0be690bc696a39d6ed",
+      "showcase_url": "https://pennant.laylinedigital.com/mcp",
+      "pretty_url": "https://pennant.laylinedigital.com/mcp",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "Turn podcast transcript tags into timestamp search on a hosted MCP node. Pennant MCP signs answers with Ed25519 and passes L402 boostagrams with a 0% cut.\n\nhttps://pennant.laylinedigital.com/mcp",
+      "linkedin_body": "Podcast archives are trapped in audio files and flat RSS feeds. Pennant MCP turns podcast transcript tags into a timestamp-searchable MCP node with no server to run, L402 Lightning Boostagrams at a 0% platform cut, and Ed25519 signed answers.\n\nPlatform: https://pennant.laylinedigital.com/mcp\nLive personal node: https://mcp.alanwoodyard.com",
+      "copy": {
+        "linkedin": "Podcast archives are trapped in audio files and flat RSS feeds. Pennant MCP turns podcast transcript tags into a timestamp-searchable MCP node with no server to run, L402 Lightning Boostagrams at a 0% platform cut, and Ed25519 signed answers.\n\nPlatform: https://pennant.laylinedigital.com/mcp\nLive personal node: https://mcp.alanwoodyard.com",
+        "x": "Turn podcast transcript tags into timestamp search on a hosted MCP node. Pennant MCP signs answers with Ed25519 and passes L402 boostagrams with a 0% cut.\n\nhttps://pennant.laylinedigital.com/mcp",
+        "bluesky": "Turn podcast transcript tags into timestamp search on a hosted MCP node. Pennant MCP signs answers with Ed25519 and passes L402 boostagrams with a 0% cut.\n\nhttps://pennant.laylinedigital.com/mcp\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "Turn podcast transcript tags into timestamp search on a hosted MCP node. Pennant MCP signs answers with Ed25519 and passes L402 boostagrams with a 0% cut.\n\nhttps://pennant.laylinedigital.com/mcp\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "Turn podcast transcript tags into timestamp search on a hosted MCP node. Pennant MCP signs answers with Ed25519 and passes L402 boostagrams with a 0% cut.\n\nhttps://pennant.laylinedigital.com/mcp\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "Turn podcast transcript tags into timestamp search on a hosted MCP node. Pennant MCP signs answers with Ed25519 and passes L402 boostagrams with a 0% cut.\n\nhttps://pennant.laylinedigital.com/mcp"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 341,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 194,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 244,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 259,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 286,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 194,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "PENNANT-MCP-02",
+      "scheduled_ct": "2026-12-16T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "alan-woodyard",
+      "product": "mcp-alanwoodyard",
+      "status": "READY_FOR_SIGN_OFF",
+      "source_queue": "pennant-mcp-launch-2026-12.json",
+      "asset": "mcp-og-card-1200x630.png",
+      "asset_rel": "01-brand-assets/mcp/mcp-og-card-1200x630.png",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\01-brand-assets\\mcp\\mcp-og-card-1200x630.png",
+      "media_sha256": "07d93b4e443c575652ad35c5ed9f70d17ffd6ad49d721e0be690bc696a39d6ed",
+      "showcase_url": "https://mcp.alanwoodyard.com",
+      "pretty_url": "https://mcp.alanwoodyard.com",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "Query my engineering notes from Claude or Cursor. The live node includes guardrail_demo.\n\nhttps://mcp.alanwoodyard.com",
+      "linkedin_body": "You can now interview my engineering notes and shipped systems directly from Claude or Cursor.\n\nConnect your MCP client to https://mcp.alanwoodyard.com to query my architecture writeups for Outrigger Protocol, Marlinspike, Pennant Social, and Bosun PKM, including galley at https://galley.bosunpkm.com, and test the live guardrail_demo tool.\n\nPowered by Pennant MCP, Cloudflare Durable Objects with SQLite-per-tenant isolation and Rust/WASM: https://pennant.laylinedigital.com/mcp",
+      "copy": {
+        "linkedin": "You can now interview my engineering notes and shipped systems directly from Claude or Cursor.\n\nConnect your MCP client to https://mcp.alanwoodyard.com to query my architecture writeups for Outrigger Protocol, Marlinspike, Pennant Social, and Bosun PKM, including galley at https://galley.bosunpkm.com, and test the live guardrail_demo tool.\n\nPowered by Pennant MCP, Cloudflare Durable Objects with SQLite-per-tenant isolation and Rust/WASM: https://pennant.laylinedigital.com/mcp",
+        "x": "Query my engineering notes from Claude or Cursor. The live node includes guardrail_demo.\n\nhttps://mcp.alanwoodyard.com",
+        "bluesky": "Query my engineering notes from Claude or Cursor. The live node includes guardrail_demo.\n\nhttps://mcp.alanwoodyard.com\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "Query my engineering notes from Claude or Cursor. The live node includes guardrail_demo.\n\nhttps://mcp.alanwoodyard.com\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "Query my engineering notes from Claude or Cursor. The live node includes guardrail_demo.\n\nhttps://mcp.alanwoodyard.com\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "Query my engineering notes from Claude or Cursor. The live node includes guardrail_demo.\n\nhttps://mcp.alanwoodyard.com"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 480,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 118,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 168,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 183,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 210,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 118,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "PENNANT-MCP-03",
+      "scheduled_ct": "2026-12-17T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "layline-digital",
+      "product": "pennant-mcp",
+      "status": "READY_FOR_SIGN_OFF",
+      "source_queue": "pennant-mcp-launch-2026-12.json",
+      "asset": "mcp-og-card-1200x630.png",
+      "asset_rel": "01-brand-assets/mcp/mcp-og-card-1200x630.png",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\01-brand-assets\\mcp\\mcp-og-card-1200x630.png",
+      "media_sha256": "07d93b4e443c575652ad35c5ed9f70d17ffd6ad49d721e0be690bc696a39d6ed",
+      "showcase_url": "https://pennant.laylinedigital.com/mcp",
+      "pretty_url": "https://pennant.laylinedigital.com/mcp",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "Pennant MCP hosts a Markdown archive as a paid node. Free callers see a teaser. Subscribers receive the full notes through Stripe Connect at 8% or 4%.\n\nhttps://pennant.laylinedigital.com/mcp",
+      "linkedin_body": "Readers and clients are already pasting your articles into LLMs. Pennant MCP turns an Obsidian vault or Substack archive into a hosted archive with teaser previews, direct Stripe Connect payouts at an 8% or 4% platform fee, and a paid priority inbox.\n\nFly your pennant: https://pennant.laylinedigital.com/mcp\nLive example: https://mcp.alanwoodyard.com",
+      "copy": {
+        "linkedin": "Readers and clients are already pasting your articles into LLMs. Pennant MCP turns an Obsidian vault or Substack archive into a hosted archive with teaser previews, direct Stripe Connect payouts at an 8% or 4% platform fee, and a paid priority inbox.\n\nFly your pennant: https://pennant.laylinedigital.com/mcp\nLive example: https://mcp.alanwoodyard.com",
+        "x": "Pennant MCP hosts a Markdown archive as a paid node. Free callers see a teaser. Subscribers receive the full notes through Stripe Connect at 8% or 4%.\n\nhttps://pennant.laylinedigital.com/mcp",
+        "bluesky": "Pennant MCP hosts a Markdown archive as a paid node. Free callers see a teaser. Subscribers receive the full notes through Stripe Connect at 8% or 4%.\n\nhttps://pennant.laylinedigital.com/mcp\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "Pennant MCP hosts a Markdown archive as a paid node. Free callers see a teaser. Subscribers receive the full notes through Stripe Connect at 8% or 4%.\n\nhttps://pennant.laylinedigital.com/mcp\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "Pennant MCP hosts a Markdown archive as a paid node. Free callers see a teaser. Subscribers receive the full notes through Stripe Connect at 8% or 4%.\n\nhttps://pennant.laylinedigital.com/mcp\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "Pennant MCP hosts a Markdown archive as a paid node. Free callers see a teaser. Subscribers receive the full notes through Stripe Connect at 8% or 4%.\n\nhttps://pennant.laylinedigital.com/mcp"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 351,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 190,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 240,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 255,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 282,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 190,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "GALLEY-01",
+      "scheduled_ct": "2026-12-30T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "galley",
+      "product": "galley",
+      "status": "READY_FOR_SIGN_OFF",
+      "source_queue": "master-social-blitz-2026-12.json",
+      "asset": "bosun-pkm-tools-og-card-1200x630.png",
+      "asset_rel": "01-brand-assets/bosun-pkm-tools/bosun-pkm-tools-og-card-1200x630.png",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\01-brand-assets\\bosun-pkm-tools\\bosun-pkm-tools-og-card-1200x630.png",
+      "media_sha256": "9c5f141652c55f8b1446a46d98a182c8b0100c745b1bf8071534f604966d0743",
+      "showcase_url": "https://galley.bosunpkm.com",
+      "pretty_url": "https://galley.bosunpkm.com",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "galley is the offline culinary workspace for plain-text recipes. Imports, stove steps, and grocery lists stay on the device.\n\nhttps://galley.bosunpkm.com",
+      "linkedin_body": "galley is the offline culinary workspace for plain-text recipes, by Alan Woodyard.\n\nRecipes stay on the device. You can import a page, keep the cooking steps readable at the stove, and build a grocery list from the meals you planned.\n\nhttps://galley.bosunpkm.com",
+      "copy": {
+        "linkedin": "galley is the offline culinary workspace for plain-text recipes, by Alan Woodyard.\n\nRecipes stay on the device. You can import a page, keep the cooking steps readable at the stove, and build a grocery list from the meals you planned.\n\nhttps://galley.bosunpkm.com",
+        "x": "galley is the offline culinary workspace for plain-text recipes. Imports, stove steps, and grocery lists stay on the device.\n\nhttps://galley.bosunpkm.com",
+        "bluesky": "galley is the offline culinary workspace for plain-text recipes. Imports, stove steps, and grocery lists stay on the device.\n\nhttps://galley.bosunpkm.com\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "galley is the offline culinary workspace for plain-text recipes. Imports, stove steps, and grocery lists stay on the device.\n\nhttps://galley.bosunpkm.com\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "galley is the offline culinary workspace for plain-text recipes. Imports, stove steps, and grocery lists stay on the device.\n\nhttps://galley.bosunpkm.com\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "galley is the offline culinary workspace for plain-text recipes. Imports, stove steps, and grocery lists stay on the device.\n\nhttps://galley.bosunpkm.com"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 262,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 153,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 203,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 218,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 245,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 153,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "BOSUN-01",
+      "scheduled_ct": "2027-01-01T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "bosun-pkm",
+      "product": "bosun-pkm",
+      "status": "READY_FOR_SIGN_OFF",
+      "source_queue": "master-social-blitz-2026-12.json",
+      "asset": "bosun-portal-og-card-1200x630.png",
+      "asset_rel": "01-brand-assets/bosun-portal/bosun-portal-og-card-1200x630.png",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\01-brand-assets\\bosun-portal\\bosun-portal-og-card-1200x630.png",
+      "media_sha256": "02e2c89e0464c7b59a860d05039c828cffc832453b09d65f90a4d431c91a7187",
+      "showcase_url": "https://bosunpkm.com",
+      "pretty_url": "https://bosunpkm.com",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "Bosun PKM is the public site for the notes and the garden. The working vault stays on the machine until a note is published.\n\nhttps://bosunpkm.com",
+      "linkedin_body": "Bosun PKM is the public home for the notes and the garden.\n\nhttps://bosunpkm.com is the public site. https://garden.bosunpkm.com is the public garden. The working vault stays on the local machine until a note is published.\n\nAlan Woodyard",
+      "copy": {
+        "linkedin": "Bosun PKM is the public home for the notes and the garden.\n\nhttps://bosunpkm.com is the public site. https://garden.bosunpkm.com is the public garden. The working vault stays on the local machine until a note is published.\n\nAlan Woodyard",
+        "x": "Bosun PKM is the public site for the notes and the garden. The working vault stays on the machine until a note is published.\n\nhttps://bosunpkm.com",
+        "bluesky": "Bosun PKM is the public site for the notes and the garden. The working vault stays on the machine until a note is published.\n\nhttps://bosunpkm.com\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "Bosun PKM is the public site for the notes and the garden. The working vault stays on the machine until a note is published.\n\nhttps://bosunpkm.com\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "Bosun PKM is the public site for the notes and the garden. The working vault stays on the machine until a note is published.\n\nhttps://bosunpkm.com\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "Bosun PKM is the public site for the notes and the garden. The working vault stays on the machine until a note is published.\n\nhttps://bosunpkm.com"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 237,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 146,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 196,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 211,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 238,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 146,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "FIXDIY-01",
+      "scheduled_ct": "2027-01-03T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "fixdiyai",
+      "product": "fixdiyai",
+      "status": "READY_FOR_SIGN_OFF",
+      "source_queue": "master-social-blitz-2026-12.json",
+      "asset": "fixdiyai-og-card-1200x630.png",
+      "asset_rel": "01-brand-assets/fixdiyai/fixdiyai-og-card-1200x630.png",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\01-brand-assets\\fixdiyai\\fixdiyai-og-card-1200x630.png",
+      "media_sha256": "7403ed0d22653767e32c8e9f50fcf0f68da12ecbd7322989802d9f1e0c27f90e",
+      "showcase_url": "https://fixdiyai.com",
+      "pretty_url": "https://fixdiyai.com",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "FixDIY.ai writes a read-only report on one broken webhook, form, or automation. The diagnostic is $250 and does not include production edits.\n\nhttps://fixdiyai.com",
+      "linkedin_body": "FixDIY.ai is a read-only diagnostic for one broken webhook, API payload, intake form, or workflow automation.\n\nThe fee is $250. The written report covers that one incident. The fee does not include live production changes. The $250 is credited in full for 14 days toward a Safety and Guardrail Refit. A mutual NDA is available on request.\n\nhttps://fixdiyai.com\nDiagnostic page: https://fixdiyai.com/diagnostic/",
+      "copy": {
+        "linkedin": "FixDIY.ai is a read-only diagnostic for one broken webhook, API payload, intake form, or workflow automation.\n\nThe fee is $250. The written report covers that one incident. The fee does not include live production changes. The $250 is credited in full for 14 days toward a Safety and Guardrail Refit. A mutual NDA is available on request.\n\nhttps://fixdiyai.com\nDiagnostic page: https://fixdiyai.com/diagnostic/",
+        "x": "FixDIY.ai writes a read-only report on one broken webhook, form, or automation. The diagnostic is $250 and does not include production edits.\n\nhttps://fixdiyai.com",
+        "bluesky": "FixDIY.ai writes a read-only report on one broken webhook, form, or automation. The diagnostic is $250 and does not include production edits.\n\nhttps://fixdiyai.com\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "FixDIY.ai writes a read-only report on one broken webhook, form, or automation. The diagnostic is $250 and does not include production edits.\n\nhttps://fixdiyai.com\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "FixDIY.ai writes a read-only report on one broken webhook, form, or automation. The diagnostic is $250 and does not include production edits.\n\nhttps://fixdiyai.com\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "FixDIY.ai writes a read-only report on one broken webhook, form, or automation. The diagnostic is $250 and does not include production edits.\n\nhttps://fixdiyai.com"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 410,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 163,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 213,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 228,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 255,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 163,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      }
+    },
+    {
+      "slot_id": "STUDIO-01",
+      "scheduled_ct": "2027-01-05T09:30:00-06:00",
+      "profile_id": "pennant",
+      "brand_account": "layline-digital",
+      "product": "layline-studio",
+      "status": "HELD_VISUAL_QA",
+      "source_queue": "master-social-blitz-2026-12.json",
+      "asset": "Layline-Digital-og-card-1200x630.png",
+      "asset_rel": "01-brand-assets/Layline-Digital/Layline-Digital-og-card-1200x630.png",
+      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\01-brand-assets\\Layline-Digital\\Layline-Digital-og-card-1200x630.png",
+      "media_sha256": "e2a369ac93865159f7f2b053ab8f7207df125e864452532e3eb937909fac6e7b",
+      "showcase_url": "https://laylinedigital.com/studio/",
+      "pretty_url": "https://laylinedigital.com/studio/",
+      "networks": [
+        "linkedin",
+        "x",
+        "bluesky",
+        "mastodon",
+        "nostr",
+        "pinterest"
+      ],
+      "short_body": "Five proof loops are live on Layline Studio: outrigger-protocol, marlinspike, ap-multitool, pennant-social, and freemydata.\n\nhttps://laylinedigital.com/studio/",
+      "linkedin_body": "Layline Digital Studio is Alan Woodyard's practice for custom software. Five proof loops are live at https://laylinedigital.com/studio/\n\n- /demos/outrigger-protocol-demo.mp4\n- /demos/marlinspike-demo.mp4\n- /demos/ap-multitool-demo.mp4\n- /demos/pennant-social-demo.mp4\n- /demos/freemydata-demo.mp4\n\nEach loop shows a shipped system: a fail-closed diff gate, a lossless Markdown patcher, an offline litigation desk, a local social queue, and an in-browser export converter.",
+      "copy": {
+        "linkedin": "Layline Digital Studio is Alan Woodyard's practice for custom software. Five proof loops are live at https://laylinedigital.com/studio/\n\n- /demos/outrigger-protocol-demo.mp4\n- /demos/marlinspike-demo.mp4\n- /demos/ap-multitool-demo.mp4\n- /demos/pennant-social-demo.mp4\n- /demos/freemydata-demo.mp4\n\nEach loop shows a shipped system: a fail-closed diff gate, a lossless Markdown patcher, an offline litigation desk, a local social queue, and an in-browser export converter.",
+        "x": "Five proof loops are live on Layline Studio: outrigger-protocol, marlinspike, ap-multitool, pennant-social, and freemydata.\n\nhttps://laylinedigital.com/studio/",
+        "bluesky": "Five proof loops are live on Layline Studio: outrigger-protocol, marlinspike, ap-multitool, pennant-social, and freemydata.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
+        "mastodon": "Five proof loops are live on Layline Studio: outrigger-protocol, marlinspike, ap-multitool, pennant-social, and freemydata.\n\nhttps://laylinedigital.com/studio/\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
+        "nostr": "Five proof loops are live on Layline Studio: outrigger-protocol, marlinspike, ap-multitool, pennant-social, and freemydata.\n\nhttps://laylinedigital.com/studio/\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
+        "pinterest": "Five live proof loops on Layline Studio:\n/demos/outrigger-protocol-demo.mp4\n/demos/marlinspike-demo.mp4\n/demos/ap-multitool-demo.mp4\n/demos/pennant-social-demo.mp4\n/demos/freemydata-demo.mp4\n\nhttps://laylinedigital.com/studio/"
+      },
+      "measures": {
+        "linkedin": {
+          "length": 471,
+          "limit": 3000,
+          "unit": "char",
+          "pass": true
+        },
+        "x": {
+          "length": 159,
+          "limit": 280,
+          "unit": "char",
+          "pass": true
+        },
+        "bluesky": {
+          "length": 209,
+          "limit": 300,
+          "unit": "grapheme",
+          "pass": true
+        },
+        "mastodon": {
+          "length": 224,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        },
+        "nostr": {
+          "length": 251,
+          "limit": 1000,
+          "unit": "char",
+          "pass": true
+        },
+        "pinterest": {
+          "length": 226,
+          "limit": 500,
+          "unit": "char",
+          "pass": true
+        }
+      },
+      "proof_loops": [
+        "/demos/outrigger-protocol-demo.mp4",
+        "/demos/marlinspike-demo.mp4",
+        "/demos/ap-multitool-demo.mp4",
+        "/demos/pennant-social-demo.mp4",
+        "/demos/freemydata-demo.mp4"
+      ]
+    }
+  ]
+}
