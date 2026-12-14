@@ -239,6 +239,49 @@ async function main(): Promise<void> {
   assert.ok(found.text.includes('Architect Vault'), found.text);
   assert.strictEqual(found.text.includes('VAULT-PAID-BODY'), false);
 
+  async function postRoot(ip: string, raw: string): Promise<{ status: number; text: string }> {
+    const response = await handleFetch(new Request('https://mcp.alanwoodyard.com/', {
+      method: 'POST',
+      headers: {
+        host: 'mcp.alanwoodyard.com',
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'cf-connecting-ip': ip,
+      },
+      body: raw,
+    }), env);
+    return { status: response.status, text: await response.text() };
+  }
+
+  const rootInitRaw = JSON.stringify({ jsonrpc: '2.0', id: 'root-init', method: 'initialize', params: {} });
+  const rootInit = await postRoot('203.0.113.94', rootInitRaw);
+  assert.strictEqual(rootInit.status, 200, rootInit.text);
+  assert.ok(rootInit.text.includes('"protocolVersion":"2025-06-18"'), rootInit.text);
+  assert.ok(rootInit.text.includes('Layline Digital'), rootInit.text);
+
+  const rootStartRaw = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 'root-start',
+    method: 'tools/call',
+    params: { name: 'start_here', arguments: {} },
+  });
+  const rootStart = await postRoot('203.0.113.95', rootStartRaw);
+  assert.strictEqual(rootStart.status, 200, rootStart.text);
+  assert.ok(rootStart.text.includes('Alan Woodyard'), rootStart.text);
+  assert.ok(rootStart.text.includes('Architect Vault'), rootStart.text);
+  assert.strictEqual(rootStart.text.includes('VAULT-PAID-BODY'), false);
+
+  const rootSearchRaw = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 'root-search',
+    method: 'tools/call',
+    params: { name: 'search', arguments: { query: 'vault' } },
+  });
+  const rootSearch = await postRoot('203.0.113.96', rootSearchRaw);
+  assert.strictEqual(rootSearch.status, 200, rootSearch.text);
+  assert.ok(rootSearch.text.includes('Architect Vault'), rootSearch.text);
+  assert.strictEqual(rootSearch.text.includes('VAULT-PAID-BODY'), false);
+
   const gate = sqlByHandle.get('alanwoodyard');
   assert.ok(gate);
   gate.exec = () => {

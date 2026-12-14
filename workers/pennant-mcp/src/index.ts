@@ -132,9 +132,19 @@ async function cached429(cache: EdgeCache, key: Request, message: string): Promi
 }
 
 function tenantRequest(request: Request, handle: string, body?: string): Request {
+  const parsed = new URL(request.url);
   const headers = new Headers(request.headers);
   headers.set('x-pennant-handle', handle);
-  return new Request(request.url, { method: request.method, headers, body });
+  headers.delete('content-length');
+  headers.delete('transfer-encoding');
+  const init: RequestInit = {
+    method: request.method,
+    headers,
+  };
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    init.body = body ?? '';
+  }
+  return new Request(`https://tenant.internal${parsed.pathname}${parsed.search}`, init);
 }
 
 function internalRequest(handle: string, pathname: string, method = 'POST'): Request {
