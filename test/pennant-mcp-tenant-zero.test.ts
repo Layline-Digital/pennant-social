@@ -302,6 +302,60 @@ async function main(): Promise<void> {
     assert.strictEqual('body' in card, false);
   }
 
+  const refreshNode = new TenantNodeDO({
+    blockConcurrencyWhile: async (fn) => fn(),
+    storage: { sql: cursorStorage('iterable'), deleteAll: async () => undefined },
+  }, { now: () => NOW, INGEST_BEARER: 'ingest-test-token' });
+  assert.strictEqual((await refreshNode.fetch(new Request('https://tenant.internal/internal/usage'))).status, 200);
+  const refreshNote = {
+    id: 'refresh-seed',
+    title: 'Refresh seed note',
+    body: 'Same content on both ingests.',
+    tags: 'seed',
+    visibility: 'public',
+    updatedAt: '2026-11-01T00:00:00.000Z',
+  };
+  async function ingestRefresh(notes: Array<Record<string, string>>): Promise<{ written: Array<{ skipped: boolean; id: string }> }> {
+    const response = await refreshNode.fetch(new Request('https://tenant.internal/api/ingest', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ingest-test-token', 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'pennant-hoist', notes }),
+    }));
+    const text = await response.text();
+    assert.strictEqual(response.status, 200, text);
+    return JSON.parse(text) as { written: Array<{ skipped: boolean; id: string }> };
+  }
+  const staleIngest = await ingestRefresh([{ ...refreshNote, source: 'pennant-hoist' }]);
+  assert.strictEqual(staleIngest.written[0]?.skipped, false);
+  assert.strictEqual(refreshNode.readRow('refresh-seed')?.source, 'pennant-hoist');
+  refreshNode.writeNote({
+    id: 'newer-public',
+    title: 'Newer public note',
+    body: 'A later public note that follows until the stored source is seed.',
+    tags: 'public',
+    visibility: 'public',
+    source: 'social',
+    updatedAt: '2026-12-12T00:00:00.000Z',
+  });
+  assert.strictEqual(refreshNode.listCards()[0]?.id, 'newer-public');
+  const seedIngest = await ingestRefresh([{ ...refreshNote, source: 'seed' }]);
+  assert.strictEqual(seedIngest.written[0]?.skipped, false);
+  assert.strictEqual(seedIngest.written[0]?.id, 'refresh-seed');
+  assert.strictEqual(refreshNode.readRow('refresh-seed')?.source, 'seed');
+  assert.strictEqual(refreshNode.listCards()[0]?.id, 'refresh-seed');
+  const refreshStart = await refreshNode.fetch(new Request('https://tenant.internal/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-pennant-handle': 'alanwoodyard' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'refresh', method: 'tools/call', params: { name: 'start_here', arguments: {} } }),
+  }));
+  const refreshText = await refreshStart.text();
+  assert.strictEqual(refreshStart.status, 200, refreshText);
+  const refreshNotes = (JSON.parse(refreshText) as {
+    result: { structuredContent: { notes: Array<{ id: string }> } };
+  }).result.structuredContent.notes;
+  assert.strictEqual(refreshNotes[0]?.id, 'refresh-seed');
+  assert.deepStrictEqual(refreshNode.listCards().map((card) => card.id), ['refresh-seed', 'newer-public']);
+
   const found = await mcp('203.0.113.92', 'tools/call', { name: 'search', arguments: { query: 'vault' } });
   assert.strictEqual(found.status, 200, found.text);
   assert.ok(found.text.includes('Architect Vault'), found.text);

@@ -328,8 +328,8 @@ export class TenantNodeDO {
     const hash = noteContentHash({ title: input.title, body: input.body, visibility, tags });
     const bytes = utf8ByteLength([input.title, input.body, tags, teaser.teaser, teaser.headings].join('\n'));
     const id = input.id.toLowerCase().replace(/[^a-z0-9._:-]+/g, '-').replace(/^-|-$/g, '').slice(0, 120) || 'note';
-    const existing = rowsOf(this.sql(), 'SELECT content_hash, bytes FROM notes WHERE id = ? LIMIT 20', id);
-    if (existing.length && hashesMatch(String(existing[0].content_hash), hash)) {
+    const existing = rowsOf(this.sql(), 'SELECT content_hash, bytes, source FROM notes WHERE id = ? LIMIT 20', id);
+    if (existing.length && hashesMatch(String(existing[0].content_hash), hash) && String(existing[0].source || '') === input.source) {
       return { skipped: true, id };
     }
     const plan = this.plan();
