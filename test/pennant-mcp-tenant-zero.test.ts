@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { TenantNodeDO, createSqlStorage, type SqlStorage } from '../workers/pennant-mcp/src/durable-object.ts';
-import { handleFetch, type EdgeKv, type McpEnv } from '../workers/pennant-mcp/src/index.ts';
+import { handleFetch, type EdgeCache, type EdgeKv, type McpEnv } from '../workers/pennant-mcp/src/index.ts';
 import { buildTeaser } from '../workers/pennant-mcp/src/guardrails.ts';
 import {
   BRANDS,
@@ -37,6 +37,55 @@ class MemoryKv implements EdgeKv {
   async put(key: string, value: string): Promise<void> {
     this.rows.set(key, value);
   }
+}
+
+class MemoryCache implements EdgeCache {
+  readonly rows = new Map<string, { status: number; headers: [string, string][]; body: string }>();
+  async match(request: Request): Promise<Response | undefined> {
+    const hit = this.rows.get(request.url);
+    if (!hit) return undefined;
+    return new Response(hit.body, { status: hit.status, headers: hit.headers });
+  }
+  async put(request: Request, response: Response): Promise<void> {
+    const body = await response.clone().text();
+    this.rows.set(request.url, { status: response.status, headers: [...response.headers.entries()], body });
+  }
+  async delete(request: Request): Promise<boolean> {
+    return this.rows.delete(request.url);
+  }
+}
+
+function cachedTenantEnv(): { env: McpEnv; cache: MemoryCache } {
+  const cache = new MemoryCache();
+  const nodes = new Map<string, TenantNodeDO>();
+  const env = {
+    MCP_EDGE_QUOTA: new MemoryKv(),
+    MCP_BACKUPS: { async put() { return undefined; } },
+    EDGE_CACHE: cache,
+    INGEST_BEARER: 'ingest-test-token',
+    MACAROON_SECRET: 'macaroon-test-secret',
+    now: () => NOW,
+  } as McpEnv;
+  env.TENANT_NODE = {
+    idFromName(name: string) { return { name, toString: () => name }; },
+    get(id) {
+      return {
+        fetch: async (request: Request) => {
+          const key = id.toString();
+          let node = nodes.get(key);
+          if (!node) {
+            node = new TenantNodeDO({
+              blockConcurrencyWhile: async (fn) => fn(),
+              storage: { sql: createSqlStorage(new DatabaseSync(':memory:')), deleteAll: async () => undefined },
+            }, env);
+            nodes.set(key, node);
+          }
+          return node.fetch(request);
+        },
+      };
+    },
+  };
+  return { env, cache };
 }
 
 function cursorStorage(shape: 'iterable' | 'toArray'): SqlStorage {
@@ -471,6 +520,75 @@ async function main(): Promise<void> {
     assert.strictEqual(page.includes('\u2014'), false);
     assert.strictEqual(page.includes(['pages', '.dev'].join('')), false);
   }
+
+  const bust = cachedTenantEnv();
+  const startHereBody = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 'empty-start',
+    method: 'tools/call',
+    params: { name: 'start_here', arguments: {} },
+  });
+  const emptyStart = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+    method: 'POST',
+    headers: {
+      host: 'mcp.alanwoodyard.com',
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'cf-connecting-ip': '203.0.113.120',
+    },
+    body: startHereBody,
+  }), bust.env);
+  const emptyText = await emptyStart.text();
+  assert.strictEqual(emptyStart.status, 200, emptyText);
+  const emptyNotes = (JSON.parse(emptyText) as {
+    result: { structuredContent: { notes: unknown[] } };
+  }).result.structuredContent.notes;
+  assert.deepStrictEqual(emptyNotes, []);
+  const cacheKey = 'https://mcp.alanwoodyard.com/__cache/start_here';
+  const cachedEmpty = bust.cache.rows.get(cacheKey);
+  assert.ok(cachedEmpty);
+  assert.ok(cachedEmpty.body.includes('"notes":[]'));
+
+  const ingested = await handleFetch(new Request('https://mcp.alanwoodyard.com/api/ingest', {
+    method: 'POST',
+    headers: {
+      host: 'mcp.alanwoodyard.com',
+      authorization: 'Bearer ingest-test-token',
+      'content-type': 'application/json',
+      'cf-connecting-ip': '203.0.113.121',
+    },
+    body: JSON.stringify({
+      source: 'pennant-hoist',
+      handle: 'alanwoodyard',
+      notes: [{
+        id: 'fresh-public-note',
+        title: 'Fresh public note',
+        body: 'A public note written after the empty cache.',
+        tags: 'public',
+        visibility: 'public',
+      }],
+    }),
+  }), bust.env);
+  assert.strictEqual(ingested.status, 200, await ingested.text());
+  assert.strictEqual(bust.cache.rows.has(cacheKey), false);
+
+  const freshStart = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+    method: 'POST',
+    headers: {
+      host: 'mcp.alanwoodyard.com',
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'cf-connecting-ip': '203.0.113.122',
+    },
+    body: startHereBody,
+  }), bust.env);
+  const freshText = await freshStart.text();
+  assert.strictEqual(freshStart.status, 200, freshText);
+  const freshNotes = (JSON.parse(freshText) as {
+    result: { structuredContent: { notes: Array<{ id: string }> } };
+  }).result.structuredContent.notes;
+  assert.ok(freshNotes.some((card) => card.id === 'fresh-public-note'), freshText);
+  assert.strictEqual(freshText.includes('"notes":[]'), false);
 
   console.log('[+] Pennant MCP tenant zero passed');
 }
