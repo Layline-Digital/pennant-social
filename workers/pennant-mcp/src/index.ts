@@ -33,6 +33,7 @@ export interface EdgeKv {
 export interface EdgeCache {
   match(request: Request): Promise<Response | undefined>;
   put(request: Request, response: Response): Promise<void>;
+  delete?(request: Request): Promise<boolean>;
 }
 
 export interface R2BucketLike {
@@ -221,7 +222,11 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
         await env.MCP_EDGE_QUOTA.put(`plan:${handle}`, push.plan);
       }
       await rememberTenant(env, handle);
-      return forward(env, handle, tenantRequest(request, handle, raw));
+      const response = await forward(env, handle, tenantRequest(request, handle, raw));
+      if (response.ok && cache.delete) {
+        await cache.delete(new Request(`${origin}/__cache/start_here`));
+      }
+      return response;
     }
     const raw = await request.text();
     let payload: unknown = null;
