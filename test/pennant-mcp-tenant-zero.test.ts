@@ -708,15 +708,11 @@ async function main(): Promise<void> {
   assert.strictEqual(rejected.includes('VAULT-PAID-BODY'), false);
 
   const showpiece = renderShowpiece('https://mcp.alanwoodyard.com');
-  assert.ok(showpiece.includes('id="copy-claude"'));
-  assert.ok(showpiece.includes('id="copy-cursor"'));
-  assert.ok(showpiece.includes('id="copy-chatgpt"'));
-  assert.ok(showpiece.includes('id="rpc-form"'));
-  assert.ok(showpiece.includes('id="waitlist-form"'));
-  assert.ok(showpiece.includes('id="leave-form"'));
-  assert.ok(showpiece.includes('https://mcp.alanwoodyard.com/mcp'));
+  assert.ok(showpiece.includes('https://mcp.alanwoodyard.com'));
+  assert.ok(showpiece.includes('mcpServers'));
+  assert.ok(showpiece.includes('Claude and Cursor'));
   assert.ok(showpiece.includes('Alan Woodyard'));
-  assert.ok(showpiece.includes('Layline Digital'));
+  assert.strictEqual(showpiece.toLowerCase().includes('meridian'), false);
   assert.strictEqual(showpiece.includes('console.'), false);
   assert.strictEqual(showpiece.includes('\u2014'), false);
   const shown = await handleFetch(new Request('https://mcp.alanwoodyard.com/', {
@@ -724,8 +720,8 @@ async function main(): Promise<void> {
   }), launch.env);
   const shownText = await shown.text();
   assert.strictEqual(shown.status, 200, shownText);
-  assert.ok(shownText.includes('id="copy-claude"'));
-  assert.ok(shownText.includes('id="leave-form"'));
+  assert.ok(shownText.includes('id="endpoint"'));
+  assert.ok(shownText.includes('id="mcp-config"'));
 
   const badWait = await handleFetch(new Request('https://mcp.alanwoodyard.com/api/waitlist', {
     method: 'POST',

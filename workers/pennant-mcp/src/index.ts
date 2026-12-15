@@ -50,11 +50,16 @@ export interface DurableNamespace {
   get(id: DurableId): { fetch(request: Request): Promise<Response> };
 }
 
+export interface AssetBinding {
+  fetch(request: Request): Promise<Response>;
+}
+
 export interface McpEnv {
   TENANT_NODE: DurableNamespace;
   MCP_BACKUPS: R2BucketLike;
   MCP_EDGE_QUOTA: EdgeKv;
   EDGE_CACHE?: EdgeCache;
+  ASSETS?: AssetBinding;
   INGEST_BEARER?: string;
   SUPPORTER_PUBKEY?: string;
   MACAROON_SECRET?: string;
@@ -323,13 +328,22 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
 
   const cache = pickCache(env);
   const origin = `https://${host.split(':')[0]}`;
-  if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/.well-known/mcp.json' || url.pathname === '/llms.txt')) {
-    const accept = request.headers.get('accept') || '';
-    const kind = url.pathname === '/' && accept.includes('text/html') ? 'html' : 'json';
+  if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/og-alan-mcp-1200x630.png') {
+    return ogCard(request, env);
+  }
+  const discoveryGet = request.method === 'GET' && (url.pathname === '/' || url.pathname === '/.well-known/mcp.json' || url.pathname === '/llms.txt');
+  const documentHead = request.method === 'HEAD' && url.pathname === '/';
+  if (discoveryGet || documentHead) {
+    const kind = url.pathname === '/' && wantsHtmlLanding(request) ? 'html' : 'json';
     const cacheKey = new Request(`${origin}${url.pathname}?view=${kind}`);
-    const hit = await cache.match(cacheKey);
-    if (hit) return hit;
+    if (request.method === 'GET') {
+      const hit = await cache.match(cacheKey);
+      if (hit) return hit;
+    }
     const response = discovery(url.pathname, kind, origin, handle);
+    if (request.method === 'HEAD') {
+      return new Response(null, { status: response.status, headers: response.headers });
+    }
     await cache.put(cacheKey, response.clone());
     return response;
   }
@@ -411,6 +425,55 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
   }
 
   return json({ error: 'not found' }, 404);
+}
+
+function wantsHtmlLanding(request: Request): boolean {
+  const accept = (request.headers.get('accept') || '').toLowerCase();
+  if (accept.includes('text/event-stream')) return false;
+  if (accept.includes('text/html')) return true;
+  if (accept.includes('application/json')) return false;
+  return isBrowserOrBot(request);
+}
+
+function isBrowserOrBot(request: Request): boolean {
+  const dest = (request.headers.get('sec-fetch-dest') || '').toLowerCase();
+  const mode = (request.headers.get('sec-fetch-mode') || '').toLowerCase();
+  if (dest === 'document' || mode === 'navigate') return true;
+  const ua = (request.headers.get('user-agent') || '').toLowerCase();
+  if (!ua) return false;
+  return /mozilla|chrome|safari|firefox|edg\/|opera|bot|crawler|spider|preview|facebookexternalhit|twitterbot|linkedinbot|slackbot|discordbot|whatsapp|telegrambot|embedly|iframely|googlebot|bingbot|duckduckbot|applebot|pinterest|redditbot/.test(ua);
+}
+
+async function ogCard(request: Request, env: McpEnv): Promise<Response> {
+  const bytes = await ogBytes(request, env);
+  if (!bytes) return json({ error: 'not found' }, 404);
+  const headers = new Headers();
+  headers.set('content-type', 'image/png');
+  headers.set('cache-control', 'public, max-age=86400');
+  headers.set('x-content-type-options', 'nosniff');
+  headers.set('content-length', String(bytes.byteLength));
+  if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
+  return new Response(bytes, { status: 200, headers });
+}
+
+async function ogBytes(request: Request, env: McpEnv): Promise<Uint8Array | null> {
+  if (env.ASSETS) {
+    const assetUrl = new URL(request.url);
+    assetUrl.pathname = '/og-alan-mcp-1200x630.png';
+    assetUrl.search = '';
+    const asset = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: 'GET' }));
+    if (asset.ok) return new Uint8Array(await asset.arrayBuffer());
+  }
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const { dirname, join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const file = join(dirname(fileURLToPath(import.meta.url)), '../public/og-alan-mcp-1200x630.png');
+    return new Uint8Array(await readFile(file));
+  } catch {
+    // The public file is absent on the Workers runtime. The assets binding is the deployed copy.
+    return null;
+  }
 }
 
 function discovery(pathname: string, kind: string, origin: string, handle: string): Response {

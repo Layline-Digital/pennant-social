@@ -9,6 +9,11 @@ compatibility_date = "2026-12-13"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 
+# The OG card is a static file. A matching path is served before the worker.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
 [observability]
 enabled = true
 
