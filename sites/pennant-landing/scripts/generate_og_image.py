@@ -20,6 +20,8 @@ SCALE = 2
 OUTPUTS = [
     ROOT / "sites" / "pennant-landing" / "og-image.png",
     ROOT / "sites" / "pennant-landing" / "dist" / "og-image.png",
+    ROOT / "sites" / "pennant-landing" / "mcp" / "og-image.png",
+    ROOT / "sites" / "pennant-landing" / "dist" / "mcp" / "og-image.png",
     ROOT / "apps" / "hoist-web" / "og-image.png",
     ROOT / "apps" / "hoist-web" / "dist" / "assets" / "og-image.png",
 ]

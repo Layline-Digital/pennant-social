@@ -518,6 +518,17 @@ async function main(): Promise<void> {
   const distLanding = fs.readFileSync(path.join(root, 'sites/pennant-landing/dist/index.html'), 'utf8');
   const pricing = fs.readFileSync(path.join(root, 'sites/pennant-landing/mcp/index.html'), 'utf8');
   const distPricing = fs.readFileSync(path.join(root, 'sites/pennant-landing/dist/mcp/index.html'), 'utf8');
+  for (const rel of [
+    'sites/pennant-landing/og-image.png',
+    'sites/pennant-landing/dist/og-image.png',
+    'sites/pennant-landing/mcp/og-image.png',
+    'sites/pennant-landing/dist/mcp/og-image.png',
+  ]) {
+    const bytes = fs.readFileSync(path.join(root, rel));
+    assert.strictEqual(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', rel);
+    assert.strictEqual(bytes.readUInt32BE(16), 1200, rel);
+    assert.strictEqual(bytes.readUInt32BE(20), 630, rel);
+  }
   assert.ok(landing.includes('href="/mcp"'));
   assert.ok(distLanding.includes('href="/mcp"'));
   assert.ok(landing.includes('Studio ($49/yr)'));
@@ -542,6 +553,13 @@ async function main(): Promise<void> {
     assert.ok(page.includes('5 nodes'));
     assert.ok(page.includes('Fee 4%'));
     assert.strictEqual(page.includes('\u2014'), false);
+    assert.strictEqual(page.includes('\u2013'), false);
+    assert.ok(page.includes('<meta property="og:image" content="https://pennant.laylinedigital.com/og-image.png" />'));
+    assert.ok(page.includes('<meta property="og:image:type" content="image/png" />'));
+    assert.ok(page.includes('<meta property="og:image:width" content="1200" />'));
+    assert.ok(page.includes('<meta property="og:image:height" content="630" />'));
+    assert.ok(page.includes('<meta property="og:image:alt" content="Pennant MCP hosted tenant nodes by Alan Woodyard" />'));
+    assert.ok(page.includes('<meta name="twitter:image" content="https://pennant.laylinedigital.com/og-image.png" />'));
     assert.strictEqual(page.includes(['pages', '.dev'].join('')), false);
     const skus = [
       ['mcp-solo-month', 'mcp-solo', 'month', 'Checkout $9/mo'],
