@@ -13,7 +13,172 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+const ALAN_NODE_ORIGIN = 'https://mcp.alanwoodyard.com';
+const ALAN_NODE_TITLE = 'Alan Woodyard: Live Engineering MCP Node';
+const ALAN_NODE_DESCRIPTION = 'Public engineering notes and tools on a live MCP node. Paste the endpoint into Claude or Cursor and call it over Streamable HTTP JSON-RPC.';
+
+export function renderAlanNodePage(): string {
+  const config = JSON.stringify({
+    mcpServers: {
+      alanwoodyard: { url: ALAN_NODE_ORIGIN },
+    },
+  }, null, 2);
+  const safeConfig = escapeHtml(config);
+  const endpoint = escapeHtml(ALAN_NODE_ORIGIN);
+  const image = `${ALAN_NODE_ORIGIN}/og-alan-mcp-1200x630.png`;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${ALAN_NODE_TITLE}</title>
+  <meta name="description" content="${ALAN_NODE_DESCRIPTION}" />
+  <meta name="author" content="Alan Woodyard" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="${ALAN_NODE_ORIGIN}/" />
+  <meta property="og:title" content="${ALAN_NODE_TITLE}" />
+  <meta property="og:description" content="${ALAN_NODE_DESCRIPTION}" />
+  <meta property="og:image" content="${image}" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${ALAN_NODE_TITLE}" />
+  <meta name="twitter:description" content="${ALAN_NODE_DESCRIPTION}" />
+  <meta name="twitter:image" content="${image}" />
+  <style>
+    :root {
+      --ground: #080B0E;
+      --paper: #F5F3EC;
+      --slate: #304C64;
+      --teal: #26788E;
+      --rust: #E2480C;
+      --sans: "Inter Variable", "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--ground);
+      color: var(--paper);
+      font-family: var(--sans);
+      line-height: 1.5;
+    }
+    main {
+      width: min(760px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 48px 0 64px;
+      border-left: 8px solid var(--rust);
+      padding-left: 28px;
+    }
+    .kicker {
+      margin: 0 0 12px;
+      color: var(--teal);
+      font-family: var(--mono);
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(32px, 5vw, 44px);
+      line-height: 1.15;
+      font-weight: 600;
+    }
+    .lede { margin: 16px 0 0; max-width: 62ch; color: var(--paper); }
+    section { margin-top: 32px; }
+    h2 {
+      margin: 0 0 10px;
+      font-family: var(--mono);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--teal);
+    }
+    input, pre {
+      width: 100%;
+      margin: 0;
+      background: var(--ground);
+      color: var(--paper);
+      border: 1px solid var(--slate);
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 14px;
+    }
+    input { padding: 12px 14px; }
+    pre { padding: 14px; overflow: auto; }
+    button {
+      margin-top: 10px;
+      background: var(--slate);
+      color: var(--paper);
+      border: 0;
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 10px 14px;
+      cursor: pointer;
+    }
+    button:hover { background: var(--teal); }
+    footer {
+      margin-top: 40px;
+      padding-top: 16px;
+      border-top: 1px solid var(--teal);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="kicker">MCP endpoint</p>
+    <h1>${ALAN_NODE_TITLE}</h1>
+    <p class="lede">${ALAN_NODE_DESCRIPTION}</p>
+    <section>
+      <h2>Endpoint</h2>
+      <input id="endpoint" readonly value="${endpoint}" />
+      <button type="button" id="copy-endpoint">Copy endpoint</button>
+    </section>
+    <section>
+      <h2>Claude and Cursor</h2>
+      <p>Paste this snippet into the Claude or Cursor MCP config.</p>
+      <pre id="mcp-config">${safeConfig}</pre>
+      <button type="button" id="copy-config">Copy config</button>
+    </section>
+    <footer>Alan Woodyard</footer>
+  </main>
+  <script>
+    function copyFrom(id, button) {
+      var node = document.getElementById(id);
+      var text = '';
+      if (!node) return;
+      text = node.value || node.textContent || '';
+      function mark() {
+        button.textContent = 'Copied';
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(mark);
+        return;
+      }
+      var area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+      mark();
+    }
+    var endpointButton = document.getElementById('copy-endpoint');
+    var configButton = document.getElementById('copy-config');
+    if (endpointButton) endpointButton.addEventListener('click', function () { copyFrom('endpoint', endpointButton); });
+    if (configButton) configButton.addEventListener('click', function () { copyFrom('mcp-config', configButton); });
+  </script>
+</body>
+</html>`;
+}
+
 export function renderShowpiece(origin: string): string {
+  if (origin === ALAN_NODE_ORIGIN) return renderAlanNodePage();
   const mcp = `${origin}/mcp`;
   const claude = JSON.stringify({ mcpServers: { pennant: { url: mcp } } }, null, 2);
   const cursor = JSON.stringify({ mcpServers: { pennant: { url: mcp } } }, null, 2);

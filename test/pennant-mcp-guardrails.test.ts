@@ -252,11 +252,10 @@ async function main(): Promise<void> {
   assert.strictEqual(again.text, discovery.text);
   assert.strictEqual(edge.wakes.n, 0);
   const html = await send(edge.env, 'https://mcp.alanwoodyard.com/', { headers: { host: 'mcp.alanwoodyard.com', accept: 'text/html' } });
-  assert.ok(html.text.includes('For Humans + For Agents'));
-  assert.ok(html.text.includes('Copy Claude JSON'));
-  assert.ok(html.text.includes('Copy Cursor JSON'));
-  assert.ok(html.text.includes('Copy ChatGPT JSON'));
-  assert.ok(html.text.includes('id="rpc-form"'));
+  assert.ok(html.text.includes('Alan Woodyard: Live Engineering MCP Node'));
+  assert.ok(html.text.includes('https://mcp.alanwoodyard.com'));
+  assert.ok(html.text.includes('mcpServers'));
+  assert.ok(html.text.includes('Claude and Cursor'));
   assert.strictEqual(edge.wakes.n, 0);
   const llms = await send(edge.env, 'https://mcp.alanwoodyard.com/llms.txt', { headers: { host: 'mcp.alanwoodyard.com' } });
   assert.ok(llms.text.includes('askmyclanker/0.1'));
