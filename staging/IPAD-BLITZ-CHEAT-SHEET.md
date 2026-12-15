@@ -5,13 +5,14 @@ Broadcast account: `pennant`
 Paste these blocks by hand. Do not run a live broadcast from this sheet.
 Bluesky, Mastodon, and Nostr blocks already include the pennant attribution line. Pass `short_body` to `Publish-FleetBroadcast.ps1 -Message` so the script adds that line once.
 Slots marked `HELD_VISUAL_QA` stay held until the MP4 is reviewed.
-alanwoodyard.photo is its own card. This sheet has no SeeWhatSticks post.
+alanwoodyard.photo is not in this queue. PENNANT-MCP-02 keeps the Dec 16 slot. This sheet has no SeeWhatSticks post.
 The pack has no galley-named image. GALLEY-01 uses the verified Bosun Tools card `bosun-pkm-tools-og-card-1200x630.png`.
+BLITZ-01 and PENNANT-MCP-01 both sit on 2026-12-15 at 09:30 CT.
 
 ## BLITZ-01
 
 - Post ID: BLITZ-01
-- When: 2026-12-14T09:30:00-06:00
+- When: 2026-12-15T09:30:00-06:00
 - Status: HELD_VISUAL_QA
 - Brand: layline-digital
 - Pretty URL: https://laylinedigital.com/studio/
@@ -136,76 +137,6 @@ via nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Ala
 Turn podcast transcript tags into timestamp search on a hosted MCP node. Pennant MCP signs answers with Ed25519 and passes L402 boostagrams with a 0% cut.
 
 https://pennant.laylinedigital.com/mcp
-```
-
-## BLITZ-02
-
-- Post ID: BLITZ-02
-- When: 2026-12-16T09:30:00-06:00
-- Status: READY_FOR_SIGN_OFF
-- Brand: alanwoodyard-photo
-- Pretty URL: https://alanwoodyard.photo/
-- Exact Asset Filename: AlanWoodyard-Photo-og-card-1200x630.png
-
-### LinkedIn
-
-```text
-Physical holiday print shipping windows have closed, so I packaged the exact color and monochrome profiles I use on my coastal and architectural field shoots for instant download.
-
-The AW Signature Grading Suite ships direct from alanwoodyard.photo with zero shipping delays:
-- Desktop Lightroom / ACR Pack ($24): 10 .xmp presets plus a 1-page calibration guide.
-- Complete Cross-Platform Bundle ($39): 10 desktop .xmp presets, 10 Lightroom Mobile .dng reference profiles, and 10 33-point .cube 3D LUTs for DaVinci Resolve, Premiere Pro, and Final Cut.
-- Monochrome and Grain Finishing Kit ($12): 4 silver-halide B&W .xmp presets and matching .cube LUTs.
-
-Every profile is tuned for clean highlight roll-off and natural skin tones without clipped skies or crushed shadows.
-
-Direct download: https://alanwoodyard.photo/
-```
-
-### X
-
-```text
-Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.
-
-https://alanwoodyard.photo/
-```
-
-### Bluesky
-
-```text
-Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.
-
-https://alanwoodyard.photo/
-
-via @pennant.laylinedigital.com by Alan Woodyard
-```
-
-### Mastodon
-
-```text
-Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.
-
-https://alanwoodyard.photo/
-
-via @pennant@social.pennant.laylinedigital.com by Alan Woodyard
-```
-
-### Nostr
-
-```text
-Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.
-
-https://alanwoodyard.photo/
-
-via nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard
-```
-
-### Pinterest
-
-```text
-Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.
-
-https://alanwoodyard.photo/
 ```
 
 ## PENNANT-MCP-02
@@ -1008,4 +939,3 @@ Five live proof loops on Layline Studio:
 
 https://laylinedigital.com/studio/
 ```
-

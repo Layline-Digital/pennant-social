@@ -38,7 +38,7 @@
   "sources": [
     {
       "file": "fleet-social-blitz-2026-12.json",
-      "note": "File was not on disk. BLITZ-01 through BLITZ-08 are the unused Dec 13 drafts, all included."
+      "note": "File was not on disk. BLITZ-01 moved from Dec 14 to Dec 15. BLITZ-02 (alanwoodyard.photo) was dropped so Dec 16 stays with PENNANT-MCP-02. BLITZ-03 through BLITZ-08 remain."
     },
     {
       "file": "pennant-mcp-launch-2026-12.json",
@@ -49,7 +49,7 @@
   "entries": [
     {
       "slot_id": "BLITZ-01",
-      "scheduled_ct": "2026-12-14T09:30:00-06:00",
+      "scheduled_ct": "2026-12-15T09:30:00-06:00",
       "profile_id": "pennant",
       "brand_account": "layline-digital",
       "product": "outrigger-protocol",
@@ -112,77 +112,6 @@
         },
         "pinterest": {
           "length": 228,
-          "limit": 500,
-          "unit": "char",
-          "pass": true
-        }
-      }
-    },
-    {
-      "slot_id": "BLITZ-02",
-      "scheduled_ct": "2026-12-16T09:30:00-06:00",
-      "profile_id": "pennant",
-      "brand_account": "alanwoodyard-photo",
-      "product": "aw-signature-digital-presets",
-      "status": "READY_FOR_SIGN_OFF",
-      "source_queue": "fleet-social-blitz-2026-12.json",
-      "asset": "AlanWoodyard-Photo-og-card-1200x630.png",
-      "asset_rel": "01-brand-assets/AlanWoodyard-Photo/AlanWoodyard-Photo-og-card-1200x630.png",
-      "media_path": "C:\\dev\\staging\\ipad-blitz-pack\\01-brand-assets\\AlanWoodyard-Photo\\AlanWoodyard-Photo-og-card-1200x630.png",
-      "media_sha256": "2150fdcd32468c8e4291bf4f77846f28fbd51d31583dd0dd37a7d24ffb1cfc4d",
-      "showcase_url": "https://alanwoodyard.photo/",
-      "pretty_url": "https://alanwoodyard.photo/",
-      "networks": [
-        "linkedin",
-        "x",
-        "bluesky",
-        "mastodon",
-        "nostr",
-        "pinterest"
-      ],
-      "short_body": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/",
-      "linkedin_body": "Physical holiday print shipping windows have closed, so I packaged the exact color and monochrome profiles I use on my coastal and architectural field shoots for instant download.\n\nThe AW Signature Grading Suite ships direct from alanwoodyard.photo with zero shipping delays:\n- Desktop Lightroom / ACR Pack ($24): 10 .xmp presets plus a 1-page calibration guide.\n- Complete Cross-Platform Bundle ($39): 10 desktop .xmp presets, 10 Lightroom Mobile .dng reference profiles, and 10 33-point .cube 3D LUTs for DaVinci Resolve, Premiere Pro, and Final Cut.\n- Monochrome and Grain Finishing Kit ($12): 4 silver-halide B&W .xmp presets and matching .cube LUTs.\n\nEvery profile is tuned for clean highlight roll-off and natural skin tones without clipped skies or crushed shadows.\n\nDirect download: https://alanwoodyard.photo/",
-      "copy": {
-        "linkedin": "Physical holiday print shipping windows have closed, so I packaged the exact color and monochrome profiles I use on my coastal and architectural field shoots for instant download.\n\nThe AW Signature Grading Suite ships direct from alanwoodyard.photo with zero shipping delays:\n- Desktop Lightroom / ACR Pack ($24): 10 .xmp presets plus a 1-page calibration guide.\n- Complete Cross-Platform Bundle ($39): 10 desktop .xmp presets, 10 Lightroom Mobile .dng reference profiles, and 10 33-point .cube 3D LUTs for DaVinci Resolve, Premiere Pro, and Final Cut.\n- Monochrome and Grain Finishing Kit ($12): 4 silver-halide B&W .xmp presets and matching .cube LUTs.\n\nEvery profile is tuned for clean highlight roll-off and natural skin tones without clipped skies or crushed shadows.\n\nDirect download: https://alanwoodyard.photo/",
-        "x": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/",
-        "bluesky": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/\n\nvia @pennant.laylinedigital.com by Alan Woodyard",
-        "mastodon": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/\n\nvia @pennant@social.pennant.laylinedigital.com by Alan Woodyard",
-        "nostr": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/\n\nvia nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard",
-        "pinterest": "Print shipping has closed. The AW Signature packs download now: Desktop Lightroom $24, cross-platform bundle $39, monochrome grain kit $12.\n\nhttps://alanwoodyard.photo/"
-      },
-      "measures": {
-        "linkedin": {
-          "length": 818,
-          "limit": 3000,
-          "unit": "char",
-          "pass": true
-        },
-        "x": {
-          "length": 168,
-          "limit": 280,
-          "unit": "char",
-          "pass": true
-        },
-        "bluesky": {
-          "length": 218,
-          "limit": 300,
-          "unit": "grapheme",
-          "pass": true
-        },
-        "mastodon": {
-          "length": 233,
-          "limit": 500,
-          "unit": "char",
-          "pass": true
-        },
-        "nostr": {
-          "length": 260,
-          "limit": 1000,
-          "unit": "char",
-          "pass": true
-        },
-        "pinterest": {
-          "length": 168,
           "limit": 500,
           "unit": "char",
           "pass": true
