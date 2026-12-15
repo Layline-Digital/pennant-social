@@ -3,5 +3,8 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Pennant hosted MCP tenant nodes by Layline Digital"
+  "description": "Pennant hosted MCP tenant nodes by Layline Digital",
+  "scripts": {
+    "test": "node test/inbox-queue.test.ts && node test/og-card.test.ts"
+  }
 }

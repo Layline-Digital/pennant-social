@@ -27,6 +27,18 @@ export function renderShowpiece(origin: string): string {
   <title>Pennant MCP</title>
   <meta name="description" content="For Humans + For Agents. Pennant MCP by Layline Digital." />
   <meta name="author" content="Alan Woodyard" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://mcp.alanwoodyard.com/" />
+  <meta property="og:title" content="Pennant MCP" />
+  <meta property="og:description" content="For Humans + For Agents. Pennant MCP by Layline Digital." />
+  <meta property="og:image" content="https://pennant.laylinedigital.com/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Pennant MCP" />
+  <meta name="twitter:description" content="For Humans + For Agents. Pennant MCP by Layline Digital." />
+  <meta name="twitter:image" content="https://pennant.laylinedigital.com/og-image.png" />
   <style>
     :root {
       --bg: #0b0d11;
