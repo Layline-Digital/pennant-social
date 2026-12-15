@@ -202,6 +202,16 @@ function migrate(sql: SqlStorage): void {
   for (const statement of statements) sql.exec(statement);
 }
 
+interface InboxNote {
+  id: string;
+  author: string;
+  body: string;
+  paid: number;
+  amount_cents: number;
+  created_at: string;
+  alerted: number;
+}
+
 interface NoteRow {
   id: string;
   title: string;
@@ -403,6 +413,22 @@ export class TenantNodeDO {
     }
   }
 
+  listInbox(): InboxNote[] {
+    const found = rowsOf(
+      this.sql(),
+      'SELECT id, author, body, paid, amount_cents, created_at, alerted FROM inbox_notes ORDER BY created_at ASC LIMIT 20',
+    );
+    return found.map((row) => ({
+      id: String(row.id),
+      author: String(row.author),
+      body: String(row.body),
+      paid: Number(row.paid),
+      amount_cents: Number(row.amount_cents),
+      created_at: String(row.created_at),
+      alerted: Number(row.alerted),
+    }));
+  }
+
   listCards(): PublicCard[] {
     const found = rowsOf(
       this.sql(),
@@ -507,6 +533,13 @@ export class TenantNodeDO {
         });
         const written = imported.notes.map((note) => this.writeNote(note));
         return Response.json({ ok: true, written, ran: imported.ran });
+      }
+      if (request.method === 'GET' && url.pathname === '/v1/inbox') {
+        const presented = bearer(request.headers.get('authorization'));
+        if (!timingToken(presented, this.env.INGEST_BEARER)) {
+          return Response.json({ ok: false, error: 'bearer required' }, { status: 401 });
+        }
+        return Response.json({ ok: true, handle, notes: this.listInbox() });
       }
       if (request.method === 'POST' && url.pathname === '/api/ingest') {
         const presented = bearer(request.headers.get('authorization'));
