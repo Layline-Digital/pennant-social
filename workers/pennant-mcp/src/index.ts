@@ -389,6 +389,13 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     return finish(request, response);
   }
 
+  if (request.method === 'GET' && url.pathname === '/v1/inbox') {
+    if (!timingToken(bearer(request.headers.get('authorization')), env.INGEST_BEARER)) {
+      return json({ error: 'bearer required' }, 401);
+    }
+    return finish(request, await forward(env, handle, tenantRequest(request, handle)));
+  }
+
   if (request.method === 'GET' && url.pathname === '/start_here') {
     const cacheKey = new Request(`${origin}/__cache/start_here`);
     const hit = await cache.match(cacheKey);
