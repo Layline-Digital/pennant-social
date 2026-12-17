@@ -11,23 +11,36 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   IMPORT_MAX_BYTES,
   IMPORT_TIMEOUT_MS,
+  sha256Hex,
 } from '../workers/pennant-mcp/src/guardrails.ts';
 import { TenantNodeDO, createSqlStorage } from '../workers/pennant-mcp/src/durable-object.ts';
 import {
   blueskyFeedUrl,
+  chunkTranscriptCues,
   clampDelayHours,
   fetchPublic,
+  fetchYoutubeCaptions,
   githubReadmeUrl,
   githubVisible,
   ingestMarkdownZip,
+  ingestNotionZip,
+  ingestObsidianZip,
+  nostrEventsUrl,
   notesFromHoistPush,
+  npubToHex,
   parseBlueskyFeed,
+  parseEvernote,
   parseFeed,
   parseGithub,
+  parseJsonFeed,
+  parseLinkedInArchive,
   parseMastodon,
   parseNostr,
   parsePodcast,
+  parseTranscriptCues,
   parseTranscriptTimestamps,
+  parseTwitterArchive,
+  parseWordpressPosts,
   runImport,
   runOnboardSources,
   type ImportSourceState,
@@ -316,6 +329,249 @@ async function main(): Promise<void> {
   const foundText = await found.text();
   assert.ok(foundText.includes('GITHUBWORD'), foundText);
   assert.strictEqual(foundText.includes('MARKDOWNWORD'), false);
+
+  assert.strictEqual(imported.sources.length, 4);
+  assert.ok(imported.sources.every((item) => item.status === 'imported' && item.count >= 1));
+
+  const medium = parseFeed('<rss><channel><link>https://medium.com/feed/@ada</link><item><title>Medium title</title><description>Medium body</description></item></channel></rss>', 'rss');
+  assert.strictEqual(medium[0].source, 'medium');
+  assert.ok(medium[0].body.includes('Medium body'));
+  const wordpressRss = parseFeed('<rss><channel><generator>https://wordpress.org/?v=6.4</generator><item><title>WP rss</title><description>From WordPress</description></item></channel></rss>', 'rss');
+  assert.strictEqual(wordpressRss[0].source, 'wordpress');
+  const posts = parseWordpressPosts(JSON.stringify([{ id: 3, date: '2026-12-01T00:00:00', link: 'https://example.com/wp', title: { rendered: 'WP title' }, content: { rendered: '<p>WP body</p>' } }]));
+  assert.strictEqual(posts[0].source, 'wordpress');
+  assert.ok(posts[0].body.includes('WP body'));
+  assert.strictEqual(posts[0].body.includes('<p>'), false);
+  const jsonFeed = parseJsonFeed(JSON.stringify({ version: 'https://jsonfeed.org/version/1', items: [{ id: '1', title: 'JSON item', content_text: 'JSON body', date_published: '2026-12-01T00:00:00Z', tags: ['deck'] }] }), 'jsonfeed');
+  assert.strictEqual(jsonFeed[0].title, 'JSON item');
+  assert.strictEqual(jsonFeed[0].source, 'jsonfeed');
+
+  const srt = '1\n00:00:01,000 --> 00:00:04,000\nIntro line\n\n2\n00:01:02,500 --> 00:01:06,000\nTopic line\n';
+  const srtCues = parseTranscriptCues(srt);
+  assert.strictEqual(srtCues[0].start, '00:00:01.000');
+  assert.strictEqual(srtCues[0].end, '00:00:04.000');
+  assert.strictEqual(srtCues[1].text, 'Topic line');
+  const srtChunks = chunkTranscriptCues(srtCues, 24);
+  assert.ok(srtChunks.length >= 2);
+  assert.ok(srtChunks[0].end);
+  const vttCues = parseTranscriptCues('WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nHello vtt\n');
+  assert.strictEqual(vttCues[0].text, 'Hello vtt');
+  assert.strictEqual(vttCues[0].end, '00:00:04.000');
+  const jsonCues = parseTranscriptCues(JSON.stringify({ segments: [{ startTime: 1, endTime: 4.5, body: 'JSON cue' }] }));
+  assert.strictEqual(jsonCues[0].text, 'JSON cue');
+  assert.strictEqual(jsonCues[0].start, '00:00:01.000');
+  assert.strictEqual(jsonCues[0].end, '00:00:04.500');
+
+  const mediaCalls: string[] = [];
+  const withMedia = '<rss><channel><item><title>Episode Two</title><description>Notes</description><enclosure url="https://cdn.example/ep.mp3" type="audio/mpeg"/><podcast:transcript url="https://cdn.example/ep.vtt" type="text/vtt"/></item></channel></rss>';
+  const mediaRun = await runImport({ id: 'media', kind: 'podcast', url: 'https://cdn.example/show.xml', etag: null, failures: 0, paused: false }, {
+    nowMs: now,
+    fetchImpl: async (input) => {
+      const url = String(input);
+      mediaCalls.push(url);
+      if (url.endsWith('/show.xml')) return new Response(withMedia, { status: 200, headers: { 'content-type': 'application/xml', etag: 'W/"show"' } });
+      if (url.endsWith('.mp3')) throw new Error('audio downloaded');
+      return new Response('WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nHello from the transcript\n', { status: 200, headers: { 'content-type': 'text/vtt' } });
+    },
+  });
+  assert.strictEqual(mediaCalls.some((url) => url.endsWith('.mp3')), false);
+  assert.ok(mediaRun.notes[0].body.includes('00:00:01.000 --> 00:00:04.000'));
+  assert.ok(mediaRun.notes[0].body.includes('Hello from the transcript'));
+  assert.ok(mediaRun.report.reason.includes('Audio and video'));
+  const mediaAgain = await runImport(mediaRun.state, {
+    nowMs: now,
+    fetchImpl: async (_input, init) => {
+      assert.strictEqual(new Headers(init?.headers).get('if-none-match'), 'W/"show"');
+      return new Response(null, { status: 304, headers: { etag: 'W/"show"' } });
+    },
+  });
+  assert.strictEqual(mediaAgain.skipped, true);
+  assert.strictEqual(mediaAgain.report.status, 'unchanged');
+
+  const hashBody = '<rss><channel><item><title>Same</title><description>Same body</description></item></channel></rss>';
+  const hashed = await runImport({
+    id: 'hash',
+    kind: 'rss',
+    url: 'https://cdn.example/hash.xml',
+    etag: null,
+    contentHash: sha256Hex(hashBody),
+    failures: 0,
+    paused: false,
+  }, {
+    nowMs: now,
+    fetchImpl: async () => new Response(hashBody, { status: 200, headers: { 'content-type': 'application/rss+xml' } }),
+  });
+  assert.strictEqual(hashed.skipped, true);
+  assert.strictEqual(hashed.notes.length, 0);
+  assert.ok(hashed.report.reason.includes('content hash'));
+
+  const mastodonRss = parseFeed('<rss><channel><item><title>Toot</title><description>Hello from GoToSocial</description></item></channel></rss>', 'mastodon');
+  assert.strictEqual(mastodonRss[0].source, 'mastodon');
+  assert.ok(mastodonRss[0].body.includes('Hello from GoToSocial'));
+  const hexKey = 'ab'.repeat(32);
+  assert.strictEqual(npubToHex(hexKey), hexKey);
+  const nostrUrl = nostrEventsUrl(hexKey);
+  assert.ok(nostrUrl.includes('kinds=1,30023'));
+  assert.ok(nostrUrl.includes(hexKey));
+  const npub = 'npub1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m';
+  const npubHex = npubToHex(npub);
+  assert.match(npubHex, /^[0-9a-f]{64}$/);
+  assert.ok(nostrEventsUrl(npub).includes(npubHex));
+  assert.throws(() => npubToHex('npub1bad'), /nostr pubkey required/);
+
+  const tweets = storeZip([{
+    name: 'data/tweets.js',
+    data: Buffer.from(`window.YTD.tweets.part0 = ${JSON.stringify([{ tweet: { id_str: '9', full_text: 'Hello from X', created_at: 'Mon Dec 01 00:00:00 +0000 2026' } }])}`),
+  }]);
+  const tweetNotes = parseTwitterArchive(tweets);
+  assert.strictEqual(tweetNotes[0].source, 'twitter');
+  assert.ok(tweetNotes[0].body.includes('Hello from X'));
+  const shares = storeZip([{
+    name: 'Shares.csv',
+    data: Buffer.from('Date,ShareCommentary,Visibility\n2026-12-01,Hello from LinkedIn,PUBLIC\n2026-12-02,Hidden post,PRIVATE\n'),
+  }]);
+  const linkedin = parseLinkedInArchive(shares);
+  assert.strictEqual(linkedin.length, 1);
+  assert.ok(linkedin[0].body.includes('Hello from LinkedIn'));
+  assert.strictEqual(linkedin.some((note) => note.body.includes('Hidden post')), false);
+
+  const vaultZip = storeZip([
+    { name: 'Secret.md', data: Buffer.from('---\ntitle: Secret\nvisibility: private\n---\nHidden vault line\n') },
+    { name: 'Public.md', data: Buffer.from('---\ntitle: Public vault\nvisibility: public\n---\nSee [[Secret|the page]] and [[Public vault]].\n') },
+  ]);
+  const vaultSnapshot = Buffer.from(vaultZip);
+  const obsidian = ingestObsidianZip(vaultZip);
+  assert.ok(vaultSnapshot.equals(Buffer.from(vaultZip)));
+  assert.strictEqual(obsidian.notes.length, 1);
+  assert.strictEqual(obsidian.notes[0].source, 'obsidian');
+  assert.strictEqual(obsidian.notes[0].body.includes('[[Secret]]'), false);
+  assert.ok(obsidian.notes[0].body.includes('the page'));
+  const notion = ingestNotionZip(storeZip([{
+    name: 'Page.md',
+    data: Buffer.from('---\ntitle: Notion page\nvisibility: public\nsummary: A notion page\n---\n# Notion page\n\nExported text\n'),
+  }]));
+  assert.strictEqual(notion.notes[0].source, 'notion');
+  assert.ok(notion.notes[0].body.includes('Exported text'));
+  const enex = Buffer.from('<?xml version="1.0"?><en-export><note><title>Deck note</title><content><![CDATA[<en-note><div>Evernote body</div></en-note>]]></content><created>20261201T000000Z</created><tag>deck</tag></note><note><title>Hidden</title><content><![CDATA[<en-note>Secret</en-note>]]></content><tag>private</tag></note></en-export>');
+  const evernote = parseEvernote(enex);
+  assert.strictEqual(evernote.notes.length, 1);
+  assert.strictEqual(evernote.notes[0].title, 'Deck note');
+  assert.ok(evernote.notes[0].body.includes('Evernote body'));
+  assert.strictEqual(evernote.notes.some((note) => note.body.includes('Secret')), false);
+  assert.ok(Buffer.from(evernote.sourceBytes).equals(enex));
+
+  const githubLive = await runImport({
+    id: 'gh-live',
+    kind: 'github',
+    url: 'https://api.github.com/repos/example/pennant/contents/README.md',
+    etag: null,
+    failures: 0,
+    paused: false,
+    delayHours: 36,
+  }, {
+    nowMs: now,
+    fetchImpl: async (input) => {
+      const url = String(input);
+      if (url.endsWith('/contents/README.md')) {
+        return new Response(JSON.stringify({ name: 'README.md', encoding: 'base64', content: Buffer.from('# README\n\nLive readme').toString('base64') }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.endsWith('/releases')) {
+        return new Response(JSON.stringify([
+          { tag_name: 'v2', name: 'Too new', body: 'NEWRELEASE', published_at: new Date(now - 60 * 60 * 1000).toISOString() },
+          { tag_name: 'v1', name: 'Old release', body: 'OLDRELEASE', published_at: new Date(now - 50 * 60 * 60 * 1000).toISOString() },
+        ]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.endsWith('/example/pennant')) {
+        return new Response(JSON.stringify({ pushed_at: new Date(now - 50 * 60 * 60 * 1000).toISOString() }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.endsWith('/docs/adr')) {
+        return new Response(JSON.stringify([{ name: '0001.md', path: 'docs/adr/0001.md', type: 'file', download_url: 'https://raw.githubusercontent.com/example/pennant/main/docs/adr/0001.md' }]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.includes('raw.githubusercontent.com')) {
+        return new Response('# ADR\n\nUse SQLite for the node.\n', { status: 200, headers: { 'content-type': 'text/plain' } });
+      }
+      return new Response('missing', { status: 404, headers: { 'content-type': 'text/plain' } });
+    },
+  });
+  assert.ok(githubLive.notes.some((note) => note.body.includes('Live readme')));
+  assert.ok(githubLive.notes.some((note) => note.body.includes('OLDRELEASE')));
+  assert.strictEqual(githubLive.notes.some((note) => note.body.includes('NEWRELEASE')), false);
+  assert.ok(githubLive.notes.some((note) => note.tags.includes('adr') && note.body.includes('SQLite')));
+
+  const blockedCaptions = await fetchYoutubeCaptions('https://www.youtube.com/watch?v=abcdefghijk', {
+    fetchImpl: async (input) => {
+      assert.ok(String(input).includes('/api/timedtext'));
+      assert.ok(String(input).includes('v=abcdefghijk'));
+      return new Response('', { status: 200, headers: { 'content-type': 'text/xml' } });
+    },
+  });
+  assert.strictEqual(blockedCaptions.fallback, true);
+  assert.strictEqual(blockedCaptions.notes.length, 0);
+  assert.ok(blockedCaptions.reason.includes('captions unavailable'));
+  const captions = await fetchYoutubeCaptions('https://youtu.be/abcdefghijk', {
+    fetchImpl: async () => new Response('<transcript><text start="1.5" dur="2.5">Hello deck</text></transcript>', { status: 200, headers: { 'content-type': 'text/xml' } }),
+  });
+  assert.strictEqual(captions.fallback, false);
+  assert.ok(captions.notes[0].summary.includes('-->'));
+  assert.ok(captions.notes[0].body.includes('Hello deck'));
+  const denied = await fetchYoutubeCaptions('https://www.youtube.com/watch?v=abcdefghijk', {
+    fetchImpl: async () => {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    },
+  });
+  assert.strictEqual(denied.fallback, true);
+  assert.ok(denied.reason.includes('captions unavailable'));
+
+  const opened = await runOnboardSources([
+    { kind: 'jsonfeed', url: 'https://example.com/feed.json' },
+    { kind: 'wordpress', url: 'https://blog.example' },
+    { kind: 'mastodon', url: 'https://social.example/@ada' },
+    { kind: 'youtube', url: 'https://www.youtube.com/watch?v=abcdefghijk' },
+  ], {
+    nowMs: now,
+    fetchImpl: async (input) => {
+      const url = String(input);
+      if (url.includes('feed.json')) {
+        return new Response(JSON.stringify({ version: 'https://jsonfeed.org/version/1.1', items: [{ id: 'j', title: 'Feed item', content_text: 'JSONFEEDWORD' }] }), { status: 200, headers: { 'content-type': 'application/feed+json', etag: 'W/"json"' } });
+      }
+      if (url.includes('/wp-json/wp/v2/posts')) {
+        return new Response(JSON.stringify([{ id: 8, title: { rendered: 'WP word' }, content: { rendered: '<p>WORDPRESSWORD</p>' } }]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.endsWith('.rss')) {
+        return new Response('<rss><channel><item><title>Status</title><description>MASTODONWORD</description></item></channel></rss>', { status: 200, headers: { 'content-type': 'application/rss+xml' } });
+      }
+      return new Response('', { status: 200, headers: { 'content-type': 'text/xml' } });
+    },
+  });
+  assert.ok(opened.ran.includes('jsonfeed'));
+  assert.ok(opened.ran.includes('wordpress'));
+  assert.ok(opened.ran.includes('mastodon'));
+  assert.ok(opened.ran.includes('youtube'));
+  assert.ok(opened.notes.some((note) => note.body.includes('JSONFEEDWORD')));
+  assert.ok(opened.notes.some((note) => note.body.includes('WORDPRESSWORD') && note.source === 'wordpress'));
+  assert.ok(opened.notes.some((note) => note.body.includes('MASTODONWORD') && note.source === 'mastodon'));
+  const youtubeReport = opened.sources.find((item) => item.kind === 'youtube');
+  assert.strictEqual(youtubeReport?.status, 'fallback');
+  assert.ok(youtubeReport?.reason.includes('captions unavailable'));
+  assert.ok(opened.states.some((item) => item.kind === 'jsonfeed' && item.etag === 'W/"json"'));
+
+  const files = await runOnboardSources([
+    { kind: 'evernote', zipBase64: enex.toString('base64') },
+    { kind: 'twitter', zipBase64: tweets.toString('base64') },
+    { kind: 'linkedin', zipBase64: shares.toString('base64') },
+    { kind: 'obsidian', zipBase64: vaultZip.toString('base64') },
+  ], { nowMs: now });
+  assert.deepStrictEqual(files.ran.sort(), ['evernote', 'linkedin', 'obsidian', 'twitter']);
+  assert.ok(files.sources.every((item) => item.count >= 1 && item.status === 'imported'));
+
+  assert.throws(() => ingestMarkdownZip(new Uint8Array(IMPORT_MAX_BYTES + 1)), /5 MB/);
+  const landing = await import('node:fs');
+  const page = landing.readFileSync(new URL('../sites/pennant-landing/mcp/index.html', import.meta.url), 'utf8');
+  const dist = landing.readFileSync(new URL('../sites/pennant-landing/dist/mcp/index.html', import.meta.url), 'utf8');
+  assert.strictEqual(page, dist);
+  for (const label of ['YouTube captions', 'Evernote .enex', 'JSON Feed', 'Podcast transcript', 'Nostr npub or hex', 'X archive .zip', 'LinkedIn archive .zip', 'source-a-delay', 'source-report']) {
+    assert.ok(page.includes(label), label);
+  }
 
   console.log('[+] Pennant MCP importers passed');
 }

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.laylinedigital/pennant-mcp",
+  "title": "Pennant MCP",
+  "description": "Public notes and tools on a hosted Pennant MCP node by Alan Woodyard.",
+  "version": "0.3.0",
+  "websiteUrl": "https://pennant.laylinedigital.com/mcp/",
+  "repository": {
+    "url": "https://github.com/Layline-Digital/pennant-social",
+    "source": "github",
+    "subfolder": "workers/pennant-mcp"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://pennant.laylinedigital.com/mcp/"
+    }
+  ]
+}

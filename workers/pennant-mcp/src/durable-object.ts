@@ -515,14 +515,22 @@ export class TenantNodeDO {
         const sources = await request.json() as ImportSourceState[];
         const notes = [];
         const next = [];
+        const reports = [];
         for (const source of sources.slice(0, 20)) {
           const result = await runImport(source, { nowMs: this.now(), fetchImpl: this.env.fetchImpl, handle });
+          this.upsertState(result.state.id || source.id, result.state.etag || '', {
+            failures: result.state.failures,
+            paused: result.state.paused ? 1 : 0,
+            lastHash: result.state.contentHash || '',
+            lastSyncAt: new Date(this.now()).toISOString(),
+          });
           next.push(result.state);
+          reports.push(result.report);
           for (const note of result.notes) {
             notes.push(this.writeNote(note));
           }
         }
-        return Response.json({ ok: true, notes, sources: next });
+        return Response.json({ ok: true, notes, sources: next, reports });
       }
       if (request.method === 'POST' && url.pathname === '/internal/onboard') {
         const body = await request.json() as { sources?: OnboardSourceInput[] };
@@ -532,7 +540,7 @@ export class TenantNodeDO {
           fetchImpl: this.env.fetchImpl,
         });
         const written = imported.notes.map((note) => this.writeNote(note));
-        return Response.json({ ok: true, written, ran: imported.ran });
+        return Response.json({ ok: true, written, ran: imported.ran, sources: imported.sources, states: imported.states });
       }
       if (request.method === 'GET' && url.pathname === '/v1/inbox') {
         const presented = bearer(request.headers.get('authorization'));
@@ -562,7 +570,9 @@ export class TenantNodeDO {
       return Response.json({ ok: false, error: 'not found' }, { status: 404 });
     } catch (error) {
       if (error instanceof GuardrailError) {
-        return Response.json({ ok: false, error: error.message, code: error.code }, { status: error.status });
+        const body: Record<string, unknown> = { ok: false, error: error.message, code: error.code };
+        if (error.details !== undefined) body.sources = error.details;
+        return Response.json(body, { status: error.status });
       }
       const detail = error instanceof Error ? error.message : String(error);
       return Response.json({ ok: false, error: 'request failed', detail }, { status: 400 });

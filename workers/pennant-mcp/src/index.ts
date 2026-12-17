@@ -293,9 +293,12 @@ async function onboard(request: Request, env: McpEnv, cache: EdgeCache, handle: 
     body: JSON.stringify({ sources: body.sources.slice(0, 4) }),
   }));
   if (!response.ok) return response;
-  const payload = await response.json() as { written?: unknown; ran?: unknown };
+  const payload = await response.json() as { written?: unknown; ran?: unknown; sources?: unknown; states?: unknown };
   const ingestToken = crypto.randomBytes(24).toString('hex');
   await env.MCP_EDGE_QUOTA.put(`ingest-token:${handle}`, ingestToken);
+  if (Array.isArray(payload.states) && payload.states.length) {
+    await env.MCP_EDGE_QUOTA.put(`sources:${handle}`, JSON.stringify(payload.states));
+  }
   await rememberTenant(env, handle);
   if (cache.delete) await cache.delete(new Request(`${origin}/__cache/start_here`));
   const host = origin.replace(/^https:\/\//, '');
@@ -307,6 +310,7 @@ async function onboard(request: Request, env: McpEnv, cache: EdgeCache, handle: 
     node: `https://${host}`,
     written: payload.written || [],
     ran: payload.ran || [],
+    sources: payload.sources || [],
   });
 }
 
@@ -596,11 +600,17 @@ export async function handleScheduled(env: McpEnv): Promise<{ ran: number }> {
     const sourcesRaw = await env.MCP_EDGE_QUOTA.get(`sources:${handle}`);
     if (!sourcesRaw) continue;
     const id = env.TENANT_NODE.idFromName(handle);
-    await env.TENANT_NODE.get(id).fetch(new Request('https://tenant.internal/internal/sync', {
+    const synced = await env.TENANT_NODE.get(id).fetch(new Request('https://tenant.internal/internal/sync', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-pennant-handle': handle },
       body: sourcesRaw,
     }));
+    if (synced.ok) {
+      const payload = await synced.json() as { sources?: unknown };
+      if (Array.isArray(payload.sources)) {
+        await env.MCP_EDGE_QUOTA.put(`sources:${handle}`, JSON.stringify(payload.sources));
+      }
+    }
     ran += 1;
   }
   return { ran };

@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { canonicalEntitlement, signEntitlement } from '../packages/core/src/licensing/entitlements.ts';
 import {
   CACHE_SECONDS,
+  IMPORT_MAX_BYTES,
+  IMPORT_TIMEOUT_MS,
   LIMIT_MAX,
   NETWORK_BYTES,
   POSTS_PER_MINUTE,
@@ -24,9 +26,26 @@ import {
   SOLO_WRITES_PER_DAY,
   assertLimitedSql,
   minuteBucket,
+  sha256Hex,
   utcMonth,
 } from '../workers/pennant-mcp/src/guardrails.ts';
 import { TenantNodeDO, createSqlStorage } from '../workers/pennant-mcp/src/durable-object.ts';
+import {
+  fetchPublic,
+  fetchYoutubeCaptions,
+  parseEvernote,
+  parseFeed,
+  parseImportBody,
+  parseJsonFeed,
+  parseLinkedInArchive,
+  parseMastodon,
+  parseNostr,
+  parsePodcast,
+  parseTranscriptCues,
+  parseTwitterArchive,
+  parseWordpressPosts,
+  runImport,
+} from '../workers/pennant-mcp/src/importers.ts';
 import {
   encodeSupporterToken,
   issueL402,
@@ -479,6 +498,79 @@ async function main(): Promise<void> {
   fs.unlinkSync(overflowFile);
   assert.strictEqual(count.n, 9);
   assert.strictEqual(longBody.n, 5000);
+
+  assert.strictEqual(IMPORT_TIMEOUT_MS, 5000);
+  assert.strictEqual(IMPORT_MAX_BYTES, 5 * 1024 * 1024);
+  assert.strictEqual(sha256Hex('same-body'), sha256Hex('same-body'));
+  assert.notStrictEqual(sha256Hex('same-body'), sha256Hex('other-body'));
+  const rssBody = '<rss><channel><link>https://example.substack.com/feed</link><item><title>Letter</title><description>Letter body</description></item></channel></rss>';
+  assert.strictEqual(parseFeed(rssBody, 'rss')[0].source, 'substack');
+  assert.strictEqual(parseFeed('<rss><channel><generator>Ghost 5</generator><item><title>G</title><description>Ghost body</description></item></channel></rss>', 'ghost')[0].source, 'ghost');
+  assert.strictEqual(parseFeed('<rss><channel><link>https://medium.com/feed/@ada</link><item><title>M</title><description>Medium body</description></item></channel></rss>', 'medium')[0].source, 'medium');
+  assert.ok(parseWordpressPosts(JSON.stringify([{ id: 1, title: { rendered: 'WP' }, content: { rendered: '<p>WP body</p>' } }]))[0].body.includes('WP body'));
+  assert.strictEqual(parseJsonFeed(JSON.stringify({ version: 'https://jsonfeed.org/version/1', items: [{ id: '1', title: 'J', content_text: 'JSON body' }] }), 'jsonfeed')[0].source, 'jsonfeed');
+  assert.strictEqual(parseFeed('<feed><entry><title>Atom</title><content>Atom body</content></entry></feed>', 'atom')[0].title, 'Atom');
+  const podcast = parsePodcast('<rss><channel><item><title>Ep</title><description>Notes</description><enclosure url="https://cdn.example/a.mp3" type="audio/mpeg"/><podcast:transcript url="https://cdn.example/a.vtt" type="text/vtt"/></item></channel></rss>');
+  assert.strictEqual(podcast.skippedEnclosures[0], 'https://cdn.example/a.mp3');
+  assert.strictEqual(parseTranscriptCues('1\n00:00:01,000 --> 00:00:02,000\nCue\n')[0].end, '00:00:02.000');
+  assert.strictEqual(parseMastodon(JSON.stringify([{ id: '1', content: '<p>Toot</p>' }]))[0].source, 'mastodon');
+  assert.strictEqual(parseNostr(JSON.stringify([{ kind: 1, content: 'note', created_at: 1, pubkey: 'abc', tags: [] }, { kind: 4, content: 'dm', tags: [] }])).length, 1);
+  const zip = (name: string, data: string) => {
+    const fileName = Buffer.from(name);
+    const file = Buffer.from(data);
+    const header = Buffer.alloc(30);
+    header.writeUInt32LE(0x04034b50, 0);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt32LE(file.length, 18);
+    header.writeUInt32LE(file.length, 22);
+    header.writeUInt16LE(fileName.length, 26);
+    return Buffer.concat([header, fileName, file]);
+  };
+  assert.ok(parseTwitterArchive(zip('data/tweets.js', `window.YTD.tweets.part0 = ${JSON.stringify([{ tweet: { id_str: '1', full_text: 'Post' } }])}`))[0].body.includes('Post'));
+  assert.strictEqual(parseLinkedInArchive(zip('Shares.csv', 'ShareCommentary,Visibility\nPublic post,PUBLIC\n')).length, 1);
+  assert.ok(parseImportBody('markdown', zip('Note.md', '# Note\n\nHello\n'), { nowMs: NOW })[0].body.includes('Hello'));
+  assert.strictEqual(parseImportBody('obsidian', zip('Note.md', '# Note\n\nVault\n'), { nowMs: NOW })[0].source, 'obsidian');
+  assert.strictEqual(parseImportBody('notion', zip('Page.md', '# Page\n\nNotion\n'), { nowMs: NOW })[0].source, 'notion');
+  assert.ok(parseEvernote(Buffer.from('<en-export><note><title>E</title><content><![CDATA[<en-note>Evernote</en-note>]]></content></note></en-export>')).notes[0].body.includes('Evernote'));
+  assert.ok(parseImportBody('github', Buffer.from(JSON.stringify({ readme: '# R', readme_published_at: '2026-12-01T00:00:00.000Z' })), { nowMs: NOW, delayHours: 24 }).some((note) => note.source === 'github'));
+  assert.ok(parseImportBody('bluesky', Buffer.from(JSON.stringify({ feed: [{ post: { record: { text: 'Skeet', createdAt: '2026-12-01T00:00:00.000Z' } } }] })), { nowMs: NOW, handle: 'ada' })[0].body.includes('Skeet'));
+  const conditional = await runImport({ id: 'etag', kind: 'rss', url: 'https://cdn.example/feed.xml', etag: 'W/"feed"', failures: 0, paused: false }, {
+    nowMs: NOW,
+    fetchImpl: async (_input, init) => {
+      assert.strictEqual(new Headers(init?.headers).get('if-none-match'), 'W/"feed"');
+      return new Response(null, { status: 304, headers: { etag: 'W/"feed"' } });
+    },
+  });
+  assert.strictEqual(conditional.report.status, 'unchanged');
+  const same = sha256Hex(rssBody);
+  const hashed = await runImport({ id: 'hash', kind: 'rss', url: 'https://cdn.example/hash.xml', etag: null, contentHash: same, failures: 0, paused: false }, {
+    nowMs: NOW,
+    fetchImpl: async () => new Response(rssBody, { status: 200, headers: { 'content-type': 'application/rss+xml' } }),
+  });
+  assert.strictEqual(hashed.skipped, true);
+  assert.ok(hashed.report.reason.includes('content hash'));
+  await assert.rejects(() => fetchPublic('https://cdn.example/audio', {
+    fetchImpl: async () => new Response(Buffer.from('ID3'), { headers: { 'content-type': 'audio/mpeg' } }),
+  }), /audio and video/);
+  await assert.rejects(() => fetchPublic('https://cdn.example/big', {
+    fetchImpl: async () => new Response(new Uint8Array(IMPORT_MAX_BYTES + 1), { headers: { 'content-type': 'text/plain' } }),
+  }), /5 MB/);
+  await assert.rejects(() => fetchPublic('https://cdn.example/slow', {
+    timeoutMs: 20,
+    fetchImpl: (_input, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        const error = new Error('aborted');
+        error.name = 'AbortError';
+        reject(error);
+      });
+    }),
+  }), /timed out/);
+  const youtube = await fetchYoutubeCaptions('https://www.youtube.com/watch?v=abcdefghijk', {
+    fetchImpl: async () => new Response('captions disabled', { status: 403, headers: { 'content-type': 'text/plain' } }),
+  });
+  assert.strictEqual(youtube.fallback, true);
+  assert.strictEqual(youtube.notes.length, 0);
+  assert.ok(youtube.reason.includes('captions unavailable'));
 
   const bannedFiles = [
     'workers/pennant-mcp/src/guardrails.ts',

@@ -145,6 +145,10 @@ export function renderAlanNodePage(): string {
       <pre id="mcp-config">${safeConfig}</pre>
       <button type="button" id="copy-config">Copy config</button>
     </section>
+    <section>
+      <h2>Sources</h2>
+      <p>Public text can come from Substack, Ghost, WordPress, Medium, RSS, Atom, JSON Feed, podcast transcripts, Bluesky, Mastodon, Nostr, GitHub, Markdown, Obsidian, Evernote, Notion, an X archive, a LinkedIn archive, or YouTube captions. Audio and video files are not downloaded. GitHub waits 24 to 48 hours.</p>
+    </section>
     <footer>Alan Woodyard</footer>
   </main>
   <script>
@@ -315,6 +319,12 @@ export function renderShowpiece(origin: string): string {
         <button type="submit">Run tool</button>
       </form>
       <pre id="rpc-out"></pre>
+    </article>
+    <article class="card">
+      <div class="card-title">// SOURCES</div>
+      <p class="card-p">Public HTTPS only. The stream stops at 5 MB. The timer stops at 5 seconds. Three failed fetches pause that source. Audio and video files are not downloaded. Search, teasers, and ingestion do not call a model.</p>
+      <p class="card-p">Substack, Ghost, WordPress, Medium, RSS, Atom, JSON Feed, podcast transcripts, Bluesky, Mastodon, Nostr, GitHub with a 24 to 48 hour delay, Markdown and Obsidian vaults, Evernote .enex, Notion export, X archive, LinkedIn archive, and YouTube captions.</p>
+      <p class="card-p">Each source reports a status, a note count, and a skip or pause reason. Start at https://pennant.laylinedigital.com/mcp/#onboard</p>
     </article>
     <article class="card">
       <div class="card-title">// WAITLIST</div>
