@@ -79,7 +79,8 @@
     label { font-family: var(--plex); font-size: 11px; color: var(--text-sub); display: flex; flex-direction: column; gap: 6px; }
     input, select, textarea, button.btn-secondary { font-family: var(--plex); font-size: 12px; }
     input, select, textarea { background: var(--bg); border: 1px solid var(--border); color: var(--text-main); padding: 10px; width: 100%; }
-    .source-row { display: grid; grid-template-columns: 180px 1fr; gap: 8px; }
+    .source-row { display: grid; grid-template-columns: minmax(220px, 320px) 1fr; gap: 8px; }
+    #source-report { margin: 0; padding-left: 18px; color: var(--text-sub); font-family: var(--plex); font-size: 12px; }
     pre, code { font-family: var(--plex); font-size: 12px; }
     #tool-out, #onboard-status { white-space: pre-wrap; color: var(--text-sub); }
     #handle-host, #mcp-endpoint, #ingest-token { color: var(--green); word-break: break-all; }
@@ -190,42 +191,80 @@
       <label>Supporter Key
         <input id="onboard-key" name="key" autocomplete="off" placeholder="v1 supporter key" />
       </label>
+      <p class="card-p">Each source reports a status, a note count, and a skip or pause reason. GitHub waits 24 to 48 hours. Archives stay under 5 MB. YouTube imports captions only.</p>
       <div class="source-row">
         <label>Source A
           <select id="source-a-kind" name="source-a-kind">
             <option value="bluesky">Bluesky @handle</option>
             <option value="rss">RSS or Substack</option>
+            <option value="substack">Substack</option>
+            <option value="ghost">Ghost</option>
+            <option value="wordpress">WordPress</option>
+            <option value="medium">Medium</option>
+            <option value="atom">Atom</option>
+            <option value="jsonfeed">JSON Feed</option>
+            <option value="podcast">Podcast transcript</option>
+            <option value="mastodon">Mastodon or GoToSocial</option>
+            <option value="nostr">Nostr npub or hex</option>
             <option value="github">GitHub</option>
             <option value="markdown">Markdown .zip</option>
+            <option value="obsidian">Obsidian vault .zip</option>
+            <option value="evernote">Evernote .enex</option>
+            <option value="notion">Notion export .zip</option>
+            <option value="twitter">X archive .zip</option>
+            <option value="linkedin">LinkedIn archive .zip</option>
+            <option value="youtube">YouTube captions</option>
           </select>
         </label>
         <label>Value
-          <input id="source-a-value" name="source-a-value" placeholder="@handle or https://" />
+          <input id="source-a-value" name="source-a-value" placeholder="@handle, npub, or https://" />
         </label>
       </div>
-      <label>Markdown .zip for source A
-        <input id="source-a-file" name="source-a-file" type="file" accept=".zip,application/zip" />
+      <label>GitHub delay hours for source A, 24 to 48
+        <input id="source-a-delay" name="source-a-delay" type="number" min="24" max="48" value="36" />
+      </label>
+      <label>Archive for source A, .zip or .enex
+        <input id="source-a-file" name="source-a-file" type="file" accept=".zip,.enex,application/zip,application/xml,text/xml" />
       </label>
       <div class="source-row">
         <label>Source B
           <select id="source-b-kind" name="source-b-kind">
             <option value="rss">RSS or Substack</option>
             <option value="bluesky">Bluesky @handle</option>
+            <option value="substack">Substack</option>
+            <option value="ghost">Ghost</option>
+            <option value="wordpress">WordPress</option>
+            <option value="medium">Medium</option>
+            <option value="atom">Atom</option>
+            <option value="jsonfeed">JSON Feed</option>
+            <option value="podcast">Podcast transcript</option>
+            <option value="mastodon">Mastodon or GoToSocial</option>
+            <option value="nostr">Nostr npub or hex</option>
             <option value="github">GitHub</option>
             <option value="markdown">Markdown .zip</option>
+            <option value="obsidian">Obsidian vault .zip</option>
+            <option value="evernote">Evernote .enex</option>
+            <option value="notion">Notion export .zip</option>
+            <option value="twitter">X archive .zip</option>
+            <option value="linkedin">LinkedIn archive .zip</option>
+            <option value="youtube">YouTube captions</option>
           </select>
         </label>
         <label>Value
           <input id="source-b-value" name="source-b-value" placeholder="https://example.substack.com/feed" />
         </label>
       </div>
-      <label>Markdown .zip for source B
-        <input id="source-b-file" name="source-b-file" type="file" accept=".zip,application/zip" />
+      <label>GitHub delay hours for source B, 24 to 48
+        <input id="source-b-delay" name="source-b-delay" type="number" min="24" max="48" value="36" />
+      </label>
+      <label>Archive for source B, .zip or .enex
+        <input id="source-b-file" name="source-b-file" type="file" accept=".zip,.enex,application/zip,application/xml,text/xml" />
       </label>
       <div class="actions">
         <button class="btn-primary" id="run-sources" type="submit">Run two sources</button>
       </div>
       <p id="onboard-status" role="status"></p>
+      <ul id="source-report"></ul>
       <p class="card-p">MCP endpoint</p>
       <code id="mcp-endpoint"></code>
       <p class="card-p">Ingest token</p>
@@ -278,14 +317,35 @@
         reader.readAsDataURL(file);
       });
     }
-    function sourceFrom(kind, value, zip) {
-      if (kind === 'bluesky') return { kind: 'bluesky', handle: value };
-      if (kind === 'markdown') return { kind: 'markdown', zipBase64: zip };
+    var FILE_KINDS = { markdown: 1, obsidian: 1, notion: 1, evernote: 1, twitter: 1, linkedin: 1 };
+    function clampDelay(value) {
+      var n = Number(value);
+      if (!isFinite(n)) return 36;
+      if (n < 24) return 24;
+      if (n > 48) return 48;
+      return Math.round(n);
+    }
+    function sourceFrom(kind, value, zip, delay) {
+      if (kind === 'bluesky' || kind === 'nostr') return { kind: kind, handle: value };
+      if (FILE_KINDS[kind]) return { kind: kind, zipBase64: zip };
+      if (kind === 'github') return { kind: 'github', url: value, delayHours: clampDelay(delay) };
       return { kind: kind, url: value };
     }
     function sourceReady(kind, value, zip) {
-      if (kind === 'markdown') return Boolean(zip);
+      if (FILE_KINDS[kind]) return Boolean(zip);
       return Boolean(value && value.trim());
+    }
+    function paintSources(sources) {
+      var list = byId('source-report');
+      if (!list) return;
+      while (list.firstChild) list.removeChild(list.firstChild);
+      (sources || []).forEach(function (item) {
+        var li = document.createElement('li');
+        var count = typeof item.count === 'number' ? item.count : 0;
+        var reason = item.reason ? ' ' + item.reason : '';
+        li.textContent = (item.kind || 'source') + ': ' + (item.status || 'skipped') + ', ' + count + ' notes.' + reason;
+        list.appendChild(li);
+      });
     }
     var handleInput = byId('onboard-handle');
     if (handleInput) handleInput.addEventListener('input', paintHost);
@@ -325,10 +385,14 @@
         var aValue = valueA ? valueA.value.trim() : '';
         var bValue = valueB ? valueB.value.trim() : '';
         if (!sourceReady(aKind, aValue, files.zipA) || !sourceReady(bKind, bValue, files.zipB)) {
-          setStatus('Add two sources. Bluesky wants an @handle. RSS, Substack, and GitHub want a public https URL. Markdown wants a .zip.');
+          setStatus('Add two sources. Bluesky wants an @handle. Nostr wants an npub or hex pubkey. GitHub, RSS, Substack, Ghost, WordPress, Medium, JSON Feed, podcast, Mastodon, and YouTube want a public https URL. Markdown, Obsidian, Notion, X, and LinkedIn want a .zip. Evernote wants a .enex. GitHub delay stays between 24 and 48 hours.');
+          paintSources([]);
           return null;
         }
         setStatus('Running two sources.');
+        paintSources([]);
+        var delayA = byId('source-a-delay');
+        var delayB = byId('source-b-delay');
         return fetch('https://' + handle + '.pennant.laylinedigital.com/api/onboard', {
           method: 'POST',
           headers: {
@@ -339,7 +403,10 @@
           body: JSON.stringify({
             key: key,
             plan: (byId('onboard-plan') || {}).value || 'mcp-solo',
-            sources: [sourceFrom(aKind, aValue, files.zipA), sourceFrom(bKind, bValue, files.zipB)]
+            sources: [
+              sourceFrom(aKind, aValue, files.zipA, delayA ? delayA.value : 36),
+              sourceFrom(bKind, bValue, files.zipB, delayB ? delayB.value : 36)
+            ]
           })
         });
       }).then(function (res) {
@@ -351,6 +418,7 @@
         if (!result) return;
         var data = {};
         try { data = JSON.parse(result.text); } catch (err) { data = {}; }
+        paintSources(data.sources || []);
         if (!result.ok || !data.endpoint || !data.ingestToken) {
           setStatus(data.error || 'The node did not open. Checkout a plan or check the Supporter Key.');
           return;
