@@ -160,7 +160,16 @@ def render_png(tokens: dict[str, tuple[int, int, int, int]]) -> Image.Image:
     return resized.convert("RGB")
 
 
+def copy_mcp_page() -> None:
+    source = ROOT / "sites" / "pennant-landing" / "mcp" / "index.html"
+    target = ROOT / "sites" / "pennant-landing" / "dist" / "mcp" / "index.html"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(source.read_bytes())
+    print(f"copied {target}")
+
+
 def main() -> None:
+    copy_mcp_page()
     tokens = load_tokens()
     write_svg(tokens)
     image = render_png(tokens)

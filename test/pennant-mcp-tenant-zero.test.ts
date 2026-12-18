@@ -538,7 +538,8 @@ async function main(): Promise<void> {
   for (const page of [pricing, distPricing]) {
     assert.ok(page.includes('content="Alan Woodyard"'));
     assert.ok(page.includes('Layline Digital'));
-    assert.ok(page.includes('https://mcp.alanwoodyard.com'));
+    assert.ok(page.includes('https://mcp.laylinedigital.com'));
+    assert.ok(page.includes('OPEN mcp.laylinedigital.com'));
     assert.ok(page.includes('no free hosted node'));
     assert.ok(page.includes('HOIST FREE'));
     assert.ok(page.includes('$0'));
