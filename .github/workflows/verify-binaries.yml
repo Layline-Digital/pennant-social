@@ -2,6 +2,12 @@ name: Verify Release Binaries (macOS & Linux)
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag to verify
+        required: false
+        default: v0.3.0
+        type: string
   push:
     paths:
       - '.github/workflows/verify-binaries.yml'
@@ -14,8 +20,9 @@ jobs:
       - name: Download macOS Release Asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.0' }}
         run: |
-          gh release download v0.2.9 --pattern "*universal.dmg" --repo Layline-Digital/pennant-social --dir ./dist-macos
+          gh release download "$RELEASE_TAG" --pattern "*universal.dmg" --repo Layline-Digital/pennant-social --dir ./dist-macos
           ls -lh ./dist-macos
 
       - name: Mount DMG & Verify Architecture
@@ -52,9 +59,10 @@ jobs:
       - name: Download Linux Release Assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.0' }}
         run: |
           mkdir -p ./dist-linux
-          gh release download v0.2.9 --pattern "*.deb" --pattern "*.AppImage" --repo Layline-Digital/pennant-social --dir ./dist-linux
+          gh release download "$RELEASE_TAG" --pattern "*.deb" --pattern "*.AppImage" --repo Layline-Digital/pennant-social --dir ./dist-linux
           ls -lh ./dist-linux
 
       - name: Install System Prerequisites

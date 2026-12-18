@@ -58,9 +58,158 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: 'apps/hoist-desktop'
-          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.2.9' }}
+          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.0' }}
           releaseName: 'Pennant ${{ github.ref_name }}'
           releaseBody: 'Cross-platform production release binaries for Pennant.'
           releaseDraft: false
-          prerelease: true
+          prerelease: false
           args: ${{ matrix.args }}
+
+  package-cli-assets:
+    name: Package CLI release assets
+    needs: build-desktop
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Pack npm tarball and portable CLI zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.0' }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          OUT="cli-release-assets"
+          rm -rf "$OUT"
+          mkdir -p "$OUT"
+          npm pack --pack-destination "$OUT"
+          TGZ="${OUT}/pennant-social-${VERSION}.tgz"
+          if [[ ! -f "$TGZ" ]]; then
+            echo "npm pack did not produce ${TGZ}"
+            exit 1
+          fi
+          export CLI_VERSION="$VERSION"
+          export CLI_OUT="$OUT"
+          python3 - <<'PY'
+          import os
+          import shutil
+          import zipfile
+          from pathlib import Path
+
+          version = os.environ["CLI_VERSION"]
+          out = Path(os.environ["CLI_OUT"])
+          root = Path(".").resolve()
+          stage = Path(os.environ["RUNNER_TEMP"]) / "pennant-cli-stage"
+          if stage.exists():
+              shutil.rmtree(stage)
+          (stage / "apps").mkdir(parents=True)
+          (stage / "packages").mkdir(parents=True)
+
+          def ignore(dir_path, names):
+              skipped = set()
+              for name in names:
+                  if name in {"node_modules", ".git"} or name.endswith((".tgz", ".zip", ".db")):
+                      skipped.add(name)
+              return skipped
+
+          shutil.copy2(root / "package.json", stage / "package.json")
+          shutil.copy2(root / "pennant-launcher.js", stage / "pennant-launcher.js")
+          shutil.copytree(root / "apps" / "hoist-cli", stage / "apps" / "hoist-cli", ignore=ignore)
+          shutil.copytree(root / "packages" / "core", stage / "packages" / "core", ignore=ignore)
+          shutil.copytree(root / "packages" / "enterprise", stage / "packages" / "enterprise", ignore=ignore)
+          shim = '@echo off\r\nnode "%~dp0pennant-launcher.js" %*\r\n'
+          (stage / "pennant.cmd").write_bytes(shim.encode("ascii"))
+
+          zip_path = out / f"pennant-cli-v{version}-portable.zip"
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(stage.rglob("*")):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(stage).as_posix())
+              names = set(archive.namelist())
+
+          required = ("package.json", "pennant-launcher.js", "pennant.cmd")
+          for name in required:
+              if name not in names:
+                  raise SystemExit(f"Portable zip missing {name}")
+          for prefix in ("apps/hoist-cli/", "packages/core/", "packages/enterprise/"):
+              if not any(item.startswith(prefix) for item in names):
+                  raise SystemExit(f"Portable zip missing {prefix}")
+          print(f"Wrote {zip_path}")
+          PY
+          ZIP="${OUT}/pennant-cli-v${VERSION}-portable.zip"
+          gh release upload "$RELEASE_TAG" "$TGZ" "$ZIP" --repo "${{ github.repository }}" --clobber
+
+  publish-checksums:
+    name: Publish SHA256SUMS.txt
+    needs:
+      - build-desktop
+      - package-cli-assets
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download built release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.0' }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir release-assets --clobber
+
+      - name: Write BOM-free UTF-8 SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+
+          root = Path("release-assets")
+          suffixes = (
+              ".exe",
+              ".msi",
+              ".dmg",
+              ".deb",
+              ".rpm",
+              ".appimage",
+              ".zip",
+              ".tgz",
+              ".tar.gz",
+          )
+          files = sorted(
+              path
+              for path in root.iterdir()
+              if path.is_file() and path.name.lower().endswith(suffixes)
+          )
+          if not files:
+              raise SystemExit("No built release binaries were found to checksum.")
+
+          lines = []
+          for path in files:
+              digest = hashlib.sha256(path.read_bytes()).hexdigest()
+              lines.append(f"{digest}  {path.name}")
+
+          payload = ("\n".join(lines) + "\n").encode("utf-8")
+          if payload.startswith(b"\xef\xbb\xbf"):
+              raise SystemExit("SHA256SUMS.txt contained a UTF-8 BOM.")
+          (root / "SHA256SUMS.txt").write_bytes(payload)
+          print(payload.decode("utf-8"), end="")
+          PY
+
+      - name: Attach SHA256SUMS.txt to the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.0' }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" release-assets/SHA256SUMS.txt --repo "${{ github.repository }}" --clobber
