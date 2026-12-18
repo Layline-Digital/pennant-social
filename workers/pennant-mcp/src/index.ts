@@ -73,9 +73,18 @@ export interface McpEnv {
 
 const RESERVED = new Set(['www', 'app', 'social', 'mail', 'api']);
 
+export const DEDICATED_MCP_HOSTS: Readonly<Record<string, string>> = {
+  'mcp.alanwoodyard.com': 'alanwoodyard',
+  'mcp.laylinedigital.com': 'layline',
+  'mcp.bosunpkm.com': 'bosun',
+  'mcp.fixdiyai.com': 'fixdiyai',
+  'mcp.accessparalegalservices.com': 'ap-multitool',
+};
+
 export function resolveHandle(host: string, custom: string | null): string | null {
   const name = host.split(':')[0].trim().toLowerCase();
-  if (name === 'mcp.alanwoodyard.com') return 'alanwoodyard';
+  const dedicated = DEDICATED_MCP_HOSTS[name];
+  if (dedicated) return dedicated;
   const branded = /^([a-z0-9-]{1,63})\.pennant\.laylinedigital\.com$/.exec(name);
   if (branded && !RESERVED.has(branded[1])) return branded[1];
   if (custom && /^[a-z0-9-]{1,63}$/.test(custom)) return custom;
@@ -486,15 +495,15 @@ function discovery(pathname: string, kind: string, origin: string, handle: strin
   headers.set('x-content-type-options', 'nosniff');
   if (pathname === '/.well-known/mcp.json') {
     headers.set('content-type', 'application/json; charset=utf-8');
-    return new Response(renderMcpJson(origin), { headers });
+    return new Response(renderMcpJson(origin, handle), { headers });
   }
   if (pathname === '/llms.txt') {
     headers.set('content-type', 'text/plain; charset=utf-8');
-    return new Response(renderLlmsTxt(origin, toolsForHandle(handle)), { headers });
+    return new Response(renderLlmsTxt(origin, toolsForHandle(handle), handle), { headers });
   }
   if (kind === 'html') {
     headers.set('content-type', 'text/html; charset=utf-8');
-    return new Response(renderShowpiece(origin), { headers });
+    return new Response(renderShowpiece(origin, handle), { headers });
   }
   headers.set('content-type', 'application/json; charset=utf-8');
   return new Response(JSON.stringify({ service: 'pennant-mcp', mcp: `${origin}/mcp`, llms: `${origin}/llms.txt`, vendor: 'Layline Digital' }), { headers });

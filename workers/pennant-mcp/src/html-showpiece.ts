@@ -17,6 +17,73 @@ const ALAN_NODE_ORIGIN = 'https://mcp.alanwoodyard.com';
 const ALAN_NODE_TITLE = 'Alan Woodyard: Live Engineering MCP Node';
 const ALAN_NODE_DESCRIPTION = 'Public engineering notes and tools on a live MCP node. Paste the endpoint into Claude or Cursor and call it over Streamable HTTP JSON-RPC.';
 
+export interface ShowpieceProfile {
+  title: string;
+  description: string;
+  publisher: string;
+  badge: string;
+  serverKey: string;
+}
+
+const BRAND_SHOWPIECE: Record<string, ShowpieceProfile> = {
+  layline: {
+    title: 'Layline Digital MCP Node',
+    description: 'Public product notes for Layline Digital. Agents call this node over Streamable HTTP JSON-RPC.',
+    publisher: 'Layline Digital',
+    badge: 'LAYLINE DIGITAL',
+    serverKey: 'layline',
+  },
+  pennant: {
+    title: 'Pennant MCP Node',
+    description: 'Pennant Social and Pennant MCP plans, onboarding, and public notes.',
+    publisher: 'Pennant Social',
+    badge: 'PENNANT',
+    serverKey: 'pennant',
+  },
+  bosun: {
+    title: 'Bosun PKM MCP Node',
+    description: 'Local-first Markdown notes for Bosun PKM. The public galley is https://galley.bosunpkm.com/.',
+    publisher: 'Bosun PKM',
+    badge: 'BOSUN PKM',
+    serverKey: 'bosun',
+  },
+  outrigger: {
+    title: 'Outrigger MCP Node',
+    description: 'Outrigger CLI, GitHub Action, and the stdio MCP proxy.',
+    publisher: 'Outrigger',
+    badge: 'OUTRIGGER',
+    serverKey: 'outrigger',
+  },
+  fixdiyai: {
+    title: 'FixDIYAi.com MCP Node',
+    description: 'Diagnostic and repair intake for FixDIYAi.com.',
+    publisher: 'FixDIYAi.com',
+    badge: 'FIXDIYAI.COM',
+    serverKey: 'fixdiyai',
+  },
+  'ap-multitool': {
+    title: 'AP-Multitool MCP Node',
+    description: 'AP-Multitool v1.0.1 legal production desk. License checks use Ed25519 on the workstation.',
+    publisher: 'AP-Multitool',
+    badge: 'AP-MULTITOOL',
+    serverKey: 'ap-multitool',
+  },
+};
+
+export function showpieceProfile(origin: string, handle = ''): ShowpieceProfile | null {
+  if (origin === ALAN_NODE_ORIGIN || handle === 'alanwoodyard') return null;
+  const branded = BRAND_SHOWPIECE[handle];
+  if (branded) return branded;
+  const serverKey = /^[a-z0-9-]{1,63}$/.test(handle) ? handle : 'pennant';
+  return {
+    title: 'Pennant MCP',
+    description: 'Public notes for this tenant, served by Layline Digital.',
+    publisher: 'Layline Digital',
+    badge: 'PENNANT MCP',
+    serverKey,
+  };
+}
+
 export function renderAlanNodePage(): string {
   const config = JSON.stringify({
     mcpServers: {
@@ -181,33 +248,33 @@ export function renderAlanNodePage(): string {
 </html>`;
 }
 
-export function renderShowpiece(origin: string): string {
-  if (origin === ALAN_NODE_ORIGIN) return renderAlanNodePage();
+export function renderShowpiece(origin: string, handle = ''): string {
+  const profile = showpieceProfile(origin, handle);
+  if (!profile) return renderAlanNodePage();
   const mcp = `${origin}/mcp`;
-  const claude = JSON.stringify({ mcpServers: { pennant: { url: mcp } } }, null, 2);
-  const cursor = JSON.stringify({ mcpServers: { pennant: { url: mcp } } }, null, 2);
+  const claude = JSON.stringify({ mcpServers: { [profile.serverKey]: { url: mcp } } }, null, 2);
+  const cursor = JSON.stringify({ mcpServers: { [profile.serverKey]: { url: mcp } } }, null, 2);
   const chatgpt = JSON.stringify({ mcp: { url: mcp } }, null, 2);
   const safeOrigin = escapeHtml(origin);
+  const safeTitle = escapeHtml(profile.title);
+  const safeDescription = escapeHtml(profile.description);
+  const safePublisher = escapeHtml(profile.publisher);
+  const safeBadge = escapeHtml(profile.badge);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pennant MCP</title>
-  <meta name="description" content="For Humans + For Agents. Pennant MCP by Layline Digital." />
-  <meta name="author" content="Alan Woodyard" />
+  <title>${safeTitle}</title>
+  <meta name="description" content="${safeDescription}" />
+  <meta name="author" content="${safePublisher}" />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://mcp.alanwoodyard.com/" />
-  <meta property="og:title" content="Pennant MCP" />
-  <meta property="og:description" content="For Humans + For Agents. Pennant MCP by Layline Digital." />
-  <meta property="og:image" content="https://pennant.laylinedigital.com/og-image.png" />
-  <meta property="og:image:type" content="image/png" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Pennant MCP" />
-  <meta name="twitter:description" content="For Humans + For Agents. Pennant MCP by Layline Digital." />
-  <meta name="twitter:image" content="https://pennant.laylinedigital.com/og-image.png" />
+  <meta property="og:url" content="${safeOrigin}/" />
+  <meta property="og:title" content="${safeTitle}" />
+  <meta property="og:description" content="${safeDescription}" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="${safeTitle}" />
+  <meta name="twitter:description" content="${safeDescription}" />
   <style>
     :root {
       --bg: #0b0d11;
@@ -283,13 +350,13 @@ export function renderShowpiece(origin: string): string {
   <header>
     <a class="brand" href="${safeOrigin}/">
       <div class="flag"></div>
-      <div class="brand-title">PENNANT MCP</div>
-      <span class="badge">LAYLINE DIGITAL</span>
+      <div class="brand-title">${safeBadge}</div>
+      <span class="badge">${safePublisher}</span>
     </a>
   </header>
   <section class="hero">
-    <h1>For Humans + For Agents</h1>
-    <p class="subtitle">Humans read the notes. Agents call the same node over Streamable HTTP JSON-RPC. Author: Alan Woodyard.</p>
+    <h1>${safeTitle}</h1>
+    <p class="subtitle">${safeDescription}</p>
   </section>
   <section class="grid">
     <article class="card">
@@ -324,7 +391,7 @@ export function renderShowpiece(origin: string): string {
       <div class="card-title">// SOURCES</div>
       <p class="card-p">Public HTTPS only. The stream stops at 5 MB. The timer stops at 5 seconds. Three failed fetches pause that source. Audio and video files are not downloaded. Search, teasers, and ingestion do not call a model.</p>
       <p class="card-p">Substack, Ghost, WordPress, Medium, RSS, Atom, JSON Feed, podcast transcripts, Bluesky, Mastodon, Nostr, GitHub with a 24 to 48 hour delay, Markdown and Obsidian vaults, Evernote .enex, Notion export, X archive, LinkedIn archive, and YouTube captions.</p>
-      <p class="card-p">Each source reports a status, a note count, and a skip or pause reason. Start at https://pennant.laylinedigital.com/mcp/#onboard</p>
+      <p class="card-p">Each source reports a status, a note count, and a skip or pause reason. Start at ${safeOrigin}/</p>
     </article>
     <article class="card">
       <div class="card-title">// WAITLIST</div>
@@ -349,7 +416,7 @@ export function renderShowpiece(origin: string): string {
     </article>
   </section>
   <footer>
-    <div>Layline Digital &copy; 2026 // MIT License</div>
+    <div>${safePublisher} &copy; 2026 // MIT License</div>
     <div><a href="${safeOrigin}/.well-known/mcp.json">mcp.json</a></div>
   </footer>
   <script>
@@ -450,12 +517,13 @@ export function renderShowpiece(origin: string): string {
 </html>`;
 }
 
-export function renderMcpJson(origin: string): string {
+export function renderMcpJson(origin: string, handle = ''): string {
+  const profile = handle ? BRAND_SHOWPIECE[handle] : undefined;
   return JSON.stringify({
     $schema: 'https://registry.modelcontextprotocol.io/schemas/server-card.json',
-    name: 'com.laylinedigital/pennant',
-    title: 'Pennant MCP',
-    description: 'Public notes for this tenant, served by Layline Digital.',
+    name: profile ? `com.laylinedigital/${profile.serverKey}` : 'com.laylinedigital/pennant',
+    title: profile ? profile.title : 'Pennant MCP',
+    description: profile ? profile.description : 'Public notes for this tenant, served by Layline Digital.',
     version: '0.1.0',
     transport: { type: 'streamable-http', url: `${origin}/mcp` },
     remotes: [{ type: 'streamable-http', url: `${origin}/mcp` }],
@@ -464,10 +532,15 @@ export function renderMcpJson(origin: string): string {
   }, null, 2);
 }
 
-export function renderLlmsTxt(origin: string, tools: { name: string; description: string }[]): string {
+export function renderLlmsTxt(origin: string, tools: { name: string; description: string }[], handle = ''): string {
+  const personal = origin === ALAN_NODE_ORIGIN || handle === 'alanwoodyard';
+  const profile = personal ? null : showpieceProfile(origin, handle);
+  const title = profile ? profile.title : ALAN_NODE_TITLE;
+  const description = profile ? profile.description : ALAN_NODE_DESCRIPTION;
+  const author = profile ? profile.publisher : 'Alan Woodyard';
   const lines = [
-    '# Pennant MCP',
-    '> Public notes for this tenant, served by Layline Digital.',
+    `# ${title}`,
+    `> ${description}`,
     '',
     'Format: askmyclanker/0.1',
     'Registry: registry.modelcontextprotocol.io',
@@ -476,7 +549,7 @@ export function renderLlmsTxt(origin: string, tools: { name: string; description
     '## Tools',
     ...tools.map((tool) => `- ${tool.name}: ${tool.description}`),
     '',
-    `Author: Alan Woodyard`,
+    `Author: ${author}`,
   ];
   return lines.join('\n');
 }

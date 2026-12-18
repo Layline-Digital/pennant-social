@@ -41,5 +41,21 @@ zone_name = "alanwoodyard.com"
 pattern = "*.pennant.laylinedigital.com/*"
 zone_name = "laylinedigital.com"
 
+[[routes]]
+pattern = "mcp.laylinedigital.com/*"
+zone_name = "laylinedigital.com"
+
+[[routes]]
+pattern = "mcp.bosunpkm.com/*"
+zone_name = "bosunpkm.com"
+
+[[routes]]
+pattern = "mcp.fixdiyai.com/*"
+zone_name = "fixdiyai.com"
+
+[[routes]]
+pattern = "mcp.accessparalegalservices.com/*"
+zone_name = "accessparalegalservices.com"
+
 [triggers]
 crons = ["17 * * * *"]
