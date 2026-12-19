@@ -100,7 +100,7 @@ def render_png(tokens: dict[str, tuple[int, int, int, int]]) -> Image.Image:
         outline=tokens["--border"],
         width=max(1, scale),
     )
-    draw.text((112 * scale, 406 * scale), "mcp.laylinedigital.com", font=mono_font, fill=tokens["--green"])
+    draw.text((112 * scale, 406 * scale), "Streamable HTTP JSON-RPC", font=mono_font, fill=tokens["--green"])
     draw.text((88 * scale, 500 * scale), "Layline Digital", font=foot_font, fill=tokens["--text-sub"])
 
     resized = image.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
