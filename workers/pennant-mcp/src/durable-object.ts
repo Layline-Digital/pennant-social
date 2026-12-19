@@ -16,6 +16,7 @@ import {
   hashesMatch,
   noteContentHash,
   sha256Hex,
+  splitFrontmatter,
   supportUrl,
   utcDay,
   type McpPlan,
@@ -29,6 +30,7 @@ import {
   filterByTag,
   guardrailDemoText,
   publicCard,
+  publicTeaser,
   roleFit,
   toolsForHandle,
   vibeCodeCheck,
@@ -253,9 +255,9 @@ function sameText(left: string, right: string): boolean {
 }
 
 function clearTeaser(note: NoteRow): string {
-  const summary = note.summary.trim();
+  const summary = publicTeaser(note.summary);
   if (summary && !sameText(summary, note.body)) return summary;
-  const lead = (note.teaser.split('\n\n')[0] || '').trim();
+  const lead = publicTeaser((note.teaser.split('\n\n')[0] || '').trim());
   if (lead && !sameText(lead, note.body)) return lead;
   return 'This note is for supporters.';
 }
@@ -355,7 +357,8 @@ export class TenantNodeDO {
     source: string;
     updatedAt: string;
   }): { skipped: boolean; id: string } {
-    const teaser = buildTeaser({ summary: input.summary, body: input.body });
+    const teaserBody = splitFrontmatter(input.body).body.trim() || input.body;
+    const teaser = buildTeaser({ summary: input.summary, body: teaserBody });
     const visibility: NoteVisibility = input.visibility === 'supporter' ? 'supporter' : 'public';
     const tags = input.tags || '';
     const hash = noteContentHash({ title: input.title, body: input.body, visibility, tags });

@@ -5,6 +5,6 @@
   "type": "module",
   "description": "Pennant hosted MCP tenant nodes by Layline Digital",
   "scripts": {
-    "test": "node test/inbox-queue.test.ts && node test/og-card.test.ts"
+    "test": "node test/inbox-queue.test.ts && node test/og-card.test.ts && node test/tenant-zero-start-here.test.ts"
   }
 }

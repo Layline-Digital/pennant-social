@@ -269,13 +269,39 @@ export function guardrailDemoText(): string {
   ].join('\n');
 }
 
+export function publicTitle(raw: string): string {
+  let title = String(raw || '').trim().replace(/\.(?:md|markdown)$/i, '').trim();
+  title = title.replace(/\bThe Sovereign Contact Graph\b/gi, 'The Contact Graph');
+  title = title.replace(/\bSovereign Contact Graph\b/gi, 'Contact Graph');
+  return title || 'Untitled';
+}
+
+export function stripLeadingFrontmatter(value: string): string {
+  const text = String(value || '').replace(/^\uFEFF/, '');
+  const multiline = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  if (multiline && /(?:^|\n)\s*(?:title|blog|date|tags|draft|visibility)\s*:/i.test(multiline[1])) {
+    return text.slice(multiline[0].length);
+  }
+  const collapsed = /^---\s+([\s\S]*?)\s+---(?:\s+|$)/.exec(text);
+  if (collapsed && /\b(?:title|blog|date|tags|draft|visibility)\s*:/i.test(collapsed[1])) {
+    return text.slice(collapsed[0].length);
+  }
+  return text;
+}
+
+export function publicTeaser(raw: string, fallback = ''): string {
+  const cleaned = stripLeadingFrontmatter(raw).trim();
+  return cleaned || String(fallback || '').trim();
+}
+
 export function publicCard(note: { id: string; title: string; tags: string; headings: string; teaser: string; visibility: NoteVisibility }): PublicCard {
+  const title = publicTitle(note.title);
   return {
     id: note.id,
-    title: note.title,
+    title,
     tags: note.tags,
     headings: note.headings,
-    teaser: note.teaser,
+    teaser: publicTeaser(note.teaser, note.headings || title),
     visibility: note.visibility,
   };
 }
