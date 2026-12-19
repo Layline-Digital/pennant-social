@@ -1,5 +1,5 @@
 /**
- * Open Graph card, HTML landing, and the 1200x630 PNG for mcp.alanwoodyard.com.
+ * Open Graph card, HTML landing, and the 1200x630 PNG for personal and brand MCP nodes.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  * Licensed under the MIT License.
@@ -27,6 +27,38 @@ const CARD = [
   `<meta name="twitter:image" content="${IMAGE}" />`,
 ];
 const BANNED = ['sovereign', 'orchestrator', 'paradigm', 'delve', 'crucial', 'seamless', 'robust', 'unleash', 'industrial-grade', 'elite', 'meridian'];
+const BRAND_HOST = 'mcp.laylinedigital.com';
+const BRAND_TITLE = 'Layline Digital MCP Node';
+const BRAND_IMAGE = `https://${BRAND_HOST}/og-image.png`;
+const BRAND_CARD = [
+  `<title>${BRAND_TITLE}</title>`,
+  '<meta property="og:type" content="website" />',
+  `<meta property="og:url" content="https://${BRAND_HOST}/" />`,
+  `<meta property="og:title" content="${BRAND_TITLE}" />`,
+  `<meta property="og:image" content="${BRAND_IMAGE}" />`,
+  '<meta property="og:image:width" content="1200" />',
+  '<meta property="og:image:height" content="630" />',
+  '<meta name="twitter:card" content="summary_large_image" />',
+  `<meta name="twitter:image" content="${BRAND_IMAGE}" />`,
+];
+const BRAND_TOKENS = [
+  '--bg: #0b0d11',
+  '--card: #131720',
+  '--border: #222938',
+  '--border-bright: #384257',
+  '--accent: #e0562d',
+  '--accent-glow: rgba(224, 86, 45, 0.4)',
+  '--green: #2cee88',
+  '--text-main: #f1f5f9',
+  '--text-sub: #94a3b8',
+];
+const BRAND_BLOCKED = [
+  ['Alan', ' ', 'Woodyard'].join(''),
+  ['Wood', 'yard'].join(''),
+  ['M', 'eridian'].join(''),
+  ['alan', 'woodyard', '.', 'photo'].join(''),
+  ['see', 'what', 'sticks', '.', 'store'].join(''),
+];
 
 class MemoryKv implements EdgeKv {
   async get(): Promise<string | null> {
@@ -174,6 +206,85 @@ async function main(): Promise<void> {
   assert.strictEqual(served.byteLength, file.byteLength);
 
   console.log('[+] Alan MCP HTML landing and Open Graph card passed');
+
+  console.log('[*] Testing brand MCP HTML landing and Open Graph card...');
+  const brand = await handleFetch(new Request(`https://${BRAND_HOST}/`, {
+    method: 'GET',
+    headers: { host: BRAND_HOST, accept: 'text/html' },
+  }), env());
+  const brandHtml = await brand.text();
+  assert.strictEqual(brand.status, 200);
+  assert.strictEqual(brand.headers.get('content-type'), 'text/html; charset=utf-8');
+  for (const tag of BRAND_CARD) {
+    assert.ok(brandHtml.includes(tag), `missing ${tag}`);
+  }
+  for (const token of BRAND_TOKENS) {
+    assert.ok(brandHtml.includes(token), `missing ${token}`);
+  }
+  assert.ok(brandHtml.includes('Layline Digital'));
+  assert.strictEqual(brandHtml.includes('\u2014'), false);
+  assert.strictEqual(brandHtml.includes('\u2013'), false);
+  const brandLower = brandHtml.toLowerCase();
+  for (const word of BANNED) {
+    assert.strictEqual(brandLower.includes(word), false, word);
+  }
+  for (const term of BRAND_BLOCKED) {
+    assert.strictEqual(brandLower.includes(term.toLowerCase()), false, term);
+  }
+
+  const brandHead = await handleFetch(new Request(`https://${BRAND_HOST}/`, {
+    method: 'HEAD',
+    headers: { host: BRAND_HOST, accept: 'text/html' },
+  }), env());
+  assert.strictEqual(brandHead.status, 200);
+  assert.strictEqual(brandHead.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.strictEqual(await brandHead.text(), '');
+
+  const linkedin = await handleFetch(new Request(`https://${BRAND_HOST}/`, {
+    method: 'GET',
+    headers: {
+      host: BRAND_HOST,
+      accept: '*/*',
+      'user-agent': 'LinkedInBot/1.0',
+    },
+  }), env());
+  const linkedinHtml = await linkedin.text();
+  assert.strictEqual(linkedin.status, 200);
+  assert.strictEqual(linkedin.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.ok(linkedinHtml.includes(`<meta property="og:image" content="${BRAND_IMAGE}" />`));
+  assert.ok(linkedinHtml.includes('<meta property="og:image:width" content="1200" />'));
+  assert.ok(linkedinHtml.includes('<meta property="og:image:height" content="630" />'));
+  assert.ok(linkedinHtml.includes(`<meta name="twitter:image" content="${BRAND_IMAGE}" />`));
+  assert.strictEqual(linkedinHtml.includes('og:image=NONE'), false);
+
+  const brandFile = await readFile(join(dirname(fileURLToPath(import.meta.url)), '../public/og-image.png'));
+  const brandPng = await handleFetch(new Request(`https://${BRAND_HOST}/og-image.png`, {
+    method: 'GET',
+    headers: { host: BRAND_HOST },
+  }), env());
+  const brandServed = new Uint8Array(await brandPng.arrayBuffer());
+  assert.strictEqual(brandPng.status, 200);
+  assert.strictEqual(brandPng.headers.get('content-type'), 'image/png');
+  const brandSize = pngSize(brandServed);
+  assert.deepStrictEqual(brandSize, { width: 1200, height: 630 });
+  assert.deepStrictEqual(pngSize(brandFile), brandSize);
+  assert.strictEqual(brandServed.byteLength, brandFile.byteLength);
+
+  const brandPngHead = await handleFetch(new Request(`https://${BRAND_HOST}/og-image.png`, {
+    method: 'HEAD',
+    headers: { host: BRAND_HOST },
+  }), env());
+  assert.strictEqual(brandPngHead.status, 200);
+  assert.strictEqual(brandPngHead.headers.get('content-type'), 'image/png');
+  assert.strictEqual(await brandPngHead.text(), '');
+
+  const personalBrandCard = await handleFetch(new Request('https://mcp.alanwoodyard.com/og-image.png', {
+    method: 'GET',
+    headers: { host: 'mcp.alanwoodyard.com' },
+  }), env());
+  assert.strictEqual(personalBrandCard.status, 404);
+
+  console.log('[+] Brand MCP HTML landing and Open Graph card passed');
 }
 
 main().catch((error) => {

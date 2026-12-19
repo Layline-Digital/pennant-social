@@ -342,7 +342,11 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
   const cache = pickCache(env);
   const origin = `https://${host.split(':')[0]}`;
   if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/og-alan-mcp-1200x630.png') {
-    return ogCard(request, env);
+    return ogCard(request, env, 'og-alan-mcp-1200x630.png');
+  }
+  if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/og-image.png') {
+    if (handle === 'alanwoodyard') return json({ error: 'not found' }, 404);
+    return ogCard(request, env, 'og-image.png');
   }
   const discoveryGet = request.method === 'GET' && (url.pathname === '/' || url.pathname === '/.well-known/mcp.json' || url.pathname === '/llms.txt');
   const documentHead = request.method === 'HEAD' && url.pathname === '/';
@@ -457,8 +461,8 @@ function isBrowserOrBot(request: Request): boolean {
   return /mozilla|chrome|safari|firefox|edg\/|opera|bot|crawler|spider|preview|facebookexternalhit|twitterbot|linkedinbot|slackbot|discordbot|whatsapp|telegrambot|embedly|iframely|googlebot|bingbot|duckduckbot|applebot|pinterest|redditbot/.test(ua);
 }
 
-async function ogCard(request: Request, env: McpEnv): Promise<Response> {
-  const bytes = await ogBytes(request, env);
+async function ogCard(request: Request, env: McpEnv, filename: string): Promise<Response> {
+  const bytes = await ogBytes(request, env, filename);
   if (!bytes) return json({ error: 'not found' }, 404);
   const headers = new Headers();
   headers.set('content-type', 'image/png');
@@ -469,10 +473,10 @@ async function ogCard(request: Request, env: McpEnv): Promise<Response> {
   return new Response(bytes, { status: 200, headers });
 }
 
-async function ogBytes(request: Request, env: McpEnv): Promise<Uint8Array | null> {
+async function ogBytes(request: Request, env: McpEnv, filename: string): Promise<Uint8Array | null> {
   if (env.ASSETS) {
     const assetUrl = new URL(request.url);
-    assetUrl.pathname = '/og-alan-mcp-1200x630.png';
+    assetUrl.pathname = `/${filename}`;
     assetUrl.search = '';
     const asset = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: 'GET' }));
     if (asset.ok) return new Uint8Array(await asset.arrayBuffer());
@@ -481,7 +485,7 @@ async function ogBytes(request: Request, env: McpEnv): Promise<Uint8Array | null
     const { readFile } = await import('node:fs/promises');
     const { dirname, join } = await import('node:path');
     const { fileURLToPath } = await import('node:url');
-    const file = join(dirname(fileURLToPath(import.meta.url)), '../public/og-alan-mcp-1200x630.png');
+    const file = join(dirname(fileURLToPath(import.meta.url)), '../public', filename);
     return new Uint8Array(await readFile(file));
   } catch {
     // The public file is absent on the Workers runtime. The assets binding is the deployed copy.
