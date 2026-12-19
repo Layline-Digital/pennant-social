@@ -306,6 +306,52 @@ export function publicCard(note: { id: string; title: string; tags: string; head
   };
 }
 
+function sanitizeTitledRecord(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const record = { ...(value as Record<string, unknown>) };
+  if (typeof record.title === 'string') record.title = publicTitle(record.title);
+  if (typeof record.teaser === 'string') {
+    record.teaser = publicTeaser(record.teaser, typeof record.title === 'string' ? record.title : '');
+  }
+  return record;
+}
+
+export function sanitizeStartHereValue(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const payload = { ...(value as Record<string, unknown>) };
+  if (Array.isArray(payload.notes)) payload.notes = payload.notes.map(sanitizeTitledRecord);
+  if (payload.prompt) payload.prompt = sanitizeTitledRecord(payload.prompt);
+  return payload;
+}
+
+export function sanitizeCachedStartHereBody(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as {
+      result?: {
+        content?: Array<{ type?: string; text?: string }>;
+        structuredContent?: unknown;
+      };
+    };
+    if (!parsed || typeof parsed !== 'object' || !parsed.result) return raw;
+    if (parsed.result.structuredContent !== undefined) {
+      parsed.result.structuredContent = sanitizeStartHereValue(parsed.result.structuredContent);
+    }
+    if (Array.isArray(parsed.result.content)) {
+      parsed.result.content = parsed.result.content.map((part) => {
+        if (!part || typeof part.text !== 'string') return part;
+        try {
+          return { ...part, text: JSON.stringify(sanitizeStartHereValue(JSON.parse(part.text))) };
+        } catch {
+          return part;
+        }
+      });
+    }
+    return JSON.stringify(parsed);
+  } catch {
+    return raw;
+  }
+}
+
 export function roleFit(role: string, cards: PublicCard[]): { fit: string; matches: string[] } {
   const needle = role.trim().toLowerCase();
   if (!needle) return { fit: GAP, matches: [] };

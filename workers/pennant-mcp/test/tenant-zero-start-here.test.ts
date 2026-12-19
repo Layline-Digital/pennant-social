@@ -27,11 +27,21 @@ class MemoryKv implements EdgeKv {
 }
 
 class MemoryCache implements EdgeCache {
-  async match(): Promise<Response | undefined> {
-    return undefined;
+  readonly rows = new Map<string, { body: string; status: number; headers: [string, string][] }>();
+  async match(request: Request): Promise<Response | undefined> {
+    const found = this.rows.get(request.url);
+    if (!found) return undefined;
+    return new Response(found.body, { status: found.status, headers: found.headers });
   }
-  async put(): Promise<void> {
-    return undefined;
+  async put(request: Request, response: Response): Promise<void> {
+    this.rows.set(request.url, {
+      body: await response.text(),
+      status: response.status,
+      headers: [...response.headers.entries()],
+    });
+  }
+  async delete(request: Request): Promise<boolean> {
+    return this.rows.delete(request.url);
   }
 }
 
@@ -40,11 +50,12 @@ interface Slot {
   db: DatabaseSync;
 }
 
-function harness(): { env: McpEnv; slots: Map<string, Slot> } {
+function harness(): { env: McpEnv; slots: Map<string, Slot>; cache: MemoryCache } {
   const slots = new Map<string, Slot>();
+  const cache = new MemoryCache();
   const env = {
     MCP_EDGE_QUOTA: new MemoryKv(),
-    EDGE_CACHE: new MemoryCache(),
+    EDGE_CACHE: cache,
     MCP_BACKUPS: { async put() { return undefined; } },
     INGEST_BEARER: TOKEN,
     now: () => NOW,
@@ -72,7 +83,7 @@ function harness(): { env: McpEnv; slots: Map<string, Slot> } {
       };
     },
   };
-  return { env, slots };
+  return { env, slots, cache };
 }
 
 function yeomanBody(id: string, heading: string): string {
@@ -202,6 +213,141 @@ async function main(): Promise<void> {
   assert.strictEqual(legacy.teaser.startsWith('---'), false, legacy.teaser);
   assert.strictEqual(legacy.teaser.includes('blog: "02-yeoman"'), false, legacy.teaser);
   assert.ok(legacy.teaser.includes('Living Document Notice'), legacy.teaser);
+
+  const readIds = [
+    { title: 'YMN-1001 - The Contact Graph', banned: true },
+    { title: 'YMN-1002 - Interaction Cadence and FIFO Decay', banned: false },
+    { title: 'YMN-1009 - Offline Conflict-Free Note Reconciliation', banned: false },
+  ];
+  for (const expected of readIds) {
+    const card = cards.find((item) => item.title === expected.title);
+    assert.ok(card, expected.title);
+    const read = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+      method: 'POST',
+      headers: {
+        host: 'mcp.alanwoodyard.com',
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'cf-connecting-ip': '203.0.113.92',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: `read-${card.id}`, method: 'tools/call', params: { name: 'read_note', arguments: { id: card.id } } }),
+    }), live.env);
+    const readText = await read.text();
+    assert.strictEqual(read.status, 200, readText);
+    const readPayload = JSON.parse(readText) as {
+      result: { structuredContent: { id: string; title: string; body: string } };
+    };
+    assert.strictEqual(readPayload.result.structuredContent.title, expected.title, readText);
+    assert.strictEqual(readPayload.result.structuredContent.title.toLowerCase().endsWith('.md'), false, readText);
+    if (expected.banned) {
+      assert.strictEqual(readPayload.result.structuredContent.title.toLowerCase().includes(BANNED), false, readText);
+    }
+    assert.strictEqual(readText.toLowerCase().includes(ISOLATED.toLowerCase()), false);
+  }
+
+  const otherRead = await stored.node.fetch(new Request('https://tenant.internal/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-pennant-handle': 'alanwoodyard' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'read-legacy', method: 'tools/call', params: { name: 'read_note', arguments: { id: 'legacy-ymn-1001' } } }),
+  }));
+  const otherText = await otherRead.text();
+  const otherPayload = JSON.parse(otherText) as { result: { structuredContent: { title: string } } };
+  assert.strictEqual(otherPayload.result.structuredContent.title, 'YMN-1001 - The Contact Graph', otherText);
+
+  stored.node.writeNote({
+    id: 'locked-ymn-title',
+    title: 'YMN-1001 - The Sovereign Contact Graph.md',
+    body: 'Supporter body stays locked.',
+    tags: 'supporter',
+    visibility: 'supporter',
+    summary: 'A supporter teaser.',
+    source: 'vault',
+    updatedAt: '2026-12-13T15:00:00.000Z',
+  });
+  const locked = await stored.node.fetch(new Request('https://tenant.internal/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-pennant-handle': 'alanwoodyard' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'locked-read', method: 'tools/call', params: { name: 'read_note', arguments: { id: 'locked-ymn-title' } } }),
+  }));
+  const lockedText = await locked.text();
+  const lockedPayload = JSON.parse(lockedText) as { result: { structuredContent: { title: string; locked?: boolean } } };
+  assert.strictEqual(lockedPayload.result.structuredContent.title, 'YMN-1001 - The Contact Graph', lockedText);
+  assert.strictEqual(lockedPayload.result.structuredContent.locked, true, lockedText);
+
+  const cacheKey = 'https://mcp.alanwoodyard.com/__cache/start_here';
+  const stale = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 'stale',
+    result: {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          author: 'Alan Woodyard',
+          notes: [{
+            id: 'stale-ymn-1001',
+            title: 'YMN-1001 - The Sovereign Contact Graph.md',
+            tags: 'yeoman',
+            headings: 'The Contact Graph',
+            teaser: 'Stale cached teaser.',
+            visibility: 'public',
+          }],
+        }),
+      }],
+      structuredContent: {
+        author: 'Alan Woodyard',
+        notes: [{
+          id: 'stale-ymn-1001',
+          title: 'YMN-1001 - The Sovereign Contact Graph.md',
+          tags: 'yeoman',
+          headings: 'The Contact Graph',
+          teaser: 'Stale cached teaser.',
+          visibility: 'public',
+        }],
+      },
+      isError: false,
+    },
+  });
+  live.cache.rows.set(cacheKey, {
+    body: stale,
+    status: 200,
+    headers: [['content-type', 'application/json; charset=utf-8']],
+  });
+  const cachedStart = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+    method: 'POST',
+    headers: {
+      host: 'mcp.alanwoodyard.com',
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'cf-connecting-ip': '203.0.113.93',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'cached-start', method: 'tools/call', params: { name: 'start_here', arguments: {} } }),
+  }), live.env);
+  const cachedText = await cachedStart.text();
+  assert.strictEqual(cachedStart.status, 200, cachedText);
+  const cachedPayload = JSON.parse(cachedText) as {
+    result: { structuredContent: { author: string; notes: Array<{ title: string }> } };
+  };
+  assert.strictEqual(cachedPayload.result.structuredContent.author, 'Alan Woodyard');
+  assert.strictEqual(cachedPayload.result.structuredContent.notes[0].title, 'YMN-1001 - The Contact Graph', cachedText);
+  assert.strictEqual(cachedText.toLowerCase().includes('.md'), false, cachedText);
+  assert.strictEqual(cachedText.toLowerCase().includes(BANNED), false, cachedText);
+  assert.ok(cachedText.includes('Alan Woodyard'));
+
+  live.cache.rows.set(cacheKey, {
+    body: stale,
+    status: 200,
+    headers: [['content-type', 'application/json; charset=utf-8']],
+  });
+  const cachedGet = await handleFetch(new Request('https://mcp.alanwoodyard.com/start_here', {
+    method: 'GET',
+    headers: { host: 'mcp.alanwoodyard.com', accept: 'application/json' },
+  }), live.env);
+  const cachedGetText = await cachedGet.text();
+  assert.strictEqual(cachedGet.status, 200, cachedGetText);
+  assert.strictEqual(cachedGetText.toLowerCase().includes('.md'), false, cachedGetText);
+  assert.strictEqual(cachedGetText.toLowerCase().includes(BANNED), false, cachedGetText);
+  assert.ok(cachedGetText.includes('YMN-1001 - The Contact Graph'), cachedGetText);
+  assert.ok(cachedGetText.includes('Alan Woodyard'));
 
   console.log('[+] Tenant zero start_here titles and teasers passed');
 }

@@ -31,6 +31,7 @@ import {
   guardrailDemoText,
   publicCard,
   publicTeaser,
+  publicTitle,
   roleFit,
   toolsForHandle,
   vibeCodeCheck,
@@ -647,7 +648,7 @@ export class TenantNodeDO {
       return { status: 200, body: rpcResult(id, { error: 'note not found' }, true) };
     }
     if (note.visibility === 'public' || await this.canReadSupporter(request, handle, note.id, args)) {
-      return { status: 200, body: rpcResult(id, { id: note.id, title: note.title, visibility: note.visibility, body: note.body }) };
+      return { status: 200, body: rpcResult(id, { id: note.id, title: publicTitle(note.title), visibility: note.visibility, body: note.body }) };
     }
     const secret = this.env.MACAROON_SECRET || '';
     const challenge = secret
@@ -655,7 +656,7 @@ export class TenantNodeDO {
       : null;
     const value = {
       id: note.id,
-      title: note.title,
+      title: publicTitle(note.title),
       visibility: note.visibility,
       teaser: clearTeaser(note),
       outline: headingOutline(note),
