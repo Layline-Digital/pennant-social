@@ -19,7 +19,7 @@ import {
 } from './guardrails.ts';
 import { verifySupporterToken } from './ed25519.ts';
 import { renderLlmsTxt, renderMcpJson, renderShowpiece } from './html-showpiece.ts';
-import { toolsForHandle } from './tenant-zero-tools.ts';
+import { sanitizeCachedStartHereBody, toolsForHandle } from './tenant-zero-tools.ts';
 import { billingFromStripe, executeReap, verifyStripeSignature, type BillingRecord } from './reaper.ts';
 
 export { TenantNodeDO } from './durable-object.ts';
@@ -190,6 +190,29 @@ function isStartHere(payload: unknown): boolean {
   return Object.keys(args).length === 0;
 }
 
+function startHereCacheKey(origin: string): Request {
+  return new Request(`${origin}/__cache/start_here`);
+}
+
+async function sanitizedStartHereResponse(response: Response): Promise<Response> {
+  const cleaned = sanitizeCachedStartHereBody(await response.text());
+  return new Response(cleaned, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
+async function cachedStartHere(cache: EdgeCache, origin: string): Promise<Response | undefined> {
+  const hit = await cache.match(startHereCacheKey(origin));
+  if (!hit) return undefined;
+  return sanitizedStartHereResponse(hit);
+}
+
+async function storeStartHere(cache: EdgeCache, origin: string, response: Response): Promise<void> {
+  await cache.put(startHereCacheKey(origin), await sanitizedStartHereResponse(response.clone()));
+}
+
 async function authed(request: Request, env: McpEnv, handle: string): Promise<boolean> {
   const header = request.headers.get('authorization');
   if (timingToken(bearer(header), env.INGEST_BEARER)) return true;
@@ -309,7 +332,7 @@ async function onboard(request: Request, env: McpEnv, cache: EdgeCache, handle: 
     await env.MCP_EDGE_QUOTA.put(`sources:${handle}`, JSON.stringify(payload.states));
   }
   await rememberTenant(env, handle);
-  if (cache.delete) await cache.delete(new Request(`${origin}/__cache/start_here`));
+  if (cache.delete) await cache.delete(startHereCacheKey(origin));
   const host = origin.replace(/^https:\/\//, '');
   return json({
     ok: true,
@@ -398,7 +421,7 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
         : request;
       const response = await forward(env, handle, tenantRequest(inbound, handle, raw));
       if (response.ok && cache.delete) {
-        await cache.delete(new Request(`${origin}/__cache/start_here`));
+        await cache.delete(startHereCacheKey(origin));
       }
       return finish(request, response);
     }
@@ -406,7 +429,7 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     let payload: unknown = null;
     try { payload = JSON.parse(raw); } catch { payload = null; }
     if (isStartHere(payload)) {
-      const hit = await cache.match(new Request(`${origin}/__cache/start_here`));
+      const hit = await cachedStartHere(cache, origin);
       if (hit) return finish(request, hit);
     }
     if (!(await authed(request, env, handle))) {
@@ -415,7 +438,7 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     }
     const response = await forward(env, handle, tenantRequest(request, handle, raw));
     if (isStartHere(payload) && response.ok) {
-      await cache.put(new Request(`${origin}/__cache/start_here`), response.clone());
+      await storeStartHere(cache, origin, response);
     }
     return finish(request, response);
   }
@@ -428,8 +451,7 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
   }
 
   if (request.method === 'GET' && url.pathname === '/start_here') {
-    const cacheKey = new Request(`${origin}/__cache/start_here`);
-    const hit = await cache.match(cacheKey);
+    const hit = await cachedStartHere(cache, origin);
     if (hit) return hit;
     const rpc = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'start_here', arguments: {} } });
     const response = await forward(env, handle, new Request(request.url, {
@@ -437,7 +459,7 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
       headers: { 'content-type': 'application/json', 'x-pennant-handle': handle, accept: 'application/json' },
       body: rpc,
     }));
-    if (response.ok) await cache.put(cacheKey, response.clone());
+    if (response.ok) await storeStartHere(cache, origin, response);
     return response;
   }
 
