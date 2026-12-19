@@ -260,6 +260,8 @@ export function renderShowpiece(origin: string, handle = ''): string {
   const safeDescription = escapeHtml(profile.description);
   const safePublisher = escapeHtml(profile.publisher);
   const safeBadge = escapeHtml(profile.badge);
+  const image = `${origin}/og-image.png`;
+  const safeImage = escapeHtml(image);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -272,9 +274,14 @@ export function renderShowpiece(origin: string, handle = ''): string {
   <meta property="og:url" content="${safeOrigin}/" />
   <meta property="og:title" content="${safeTitle}" />
   <meta property="og:description" content="${safeDescription}" />
-  <meta name="twitter:card" content="summary" />
+  <meta property="og:image" content="${safeImage}" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${safeTitle}" />
   <meta name="twitter:description" content="${safeDescription}" />
+  <meta name="twitter:image" content="${safeImage}" />
   <style>
     :root {
       --bg: #0b0d11;
