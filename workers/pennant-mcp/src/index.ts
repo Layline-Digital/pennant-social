@@ -101,6 +101,16 @@ function requestHost(request: Request): string {
   return cleanHost(request.headers.get('host')) || cleanHost(new URL(request.url).host);
 }
 
+function canonicalPath(pathname: string): string {
+  if (!pathname) return '/';
+  const trimmed = pathname.replace(/\/+$/, '');
+  return trimmed || '/';
+}
+
+function isWellKnownMcp(pathname: string): boolean {
+  return pathname === '/.well-known/mcp.json' || pathname === '/mcp/.well-known/mcp.json';
+}
+
 function clientIp(request: Request): string {
   return request.headers.get('cf-connecting-ip') || '0.0.0.0';
 }
@@ -159,7 +169,7 @@ function tenantRequest(request: Request, handle: string, body?: string): Request
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     init.body = body ?? '';
   }
-  return new Request(`https://tenant.internal${parsed.pathname}${parsed.search}`, init);
+  return new Request(`https://tenant.internal${canonicalPath(parsed.pathname)}${parsed.search}`, init);
 }
 
 function internalRequest(handle: string, pathname: string, method = 'POST'): Request {
@@ -348,14 +358,15 @@ async function onboard(request: Request, env: McpEnv, cache: EdgeCache, handle: 
 
 export async function handleFetch(request: Request, env: McpEnv): Promise<Response> {
   const url = new URL(request.url);
-  if (url.pathname === '/webhooks/stripe' && request.method === 'POST') {
+  const pathname = canonicalPath(url.pathname);
+  if (pathname === '/webhooks/stripe' && request.method === 'POST') {
     return stripeWebhook(request, env);
   }
   const host = requestHost(request);
   const custom = host ? await env.MCP_EDGE_QUOTA.get(`custom-host:${host.split(':')[0]}`) : null;
   const handle = resolveHandle(host, custom);
   if (!handle) return json({ error: 'unknown host' }, 404);
-  if (url.pathname.startsWith('/internal/')) return json({ error: 'not found' }, 404);
+  if (pathname.startsWith('/internal/')) return json({ error: 'not found' }, 404);
   if (request.method === 'OPTIONS') {
     const headers = corsFor(request);
     headers.set('x-content-type-options', 'nosniff');
@@ -364,23 +375,23 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
 
   const cache = pickCache(env);
   const origin = `https://${host.split(':')[0]}`;
-  if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/og-alan-mcp-1200x630.png') {
+  if ((request.method === 'GET' || request.method === 'HEAD') && pathname === '/og-alan-mcp-1200x630.png') {
     return ogCard(request, env, 'og-alan-mcp-1200x630.png');
   }
-  if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/og-image.png') {
+  if ((request.method === 'GET' || request.method === 'HEAD') && pathname === '/og-image.png') {
     if (handle === 'alanwoodyard') return json({ error: 'not found' }, 404);
     return ogCard(request, env, 'og-image.png');
   }
-  const discoveryGet = request.method === 'GET' && (url.pathname === '/' || url.pathname === '/.well-known/mcp.json' || url.pathname === '/llms.txt');
-  const documentHead = request.method === 'HEAD' && url.pathname === '/';
+  const discoveryGet = request.method === 'GET' && (pathname === '/' || isWellKnownMcp(pathname) || pathname === '/llms.txt');
+  const documentHead = request.method === 'HEAD' && (pathname === '/' || isWellKnownMcp(pathname));
   if (discoveryGet || documentHead) {
-    const kind = url.pathname === '/' && wantsHtmlLanding(request) ? 'html' : 'json';
-    const cacheKey = new Request(`${origin}${url.pathname}?view=${kind}`);
+    const kind = pathname === '/' && wantsHtmlLanding(request) ? 'html' : 'json';
+    const cacheKey = new Request(`${origin}${pathname}?view=${kind}`);
     if (request.method === 'GET') {
       const hit = await cache.match(cacheKey);
       if (hit) return hit;
     }
-    const response = discovery(url.pathname, kind, origin, handle);
+    const response = discovery(pathname, kind, origin, handle);
     if (request.method === 'HEAD') {
       return new Response(null, { status: response.status, headers: response.headers });
     }
@@ -388,22 +399,22 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     return response;
   }
 
-  if (request.method === 'POST' && url.pathname === '/api/waitlist') {
+  if (request.method === 'POST' && pathname === '/api/waitlist') {
     const blocked = await postShield(request, env, cache, handle);
     if (blocked) return finish(request, blocked);
     return finish(request, await waitlist(request, env, handle));
   }
 
-  if (request.method === 'POST' && url.pathname === '/api/onboard') {
+  if (request.method === 'POST' && pathname === '/api/onboard') {
     const blocked = await postShield(request, env, cache, handle);
     if (blocked) return finish(request, blocked);
     return finish(request, await onboard(request, env, cache, handle, origin));
   }
 
-  if (request.method === 'POST' && (url.pathname === '/' || url.pathname === '/mcp' || url.pathname === '/api/ingest')) {
+  if (request.method === 'POST' && (pathname === '/' || pathname === '/mcp' || pathname === '/api/ingest')) {
     const blocked = await postShield(request, env, cache, handle);
     if (blocked) return finish(request, blocked);
-    if (url.pathname === '/api/ingest') {
+    if (pathname === '/api/ingest') {
       const raw = await request.text();
       let push: { plan?: string } = {};
       try { push = JSON.parse(raw) as { plan?: string }; } catch { return json({ error: 'bad json' }, 400); }
@@ -443,14 +454,14 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     return finish(request, response);
   }
 
-  if (request.method === 'GET' && url.pathname === '/v1/inbox') {
+  if (request.method === 'GET' && pathname === '/v1/inbox') {
     if (!timingToken(bearer(request.headers.get('authorization')), env.INGEST_BEARER)) {
       return json({ error: 'bearer required' }, 401);
     }
     return finish(request, await forward(env, handle, tenantRequest(request, handle)));
   }
 
-  if (request.method === 'GET' && url.pathname === '/start_here') {
+  if (request.method === 'GET' && pathname === '/start_here') {
     const hit = await cachedStartHere(cache, origin);
     if (hit) return hit;
     const rpc = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'start_here', arguments: {} } });
@@ -519,7 +530,7 @@ function discovery(pathname: string, kind: string, origin: string, handle: strin
   const headers = new Headers();
   headers.set('cache-control', cacheControl());
   headers.set('x-content-type-options', 'nosniff');
-  if (pathname === '/.well-known/mcp.json') {
+  if (isWellKnownMcp(pathname)) {
     headers.set('content-type', 'application/json; charset=utf-8');
     return new Response(renderMcpJson(origin, handle), { headers });
   }

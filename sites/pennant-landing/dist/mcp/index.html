@@ -452,6 +452,20 @@
         if (out) out.textContent = 'The tool call did not complete.';
       });
     }
+    var STRIPE_CHECKOUT = 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01';
+    function stripeCheckoutUrl(tier, interval) {
+      var url = STRIPE_CHECKOUT + '?tier=' + encodeURIComponent(tier || 'mcp-solo');
+      if (interval) url += '&interval=' + encodeURIComponent(interval);
+      return url;
+    }
+    document.querySelectorAll('[data-checkout-tier]').forEach(function (link) {
+      var fallback = stripeCheckoutUrl(link.getAttribute('data-checkout-tier'), link.getAttribute('data-interval'));
+      link.setAttribute('href', fallback);
+      link.addEventListener('click', function (event) {
+        event.preventDefault();
+        window.location.assign(fallback);
+      });
+    });
     var startButton = byId('test-start-here');
     if (startButton) startButton.addEventListener('click', function () { callNode('start_here', {}); });
     var searchButton = byId('test-search');

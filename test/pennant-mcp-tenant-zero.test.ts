@@ -300,6 +300,8 @@ async function main(): Promise<void> {
   assert.strictEqual(initialized.status, 200, initialized.text);
   assert.ok(initialized.text.includes('"protocolVersion":"2025-06-18"'), initialized.text);
   assert.ok(initialized.text.includes('Layline Digital'), initialized.text);
+  assert.ok(initialized.text.includes('"version":"0.3.0"'), initialized.text);
+  assert.strictEqual(initialized.text.includes('"version":"0.1.0"'), false, initialized.text);
 
   const started = await mcp('203.0.113.91', 'tools/call', { name: 'start_here', arguments: {} });
   assert.strictEqual(started.status, 200, started.text);
@@ -594,6 +596,12 @@ async function main(): Promise<void> {
     assert.ok(page.includes('No free hosted node. Checkout a plan or paste a Supporter Key.'));
     assert.ok(page.includes('data-unlock-tier="mcp-solo"'));
     assert.ok(page.includes('data-unlock-tier="pennant-fleet"'));
+    assert.ok(page.includes("var STRIPE_CHECKOUT = 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01'"));
+    assert.ok(page.includes('window.location.assign(fallback)'));
+    assert.strictEqual(page.includes("fetch('/checkout'"), false);
+    assert.strictEqual(page.includes("fetch('/api/checkout'"), false);
+    assert.strictEqual(page.includes("fetch('/api/license'"), false);
+    assert.strictEqual(page.includes('pennant.laylinedigital.com/mcp'), true);
   }
 
   const bust = cachedTenantEnv();

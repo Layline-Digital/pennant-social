@@ -205,8 +205,18 @@ async function main(): Promise<void> {
     }), live.env);
     const cardText = await card.text();
     assert.strictEqual(card.status, 200, cardText);
+    assert.ok(card.headers.get('content-type')?.includes('application/json'), row.host);
     assert.ok(cardText.includes(row.title), row.host);
+    assert.ok(cardText.includes('"version": "0.3.0"'), row.host);
     assertCopyShape(cardText, `${row.host} mcp.json`);
+
+    const nested = await handleFetch(new Request(`https://${row.host}/mcp/.well-known/mcp.json`, {
+      headers: { host: row.host },
+    }), live.env);
+    const nestedText = await nested.text();
+    assert.strictEqual(nested.status, 200, nestedText);
+    assert.ok(nested.headers.get('content-type')?.includes('application/json'), row.host);
+    assert.strictEqual(nestedText.includes('<html'), false, row.host);
 
     const llms = await handleFetch(new Request(`https://${row.host}/llms.txt`, {
       headers: { host: row.host },
@@ -235,6 +245,21 @@ async function main(): Promise<void> {
   for (const row of HOSTS) assert.ok(live.names.includes(row.handle), row.handle);
 
   for (const row of HOSTS) {
+    const initialized = await handleFetch(new Request(`https://${row.host}/mcp/`, {
+      method: 'POST',
+      headers: {
+        host: row.host,
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'cf-connecting-ip': ip(),
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: {} }),
+    }), live.env);
+    const initializedText = await initialized.text();
+    assert.strictEqual(initialized.status, 200, initializedText);
+    assert.ok(initialized.headers.get('content-type')?.includes('application/json'), row.host);
+    assert.ok(initializedText.includes('"version":"0.3.0"'), initializedText);
+
     const started = await handleFetch(new Request(`https://${row.host}/mcp`, {
       method: 'POST',
       headers: {
