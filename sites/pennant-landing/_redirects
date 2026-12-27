@@ -6,6 +6,8 @@
 /buy                     https://buy.stripe.com/7sY00jdseffe9Z978C8AE01 302
 /pro                     https://buy.stripe.com/7sY00jdseffe9Z978C8AE01 302
 /checkout                https://buy.stripe.com/7sY00jdseffe9Z978C8AE01 302
+/mcp/checkout            https://buy.stripe.com/7sY00jdseffe9Z978C8AE01 302
+/mcp/checkout/           https://buy.stripe.com/7sY00jdseffe9Z978C8AE01 302
 
 # --- Social & Decentralized Protocols ---
 /nostr                   https://primal.net/p/npub1jks92dyfefcq634304uq3u6hhmjgwwrtmmlyyzw5kh3fchasuqssy8lrf5 302

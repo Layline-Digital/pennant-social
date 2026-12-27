@@ -2,7 +2,9 @@
  * Pennant MCP discovery card for the landing host.
  *
  * The marketing origin is static Pages. Streamable HTTP JSON-RPC lives on
- * mcp.laylinedigital.com. This card never returns HTML.
+ * mcp.laylinedigital.com. This card never returns HTML. Root middleware
+ * serves it on /.well-known/mcp.json even when Pages would otherwise
+ * SPA-fallback that path to index.html.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  * Licensed under the MIT License.
