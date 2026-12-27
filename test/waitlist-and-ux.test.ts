@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { onRequestPost } from '../sites/pennant-landing/functions/api/subscribe.js';
 import { onRequest as onWellKnownMcp } from '../sites/pennant-landing/functions/.well-known/mcp.json.js';
 import { onRequest as onMcpWellKnown } from '../sites/pennant-landing/functions/mcp/.well-known/mcp.json.js';
+import { onRequest as onWellKnownMiddleware } from '../sites/pennant-landing/functions/_middleware.js';
+import { onRequest as onMcpCheckout, STRIPE_CHECKOUT } from '../sites/pennant-landing/functions/mcp/checkout.js';
 import { MCP_CARD } from '../sites/pennant-landing/functions/mcp-card.js';
 import { renderPairingQrSvg } from '../packages/core/src/crypto/qr-transfer.ts';
 
@@ -321,6 +323,8 @@ async function main(): Promise<void> {
   const sitemap = read('sites/pennant-landing/dist/sitemap.xml');
   const security = read('sites/pennant-landing/dist/.well-known/security.txt');
   const landingHeaders = read('sites/pennant-landing/dist/_headers');
+  const landingRedirects = read('sites/pennant-landing/_redirects');
+  const distRedirects = read('sites/pennant-landing/dist/_redirects');
   const wellKnownCards = [
     read('sites/pennant-landing/.well-known/mcp.json'),
     read('sites/pennant-landing/dist/.well-known/mcp.json'),
@@ -364,6 +368,41 @@ async function main(): Promise<void> {
   const wellKnownPost = await onWellKnownMcp({ request: new Request('https://pennant.laylinedigital.com/.well-known/mcp.json', { method: 'POST' }) });
   assert.strictEqual(wellKnownPost.status, 405);
   assert.ok((wellKnownPost.headers.get('content-type') || '').includes('application/json'));
+  const middlewareGet = await onWellKnownMiddleware({
+    request: new Request('https://pennant.laylinedigital.com/.well-known/mcp.json', {
+      headers: { accept: 'text/html' },
+    }),
+    next: async () => new Response('<html>fallback</html>', { headers: { 'content-type': 'text/html' } }),
+  });
+  assert.strictEqual(middlewareGet.status, 200);
+  assert.ok((middlewareGet.headers.get('content-type') || '').includes('application/json'));
+  const middlewareBody = await middlewareGet.text();
+  assert.strictEqual(middlewareBody.includes('<html'), false);
+  assert.strictEqual(JSON.parse(middlewareBody).version, MCP_CARD.version);
+  const middlewarePass = await onWellKnownMiddleware({
+    request: new Request('https://pennant.laylinedigital.com/mcp/'),
+    next: async () => new Response('next', { status: 200 }),
+  });
+  assert.strictEqual(middlewarePass.status, 200);
+  assert.strictEqual(await middlewarePass.text(), 'next');
+  for (const redirects of [landingRedirects, distRedirects]) {
+    assert.ok(redirects.includes('/mcp/checkout'));
+    assert.ok(redirects.includes(STRIPE_CHECKOUT));
+    assert.strictEqual(redirects.includes('/index.html'), false);
+  }
+  const checkoutPost = await onMcpCheckout({
+    request: new Request('https://pennant.laylinedigital.com/mcp/checkout?tier=mcp-solo&interval=month', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tier: 'mcp-solo', interval: 'month' }),
+    }),
+  });
+  assert.strictEqual(checkoutPost.status, 303);
+  assert.strictEqual(
+    checkoutPost.headers.get('location'),
+    `${STRIPE_CHECKOUT}?tier=mcp-solo&interval=month`,
+  );
+  assert.strictEqual((checkoutPost.headers.get('content-type') || '').includes('text/html'), false);
   const registry = JSON.parse(read('registry/com.laylinedigital.pennant-mcp/server.json')) as { version?: string; remotes?: Array<{ url?: string }> };
   assert.strictEqual(registry.version, '0.3.0');
   assert.strictEqual(registry.remotes?.[0]?.url, 'https://mcp.laylinedigital.com/mcp');

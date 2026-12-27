@@ -600,6 +600,7 @@ async function main(): Promise<void> {
     assert.ok(page.includes('window.location.assign(fallback)'));
     assert.strictEqual(page.includes("fetch('/checkout'"), false);
     assert.strictEqual(page.includes("fetch('/api/checkout'"), false);
+    assert.strictEqual(page.includes("fetch('/mcp/checkout'"), false);
     assert.strictEqual(page.includes("fetch('/api/license'"), false);
     assert.strictEqual(page.includes('pennant.laylinedigital.com/mcp'), true);
   }
