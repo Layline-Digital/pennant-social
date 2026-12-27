@@ -265,8 +265,14 @@ async function main(): Promise<void> {
   const edge = harness();
   const discovery = await send(edge.env, 'https://mcp.alanwoodyard.com/.well-known/mcp.json', { headers: { host: 'mcp.alanwoodyard.com' } });
   assert.strictEqual(discovery.status, 200);
+  assert.ok(discovery.headers.get('content-type')?.includes('application/json'));
   assert.ok(discovery.headers.get('cache-control')?.includes(`max-age=${CACHE_SECONDS}`));
   assert.ok(discovery.text.includes('registry.modelcontextprotocol.io'));
+  assert.ok(discovery.text.includes('"version": "0.3.0"'));
+  const nestedDiscovery = await send(edge.env, 'https://mcp.alanwoodyard.com/mcp/.well-known/mcp.json', { headers: { host: 'mcp.alanwoodyard.com' } });
+  assert.strictEqual(nestedDiscovery.status, 200);
+  assert.ok(nestedDiscovery.headers.get('content-type')?.includes('application/json'));
+  assert.strictEqual(nestedDiscovery.text.includes('<html'), false);
   const again = await send(edge.env, 'https://mcp.alanwoodyard.com/.well-known/mcp.json', { headers: { host: 'mcp.alanwoodyard.com' } });
   assert.strictEqual(again.text, discovery.text);
   assert.strictEqual(edge.wakes.n, 0);
@@ -279,6 +285,18 @@ async function main(): Promise<void> {
   const llms = await send(edge.env, 'https://mcp.alanwoodyard.com/llms.txt', { headers: { host: 'mcp.alanwoodyard.com' } });
   assert.ok(llms.text.includes('askmyclanker/0.1'));
   assert.ok(llms.text.includes('registry.modelcontextprotocol.io'));
+  const slashInit = await send(edge.env, 'https://mcp.alanwoodyard.com/mcp/', {
+    method: 'POST',
+    headers: {
+      host: 'mcp.alanwoodyard.com',
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'cf-connecting-ip': '203.0.113.44',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+  });
+  assert.strictEqual(slashInit.status, 200, slashInit.text);
+  assert.ok(slashInit.text.includes('"version":"0.3.0"'), slashInit.text);
 
   const throwing = harness();
   throwing.env.TENANT_NODE = {

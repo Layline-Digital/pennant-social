@@ -10,6 +10,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onRequestPost } from '../sites/pennant-landing/functions/api/subscribe.js';
+import { onRequest as onWellKnownMcp } from '../sites/pennant-landing/functions/.well-known/mcp.json.js';
+import { onRequest as onMcpWellKnown } from '../sites/pennant-landing/functions/mcp/.well-known/mcp.json.js';
+import { MCP_CARD } from '../sites/pennant-landing/functions/mcp-card.js';
 import { renderPairingQrSvg } from '../packages/core/src/crypto/qr-transfer.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -317,6 +320,13 @@ async function main(): Promise<void> {
   const robots = read('sites/pennant-landing/dist/robots.txt');
   const sitemap = read('sites/pennant-landing/dist/sitemap.xml');
   const security = read('sites/pennant-landing/dist/.well-known/security.txt');
+  const landingHeaders = read('sites/pennant-landing/dist/_headers');
+  const wellKnownCards = [
+    read('sites/pennant-landing/.well-known/mcp.json'),
+    read('sites/pennant-landing/dist/.well-known/mcp.json'),
+    read('sites/pennant-landing/mcp/.well-known/mcp.json'),
+    read('sites/pennant-landing/dist/mcp/.well-known/mcp.json'),
+  ];
   assert.ok(robots.includes('User-agent: *'));
   assert.ok(robots.includes('Allow: /'));
   assert.ok(robots.includes('Sitemap: https://pennant.laylinedigital.com/sitemap.xml'));
@@ -324,10 +334,39 @@ async function main(): Promise<void> {
   assert.ok(sitemap.includes('https://pennant.laylinedigital.com/releases'));
   assert.ok(security.includes('Contact: mailto:pennant@laylinedigital.com'));
   assert.ok(security.includes('Canonical: https://pennant.laylinedigital.com/.well-known/security.txt'));
+  assert.ok(landingHeaders.includes('/.well-known/mcp.json'));
+  assert.ok(landingHeaders.includes('/mcp/.well-known/mcp.json'));
+  assert.ok(landingHeaders.includes('Cache-Control: public, max-age=300'));
+  assert.ok(landingHeaders.includes('Content-Type: application/json; charset=utf-8'));
   for (const file of [robots, sitemap, security]) {
     assertPlain(file, 'dist metadata');
     assertCredits(file, 'dist metadata');
   }
+  for (const card of wellKnownCards) {
+    const parsed = JSON.parse(card) as { version?: string; remotes?: Array<{ url?: string }>; discovery?: string };
+    assert.strictEqual(parsed.version, '0.3.0');
+    assert.strictEqual(parsed.remotes?.[0]?.url, 'https://mcp.laylinedigital.com/mcp');
+    assert.strictEqual(parsed.discovery, 'https://mcp.laylinedigital.com/.well-known/mcp.json');
+    assert.strictEqual(card.includes('<html'), false);
+    assertPlain(card, 'mcp.json card');
+  }
+  const wellKnownGet = await onWellKnownMcp({ request: new Request('https://pennant.laylinedigital.com/.well-known/mcp.json') });
+  const nestedGet = await onMcpWellKnown({ request: new Request('https://pennant.laylinedigital.com/mcp/.well-known/mcp.json') });
+  for (const response of [wellKnownGet, nestedGet]) {
+    assert.strictEqual(response.status, 200);
+    assert.ok((response.headers.get('content-type') || '').includes('application/json'));
+    assert.strictEqual(response.headers.get('cache-control'), 'public, max-age=300');
+    const body = await response.text();
+    assert.strictEqual(body.includes('<html'), false);
+    const parsed = JSON.parse(body) as { version?: string };
+    assert.strictEqual(parsed.version, MCP_CARD.version);
+  }
+  const wellKnownPost = await onWellKnownMcp({ request: new Request('https://pennant.laylinedigital.com/.well-known/mcp.json', { method: 'POST' }) });
+  assert.strictEqual(wellKnownPost.status, 405);
+  assert.ok((wellKnownPost.headers.get('content-type') || '').includes('application/json'));
+  const registry = JSON.parse(read('registry/com.laylinedigital.pennant-mcp/server.json')) as { version?: string; remotes?: Array<{ url?: string }> };
+  assert.strictEqual(registry.version, '0.3.0');
+  assert.strictEqual(registry.remotes?.[0]?.url, 'https://mcp.laylinedigital.com/mcp');
 
   const releasePages = [
     read('sites/pennant-landing/releases/index.html'),

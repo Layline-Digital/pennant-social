@@ -563,7 +563,7 @@ export class TenantNodeDO {
         const written = notesFromHoistPush(push, new Date(this.now()).toISOString()).map((note) => this.writeNote(note));
         return Response.json({ ok: true, written });
       }
-      if (request.method === 'POST' && (url.pathname === '/' || url.pathname === '/mcp')) {
+      if (request.method === 'POST' && (url.pathname === '/' || url.pathname === '/mcp' || url.pathname === '/mcp/')) {
         const payload = await request.json();
         const result = await this.rpc(payload, request, handle || 'tenant');
         const headers = new Headers({ 'content-type': 'application/json; charset=utf-8' });
@@ -607,7 +607,7 @@ export class TenantNodeDO {
           result: {
             protocolVersion: '2025-06-18',
             capabilities: { tools: { listChanged: false }, resources: {} },
-            serverInfo: { name: 'pennant-mcp', version: '0.1.0', vendor: 'Layline Digital' },
+            serverInfo: { name: 'pennant-mcp', version: '0.3.0', vendor: 'Layline Digital' },
           },
         },
       };
