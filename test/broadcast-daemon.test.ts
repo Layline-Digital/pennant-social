@@ -11,6 +11,7 @@ import { SessionVault } from '../packages/core/src/crypto/session-vault.ts';
 import { MediaAirlock } from '../packages/core/src/adapters/media-airlock.ts';
 import {
   BroadcastDaemon,
+  normalizeBroadcastTargets,
   type BroadcastPayload,
 } from '../packages/core/src/queue/broadcast-daemon.ts';
 
@@ -99,6 +100,7 @@ async function runBroadcastDaemonTests() {
     sessionVault: vault,
     mediaAirlock: airlock,
     fetchImpl: mockFetch,
+    publishNostrImpl: async (relay) => ({ relay, ok: true }),
     maxRetries: 3,
   });
 

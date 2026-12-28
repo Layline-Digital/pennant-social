@@ -353,6 +353,10 @@ function profileFromVaultPayload(payload) {
       throw Object.assign(new Error('Matrix profiles require an access token.'), { statusCode: 400 });
     }
     profile.matrix = { token: secret, homeserver };
+    const roomId = textField(payload.roomId, 300);
+    const userId = textField(payload.userId || handle, 300);
+    if (roomId) profile.matrix.roomId = roomId;
+    if (userId) profile.matrix.userId = userId;
     if (!profileId) profileId = (handle || 'matrix').toLowerCase();
     profile.name = handle || profileId;
   } else {
@@ -479,6 +483,10 @@ function isSameOriginRequest(req) {
 // 4. Background Dispatch Worker & Edge Relay Synchronization (Runs every 30 seconds)
 let lastEdgePollTime = 0;
 
+export function resolveQueuePollOwner(daemonReady) {
+  return daemonReady ? 'broadcast-daemon' : 'launcher-scheduler';
+}
+
 function applyQueueStatus(id, fromStatus, toStatus, extraSql = '', extraParams = []) {
   const gate = transitionQueueStatus(fromStatus, toStatus);
   if (!gate.ok) return gate;
@@ -494,9 +502,12 @@ async function runSchedulerTick() {
   if (!db) return;
   try {
     const nowIso = new Date().toISOString();
-    const pending = db.prepare(
-      "SELECT * FROM broadcast_queue WHERE status = 'pending' AND (scheduled_at <= ? OR (scheduled_at IS NULL AND scheduled_for <= ?)) ORDER BY COALESCE(scheduled_at, scheduled_for) ASC LIMIT 3"
-    ).all(nowIso, nowIso);
+    const pollOwner = resolveQueuePollOwner(Boolean(broadcastDaemon));
+    const pending = pollOwner === 'launcher-scheduler'
+      ? db.prepare(
+        "SELECT * FROM broadcast_queue WHERE status = 'pending' AND (scheduled_at <= ? OR (scheduled_at IS NULL AND scheduled_for <= ?)) ORDER BY COALESCE(scheduled_at, scheduled_for) ASC LIMIT 3"
+      ).all(nowIso, nowIso)
+      : [];
 
     for (const item of pending) {
       console.log(`[PENNANT SCHEDULER] Dispatching post #${item.id} for [${item.account}]...`);
@@ -514,6 +525,10 @@ async function runSchedulerTick() {
 
       const isWin = os.platform() === 'win32';
       const cmd = isWin ? "powershell.exe" : "pwsh";
+      if (!isWin) {
+        applyQueueStatus(item.id, workingStatus, 'failed', ', last_error = ?', ['PowerShell broadcast is only wired on Windows. BroadcastDaemon owns queue dispatch on this host.']);
+        continue;
+      }
       const args = [
         "-NoProfile",
         "-ExecutionPolicy", "Bypass",

@@ -1923,12 +1923,19 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
             <option value="bsky_tag">ATProto (Bluesky) - Tag / Topic Stream</option>
             <option value="masto_feed">ActivityPub (Mastodon) - Federated Feed</option>
             <option value="nostr_relay">Nostr - Relay Firehose</option>
+            <option value="matrix_room">Matrix - Room Timeline</option>
             <option value="outbox_queue">SQLite WAL - Outbox Queue</option>
               <option value="unified_search">Unified Global Search (All Streams &amp; WAL)</option>
           </select>
         </div>
         <div style="display:flex; flex-direction:column; gap:6px;">
-          <label style="font-family: var(--font-col-header); font-size: 10px; color: var(--text-sub); text-transform: uppercase;">2. Stream Parameter / Tag (Optional)</label>
+          <label style="font-family: var(--font-col-header); font-size: 10px; color: var(--text-sub); text-transform: uppercase;">2. Connected Account (Optional)</label>
+          <select id="new-col-account" style="background:#090a0d; border:1px solid #232832; color:#f1f5f9; padding:8px; font-family:var(--font-col-header); font-size:12px; border-radius:2px;">
+            <option value="">Public / Unauthenticated Stream</option>
+          </select>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          <label style="font-family: var(--font-col-header); font-size: 10px; color: var(--text-sub); text-transform: uppercase;">3. Stream Parameter / Tag (Optional)</label>
           <input type="text" id="new-col-param" placeholder="#buildinpublic or wss://relay.damus.io" style="background:#090a0d; border:1px solid #232832; color:#f1f5f9; padding:8px; font-family:var(--font-col-header); font-size:12px; border-radius:2px;" />
         </div>
         <div style="display:flex; justify-content:space-between; margin-top:10px;">
@@ -1980,6 +1987,10 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
                 <div id="box-acct-instance" style="display:none; flex-direction:column; gap:4px;">
                   <label id="lbl-acct-instance" style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-family:var(--font-col-header);">Instance URL</label>
                   <input id="input-acct-instance" placeholder="https://mastodon.social" style="background:#111319; border:1px solid #2b313d; color:#f1f5f9; padding:7px; font-size:12px; font-family:var(--font-mono); border-radius:2px;" />
+                </div>
+                <div id="box-acct-room" style="display:none; flex-direction:column; gap:4px;">
+                  <label id="lbl-acct-room" style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-family:var(--font-col-header);">Room ID</label>
+                  <input id="input-acct-room" placeholder="!roomid:homeserver" style="background:#111319; border:1px solid #2b313d; color:#f1f5f9; padding:7px; font-size:12px; font-family:var(--font-mono); border-radius:2px;" />
                 </div>
                 <div style="display:flex; flex-direction:column; gap:4px;">
                   <label id="lbl-acct-secret" style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-family:var(--font-col-header);">App Password</label>
@@ -2311,6 +2322,21 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
               </div>
             </div>
           </div>
+
+          <div class="protocol-bay" id="bay-matrix">
+            <div class="rocker-unit" data-bus="matrix">
+              <div class="rocker-title-row"><span class="rocker-title">MATRIX</span></div>
+              <div class="switch-well">
+                <div class="rocker-button"><div class="ribs-texture"></div><div class="indicator-jewel"></div></div>
+              </div>
+              <span class="rocker-state-badge">[ BYPASS ]</span>
+            </div>
+            <div class="station-key-rack" id="rack-matrix">
+              <div class="station-key" data-handle="@pennant:laylinedigital.com" data-bus="matrix">
+                <div class="key-lamp-slit"></div><span class="key-label">PENNANT MATRIX</span>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="hashtag-deck-card">
@@ -2335,7 +2361,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
         <!-- Enhanced Ergonomic Writing Deck -->
           <div class="composer-canvas-container" style="display: flex; flex-direction: column; gap: 6px; margin: 8px 0;">
             <div id="composer-dropzone" style="position: relative; border-radius: 4px; border: 1px solid #232a38; background: #080a0f; transition: all 0.15s ease;">
-              <textarea id="composer-text" placeholder="What's happening across the fleet? (ATProto, Mastodon, Nostr)..." style="width: 100%; min-height: 150px; background: transparent; border: none; padding: 12px 14px; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14.5px; line-height: 1.6; resize: vertical; outline: none; box-sizing: border-box;"></textarea>
+              <textarea id="composer-text" placeholder="What's happening across the fleet? ATProto, Mastodon, Nostr, Matrix" style="width: 100%; min-height: 150px; background: transparent; border: none; padding: 12px 14px; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14.5px; line-height: 1.6; resize: vertical; outline: none; box-sizing: border-box;"></textarea>
               <div id="drop-indicator-overlay" style="display: none; position: absolute; inset: 0; background: rgba(0, 255, 170, 0.08); border: 2px dashed #00ffaa; border-radius: 4px; align-items: center; justify-content: center; color: #00ffaa; font-family: var(--font-col-header); font-size: 13px; font-weight: 700; pointer-events: none;">
                 DROP IMAGE OR VIDEO TO ATTACH
               </div>
@@ -3426,14 +3452,30 @@ function pennantQrSvg(payload) {
           const profile = { profileId: profileId, name: acct.handle.trim() };
           const memory = window.PennantSessionVault && window.PennantSessionVault.get(acct.handle);
           const secret = memory && typeof memory.secret === 'string' ? memory.secret : '';
-          if (acct.bus === 'mastodon' && secret) profile.mastodon = { token: secret, instance: acct.instanceUrl || 'https://mastodon.social' };
+          if (acct.bus === 'mastodon' && secret) {
+            const instance = (typeof acct.instanceUrl === 'string' && acct.instanceUrl.trim())
+              ? acct.instanceUrl.trim()
+              : ((memory && typeof memory.instanceUrl === 'string' && memory.instanceUrl.trim()) ? memory.instanceUrl.trim() : '');
+            if (instance) profile.mastodon = { token: secret, instance: instance };
+          }
           else if (acct.bus === 'bluesky' && secret) profile.atproto = { handle: acct.handle.trim(), password: secret };
           else if (acct.bus === 'nostr') {
             const nostr = {};
             if (typeof acct.pubkey === 'string' && acct.pubkey) nostr.pubkey = acct.pubkey;
             if (secret) nostr.nsec = secret;
             if (Object.keys(nostr).length) profile.nostr = nostr;
-          } else if (acct.bus === 'matrix' && secret) profile.matrix = { token: secret, homeserver: 'https://matrix.org' };
+          } else if (acct.bus === 'matrix' && secret) {
+            const homeserver = (typeof acct.homeserver === 'string' && acct.homeserver.trim())
+              ? acct.homeserver.trim()
+              : ((memory && typeof memory.homeserver === 'string' && memory.homeserver.trim()) ? memory.homeserver.trim() : '');
+            if (homeserver) {
+              profile.matrix = { token: secret, homeserver: homeserver };
+              const roomId = (typeof acct.roomId === 'string' && acct.roomId.trim())
+                ? acct.roomId.trim()
+                : ((memory && typeof memory.roomId === 'string' && memory.roomId.trim()) ? memory.roomId.trim() : '');
+              if (roomId) profile.matrix.roomId = roomId;
+            }
+          }
           profiles.push(profile);
         });
         return profiles;
@@ -3478,6 +3520,7 @@ function pennantQrSvg(payload) {
           if (profile.nostr && profile.nostr.pubkey) row.pubkey = profile.nostr.pubkey;
           if (profile.mastodon && profile.mastodon.instance) row.instanceUrl = profile.mastodon.instance;
           if (profile.matrix && profile.matrix.homeserver) row.homeserver = profile.matrix.homeserver;
+          if (profile.matrix && profile.matrix.roomId) row.roomId = profile.matrix.roomId;
           return row;
         });
         const stored = accounts.map((row) => {
@@ -3485,6 +3528,7 @@ function pennantQrSvg(payload) {
           if (row.pubkey) copy.pubkey = row.pubkey;
           if (row.instanceUrl) copy.instanceUrl = row.instanceUrl;
           if (row.homeserver) copy.homeserver = row.homeserver;
+          if (row.roomId) copy.roomId = row.roomId;
           return copy;
         });
         localStorage.setItem('pennant_accounts', JSON.stringify(stored));
@@ -4021,6 +4065,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
       if (document.querySelector('#bay-atproto .rocker-unit')?.classList.contains('active')) activeBays.push('bluesky');
       if (document.querySelector('#bay-activitypub .rocker-unit')?.classList.contains('active')) activeBays.push('mastodon');
       if (document.querySelector('#bay-nostr .rocker-unit')?.classList.contains('active')) activeBays.push('nostr');
+      if (document.querySelector('#bay-matrix .rocker-unit')?.classList.contains('active')) activeBays.push('matrix');
 
       const schedInput = document.getElementById('composer-schedule-time');
       const edgeToggle = document.getElementById('toggle-edge-sync');
@@ -4088,7 +4133,23 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
     const btnConfirmMountCol = document.getElementById('btn-confirm-mount-col');
 
     if (btnOpenColBuilder && colBuilderDrawer) {
-      btnOpenColBuilder.onclick = () => { colBuilderDrawer.style.display = 'flex'; };
+      btnOpenColBuilder.onclick = () => {
+        const acctEl = document.getElementById('new-col-account');
+        if (acctEl) {
+          acctEl.innerHTML = '<option value="">Public / Unauthenticated Stream</option>';
+          try {
+            const accounts = JSON.parse(localStorage.getItem('pennant_accounts') || '[]');
+            accounts.forEach((acct) => {
+              if (!acct || !acct.handle) return;
+              const opt = document.createElement('option');
+              opt.value = acct.handle;
+              opt.textContent = '[' + String(acct.bus || 'core').toUpperCase() + '] ' + acct.handle;
+              acctEl.appendChild(opt);
+            });
+          } catch (e) {}
+        }
+        colBuilderDrawer.style.display = 'flex';
+      };
     }
     if (btnCloseColBuilder && colBuilderDrawer) {
       btnCloseColBuilder.onclick = () => { colBuilderDrawer.style.display = 'none'; };
@@ -4114,6 +4175,8 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
           newCol = { id: cid, label: chosenAcct ? chosenAcct : (param || 'Fediverse Public'), protocol: 'ActivityPub', badge: 'badge-masto', sub: chosenAcct ? 'Fediverse (' + chosenAcct + ')' : 'Federated Stream', query: param || 'public', account: chosenAcct };
         } else if (type === 'nostr_relay') {
           newCol = { id: cid, label: chosenAcct ? chosenAcct : (param || 'Relay Pool'), protocol: 'Nostr', badge: 'badge-nostr', sub: chosenAcct ? 'Nostr (' + chosenAcct + ')' : 'Relay Firehose', query: param || 'wss://relay.damus.io', account: chosenAcct };
+        } else if (type === 'matrix_room') {
+          newCol = { id: cid, label: chosenAcct ? chosenAcct : (param || 'Matrix Room'), protocol: 'Matrix', badge: 'badge-queue', sub: chosenAcct ? 'Matrix (' + chosenAcct + ')' : 'Room Timeline', query: param, account: chosenAcct };
         } else if (type === 'outbox_queue') {
           newCol = { id: cid, label: 'Outbox Delivery Queue', protocol: 'SQLite WAL', badge: 'badge-queue', sub: 'Persistent Ledger', query: 'local_wal' };
         }
@@ -4121,6 +4184,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
         activeDeckColumns.push(newCol);
         saveDeckColumns();
         renderDeck();
+        if (typeof window.hydrateAllDeckStreams === 'function') window.hydrateAllDeckStreams();
         colBuilderDrawer.style.display = 'none';
         document.getElementById('new-col-param').value = '';
       };
@@ -4185,6 +4249,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
       if (a.pubkey) copy.pubkey = a.pubkey;
       if (a.instanceUrl) copy.instanceUrl = a.instanceUrl;
       if (a.homeserver) copy.homeserver = a.homeserver;
+      if (a.roomId) copy.roomId = a.roomId;
       return copy;
     });
     localStorage.setItem('pennant_accounts', JSON.stringify(sanitized));
@@ -4475,6 +4540,8 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
         const secret = document.getElementById('input-acct-secret').value.trim();
         const instanceInput = document.getElementById('input-acct-instance');
         const instanceUrl = instanceInput ? instanceInput.value.trim() : '';
+        const roomInput = document.getElementById('input-acct-room');
+        const roomId = roomInput ? roomInput.value.trim() : '';
 
         if (bus === 'nostr') {
           if (!secret) {
@@ -4492,12 +4559,15 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
           : (bus === 'matrix' ? (instanceUrl || 'https://matrix.org') : '');
 
         // Store secret in volatile in-memory vault ONLY
-        window.PennantSessionVault.set(handle, { bus, secret, instanceUrl: storedInstance });
+        window.PennantSessionVault.set(handle, { bus, secret, instanceUrl: storedInstance, homeserver: storedInstance, roomId: roomId });
 
         const accounts = getAccounts();
         const row = { bus, handle, authType: 'ephemeral' };
         if (bus === 'mastodon') row.instanceUrl = storedInstance;
-        if (bus === 'matrix') row.homeserver = storedInstance;
+        if (bus === 'matrix') {
+          row.homeserver = storedInstance;
+          if (roomId) row.roomId = roomId;
+        }
         accounts.push(row);
         saveAccounts(accounts);
 
@@ -4508,7 +4578,10 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
           secret: secret
         };
         if (bus === 'mastodon') vaultPayload.instanceUrl = storedInstance;
-        if (bus === 'matrix') vaultPayload.homeserver = storedInstance;
+        if (bus === 'matrix') {
+          vaultPayload.homeserver = storedInstance;
+          if (roomId) vaultPayload.roomId = roomId;
+        }
         try {
           await fetch('/api/vault/profiles', {
             method: 'POST',
@@ -4522,6 +4595,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
         document.getElementById('input-acct-handle').value = '';
         document.getElementById('input-acct-secret').value = '';
         if (instanceInput) instanceInput.value = '';
+        if (roomInput) roomInput.value = '';
         tray.style.display = 'none';
       });
     }
@@ -4576,6 +4650,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
         } else if (profile.protocols && profile.protocols.matrix) {
           row.bus = 'matrix';
           if (profile.protocols.matrix.homeserver) row.homeserver = profile.protocols.matrix.homeserver;
+          if (profile.protocols.matrix.roomId) row.roomId = profile.protocols.matrix.roomId;
         } else if (profile.protocols && profile.protocols.atproto) {
           row.bus = 'bluesky';
         }
@@ -4693,11 +4768,13 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
     const instanceBox = document.getElementById('box-acct-instance');
     const lblInstance = document.getElementById('lbl-acct-instance');
     const inputInstance = document.getElementById('input-acct-instance');
+    const roomBox = document.getElementById('box-acct-room');
 
     if (!busEl || !lblHandle || !inputHandle || !lblSecret || !inputSecret || !helpSecret) return;
 
     const bus = busEl.value;
     if (instanceBox) instanceBox.style.display = 'none';
+    if (roomBox) roomBox.style.display = 'none';
     if (bus === 'bluesky') {
       lblHandle.innerText = 'Bluesky Handle';
       inputHandle.placeholder = 'e.g. username.bsky.social';
@@ -4728,6 +4805,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
       if (instanceBox) instanceBox.style.display = 'flex';
       if (lblInstance) lblInstance.innerText = 'Homeserver URL';
       if (inputInstance) inputInstance.placeholder = 'https://matrix.org';
+      if (roomBox) roomBox.style.display = 'flex';
     }
   }
 
@@ -4901,22 +4979,51 @@ function saveColumnInspector() {
     }
   }
 
+  function pennantSavedAccount(handle) {
+    if (!handle) return null;
+    try {
+      const accounts = JSON.parse(localStorage.getItem('pennant_accounts') || '[]');
+      return accounts.find((acct) => acct && acct.handle === handle) || null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function pennantHostFromUrl(value) {
+    return String(value || '').trim().replace(/^https?:\/\//, '').split('/')[0];
+  }
+
+  function pennantLooksLikeHost(value) {
+    const raw = String(value || '').trim();
+    if (!raw || raw === 'public' || raw === 'home' || raw.startsWith('#') || raw.startsWith('@')) return false;
+    return raw.indexOf('.') !== -1;
+  }
+
   // 1. Mastodon Stream with Honest Status Feedback
     async function hydrateMastodonColumn(col) {
     const container = document.getElementById('cards-' + col.id);
     if (!container) return;
     try {
-      let raw = (col.query || 'fosstodon.org').trim();
-      let host = raw.replace('https://', '').replace('http://', '').split('/')[0];
-      if (!host || host.startsWith('@')) host = 'fosstodon.org';
-      const res = await fetch('https://' + host + '/api/v1/timelines/public?limit=15');
+      const saved = pennantSavedAccount(col.account);
+      const memory = col.account && window.PennantSessionVault ? window.PennantSessionVault.get(col.account) : null;
+      let host = '';
+      if (pennantLooksLikeHost(col.query)) host = pennantHostFromUrl(col.query);
+      if (!host && saved && saved.instanceUrl) host = pennantHostFromUrl(saved.instanceUrl);
+      if (!host && memory && memory.instanceUrl) host = pennantHostFromUrl(memory.instanceUrl);
+      if (!host) host = 'fosstodon.org';
+      const headers = {};
+      const token = memory && typeof memory.secret === 'string' ? memory.secret : '';
+      if (token) headers.Authorization = 'Bearer ' + token;
+      const timelinePath = token ? '/api/v1/timelines/home?limit=15' : '/api/v1/timelines/public?limit=15';
+      const res = await fetch('https://' + host + timelinePath, { headers: headers });
       if (res.status === 422 || res.status === 401) {
         container.innerHTML =
           '<div class="card" style="border:1px solid #55278c; background:#181024;">' +
             '<div class="card-meta"><span style="color:#c084fc; font-weight:bold;">FEDIVERSE AUTH REQUIRED</span><span>HTTP ' + res.status + '</span></div>' +
             '<div style="font-size:11.5px; color:#cbd5e1; margin-top:6px; line-height:1.4;">' +
-              '<code>' + host + '</code> has disabled unauthenticated public firehoses to mitigate web scraping.<br><br>' +
-              'To view feeds from this server, click <strong>⚙ CONFIG / ABOUT &rarr; + CONNECT ACCOUNT</strong> and add your Mastodon access token.' +
+              (token
+                ? '<code>' + host + '</code> rejected the saved Mastodon access token.<br><br>Reconnect the account in CONFIG / ABOUT with a current token.'
+                : '<code>' + host + '</code> has disabled unauthenticated public firehoses to mitigate web scraping.<br><br>To view feeds from this server, click <strong>⚙ CONFIG / ABOUT &rarr; + CONNECT ACCOUNT</strong> and add your Mastodon access token.') +
             '</div>' +
           '</div>';
         return;
@@ -4948,7 +5055,54 @@ function saveColumnInspector() {
     const container = document.getElementById('cards-' + col.id);
     if (!container) return;
     try {
-      let actor = (col.query || 'bsky.app').replace(/^@/, '').trim();
+      const query = String(col.query || '').trim();
+      const isHome = !query || query === 'home';
+      if (isHome) {
+        const memory = col.account && window.PennantSessionVault ? window.PennantSessionVault.get(col.account) : null;
+        const secret = memory && typeof memory.secret === 'string' ? memory.secret : '';
+        if (!col.account || !secret) {
+          container.innerHTML =
+            '<div class="card" style="border:1px solid #1a4d7d; background:#0c1a29;">' +
+              '<div class="card-meta"><span style="color:#60a5fa; font-weight:bold;">HOME TIMELINE NEEDS AN ACCOUNT</span></div>' +
+              '<div style="font-size:11.5px; color:#cbd5e1; margin-top:6px; line-height:1.4;">' +
+                'Connect a Bluesky account in CONFIG / ABOUT, then mount Home Timeline with that account selected.' +
+              '</div>' +
+            '</div>';
+          return;
+        }
+        const sessionRes = await fetch('https://bsky.social/xrpc/com.atproto.server.createSession', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: col.account, password: secret })
+        });
+        if (!sessionRes.ok) {
+          container.innerHTML = '<div style="color:#94a3b8; font-size:11px; padding:10px;">Bluesky session failed with HTTP ' + sessionRes.status + '.</div>';
+          return;
+        }
+        const session = await sessionRes.json();
+        const timelineRes = await fetch('https://bsky.social/xrpc/app.bsky.feed.getTimeline?limit=15', {
+          headers: { Authorization: 'Bearer ' + session.accessJwt }
+        });
+        if (!timelineRes.ok) {
+          container.innerHTML = '<div style="color:#94a3b8; font-size:11px; padding:10px;">Home Timeline returned HTTP ' + timelineRes.status + '.</div>';
+          return;
+        }
+        const timeline = await timelineRes.json();
+        container.innerHTML = '';
+        (timeline.feed || []).forEach((item) => {
+          const post = item.post;
+          if (!post) return;
+          renderCard(col.id, {
+            id: 'bsky_' + (post.cid || Math.random()),
+            authorName: (post.author && (post.author.displayName || post.author.handle)) || 'Bluesky User',
+            authorHandle: '@' + (post.author ? post.author.handle : 'unknown'),
+            content: post.record ? post.record.text : '',
+            created_at: post.record ? post.record.createdAt : post.indexedAt
+          });
+        });
+        return;
+      }
+      let actor = query.replace(/^@/, '').trim();
       if (actor.startsWith('#') || !actor) actor = 'bsky.app';
       const url = 'https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=' + encodeURIComponent(actor) + '&limit=15';
       const res = await fetch(url);
@@ -5121,6 +5275,51 @@ function saveColumnInspector() {
     }
 
   // 4. Honest SQLite WAL Ledger Queue (No Fake Placeholder Cards)
+    async function hydrateMatrixColumn(col) {
+    const container = document.getElementById('cards-' + col.id);
+    if (!container) return;
+    const saved = pennantSavedAccount(col.account);
+    const memory = col.account && window.PennantSessionVault ? window.PennantSessionVault.get(col.account) : null;
+    const token = memory && typeof memory.secret === 'string' ? memory.secret : '';
+    const homeserver = (saved && saved.homeserver) || (memory && memory.homeserver) || '';
+    const roomId = (col.query && String(col.query).trim()) || (saved && saved.roomId) || (memory && memory.roomId) || '';
+    if (!token || !homeserver || !roomId) {
+      container.innerHTML =
+        '<div class="card" style="border:1px solid #3b4b6b; background:#0c1018;">' +
+          '<div class="card-meta"><span style="color:#cbd5e1; font-weight:bold;">MATRIX ROOM NEEDS SAVED CREDENTIALS</span></div>' +
+          '<div style="font-size:11.5px; color:#cbd5e1; margin-top:6px; line-height:1.4;">' +
+            'Connect a Matrix account with homeserver and room id, then mount this column with that account selected.' +
+          '</div>' +
+        '</div>';
+      return;
+    }
+    try {
+      const base = homeserver.replace(/\/$/, '');
+      const url = base + '/_matrix/client/v3/rooms/' + encodeURIComponent(roomId) + '/messages?dir=b&limit=15';
+      const res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+      if (!res.ok) {
+        container.innerHTML = '<div style="color:#94a3b8; font-size:11px; padding:10px;">Matrix homeserver returned HTTP ' + res.status + '.</div>';
+        return;
+      }
+      const data = await res.json();
+      container.innerHTML = '';
+      const chunk = Array.isArray(data.chunk) ? data.chunk.slice().reverse() : [];
+      chunk.forEach((event) => {
+        if (!event || event.type !== 'm.room.message') return;
+        const body = event.content && event.content.body ? event.content.body : '';
+        renderCard(col.id, {
+          id: 'matrix_' + (event.event_id || Math.random()),
+          authorName: event.sender || 'Matrix user',
+          authorHandle: event.sender || '',
+          content: body,
+          created_at: event.origin_server_ts ? new Date(event.origin_server_ts).toISOString() : undefined
+        });
+      });
+    } catch (err) {
+      container.innerHTML = '<div style="color:#94a3b8; font-size:11px; padding:10px;">Network error reaching the Matrix homeserver.</div>';
+    }
+  }
+
     async function hydrateOutboxColumn(col) {
     const container = document.getElementById('cards-' + col.id);
     if (!container) return;
@@ -5196,6 +5395,8 @@ function saveColumnInspector() {
         hydrateBlueskyColumn(col);
       } else if (col.protocol === 'Nostr') {
         connectNostrColumn(col);
+      } else if (col.protocol === 'Matrix') {
+        hydrateMatrixColumn(col);
       } else if (col.protocol === 'SQLite WAL') {
         hydrateOutboxColumn(col);
       }
