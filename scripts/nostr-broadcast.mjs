@@ -27,7 +27,7 @@ export const RELAY_URLS = [
 ];
 const RELAY_TIMEOUT_MS = 15000;
 
-export function composeNostrContent(message, url) {
+export function composeNostrContent(message, url, includeAttribution = true) {
   let body = String(message ?? '').trim();
   if (body.endsWith(NOSTR_ATTRIBUTION_LINE)) {
     body = body.slice(0, -NOSTR_ATTRIBUTION_LINE.length).trim();
@@ -36,11 +36,12 @@ export function composeNostrContent(message, url) {
   if (link && !body.includes(link)) {
     body = body ? `${body}\n\n${link}` : link;
   }
+  if (!includeAttribution) return body;
   if (!body) return NOSTR_ATTRIBUTION_LINE;
   return `${body}\n\n${NOSTR_ATTRIBUTION_LINE}`;
 }
 
-export function signBroadcastNote({ message, url, nsec, createdAt, zapAddress, env }) {
+export function signBroadcastNote({ message, url, nsec, createdAt, zapAddress, env, includeAttribution = true }) {
   const secret = String(nsec ?? '').trim();
   if (!secret) {
     throw new Error('NOSTR_NSEC is not set.');
@@ -48,7 +49,7 @@ export function signBroadcastNote({ message, url, nsec, createdAt, zapAddress, e
   if (createdAt && Number.isNaN(Date.parse(createdAt))) {
     throw new Error('created-at must be an ISO timestamp.');
   }
-  const content = composeNostrContent(message, url);
+  const content = composeNostrContent(message, url, includeAttribution);
   const when = createdAt || new Date().toISOString();
   const source = env || process.env;
   const lightning = resolveV4VLightningAddress(
@@ -193,6 +194,7 @@ export async function runNostrBroadcast(options, hooks = {}) {
     createdAt: options.createdAt,
     zapAddress: options.zapAddress,
     env,
+    includeAttribution: options.includeAttribution !== false,
   });
   const event = signed.signedEvent;
   const write = hooks.write || ((text) => { console.log(text); });
@@ -255,11 +257,15 @@ function refuseCliSecret(argv) {
 }
 
 export function parseBroadcastArgs(argv) {
-  const parsed = { dryRun: false, message: '', url: '', createdAt: '', zap: false };
+  const parsed = { dryRun: false, message: '', url: '', createdAt: '', zap: false, includeAttribution: true };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = String(argv[i] ?? '');
     if (arg === '--dry-run') {
       parsed.dryRun = true;
+      continue;
+    }
+    if (arg === '--no-attribution') {
+      parsed.includeAttribution = false;
       continue;
     }
     if (arg === '--message' || arg.startsWith('--message=')) {
@@ -316,6 +322,7 @@ export async function cli(argv, env = process.env, hooks = {}) {
     dryRun: parsed.dryRun,
     nsec: env.NOSTR_NSEC,
     zapAddress,
+    includeAttribution: parsed.includeAttribution,
     relays: hooks.relays,
   }, { ...hooks, env });
   if (result.dryRun) return 0;

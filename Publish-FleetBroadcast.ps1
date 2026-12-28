@@ -43,11 +43,18 @@ function Get-PennantAttributionLine {
     }
 }
 
+function Test-IsPennantAccount {
+    param([string]$AccountName)
+    if (-not $AccountName) { return $false }
+    return ($AccountName.Trim().ToLower() -eq "pennant")
+}
+
 function Add-PennantAttribution {
     param(
         [string]$Body,
         [string]$Protocol
     )
+    if (-not (Test-IsPennantAccount -AccountName $Account)) { return $Body }
     $line = Get-PennantAttributionLine -Protocol $Protocol
     if (-not $Body) { return $line }
     if ($Body.EndsWith($line)) { return $Body }
@@ -311,6 +318,9 @@ if ($targetList.Contains("nostr")) {
             $nodeArgs = @($helper, "--message", $Message)
             if ($Url) {
                 $nodeArgs += @("--url", $Url)
+            }
+            if (-not (Test-IsPennantAccount -AccountName $Account)) {
+                $nodeArgs += "--no-attribution"
             }
             if ($DryRun) {
                 $nodeArgs += "--dry-run"
