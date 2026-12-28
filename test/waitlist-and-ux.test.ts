@@ -6,7 +6,10 @@
  */
 
 import assert from 'node:assert';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onRequestPost } from '../sites/pennant-landing/functions/api/subscribe.js';
@@ -94,6 +97,82 @@ function post(body: WaitlistBody | string, ip: string): Request {
   });
 }
 
+function requestJson(method: string, url: string, body?: unknown): Promise<{ statusCode?: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(url);
+    const payload = body === undefined ? '' : JSON.stringify(body);
+    const req = http.request({
+      hostname: parsed.hostname,
+      port: parsed.port,
+      path: parsed.pathname + parsed.search,
+      method,
+      headers: payload
+        ? {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload),
+          }
+        : {},
+    }, (res) => {
+      let text = '';
+      res.on('data', (chunk) => { text += chunk; });
+      res.on('end', () => resolve({ statusCode: res.statusCode, body: text }));
+    });
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+async function withVaultDaemon(run: (baseUrl: string, vaultPath: string) => Promise<void>): Promise<void> {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pennant-vault-'));
+  const vaultPath = path.join(tempDir, 'ui-session-vault.json');
+  const dbPath = path.join(tempDir, 'schedule.db');
+  const port = 17433;
+  const child = spawn(process.execPath, [path.join(ROOT, 'pennant-launcher.js'), '--daemon'], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DATA_DIR: tempDir,
+      PENNANT_DB_PATH: dbPath,
+      PENNANT_UI_VAULT_PATH: vaultPath,
+      NO_BROWSER: '1',
+      NODE_ENV: 'test',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  let stdoutData = '';
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        child.kill();
+        reject(new Error(`Vault daemon failed to start. Stdout:\n${stdoutData}`));
+      }, 8000);
+      child.stdout?.on('data', (chunk) => {
+        stdoutData += chunk.toString();
+        if (stdoutData.includes(`http://127.0.0.1:${port}/`)) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+      child.on('exit', (code) => {
+        clearTimeout(timeout);
+        reject(new Error(`Vault daemon exited early with code ${code}. Output:\n${stdoutData}`));
+      });
+    });
+    await run(`http://127.0.0.1:${port}`, vaultPath);
+  } finally {
+    child.kill();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    } catch (cleanupError) {
+      // Windows can keep the SQLite WAL files locked briefly after the daemon exits.
+    }
+  }
+}
+
 function memoryKv() {
   const store = new Map<string, string>();
   return {
@@ -145,6 +224,7 @@ async function main(): Promise<void> {
   const savedBody = await saved.json();
   assert.strictEqual(savedBody.ok, true);
   assert.strictEqual(savedBody.email, 'owner@example.com');
+  assert.strictEqual(savedBody.email_sent, false);
   const record = JSON.parse(kv.store.get('subscriber:owner@example.com') || '');
   assert.deepStrictEqual(Object.keys(record).sort(), ['email', 'source', 'subscribedAt']);
   assert.strictEqual(record.email, 'owner@example.com');
@@ -288,9 +368,90 @@ async function main(): Promise<void> {
   assert.ok(subscribeSource.includes('X-Content-Type-Options'));
   assert.ok(subscribeSource.includes('alreadySubscribed'));
   assert.ok(subscribeSource.includes('value.length > 254'));
+  assert.ok(subscribeSource.includes('https://api.resend.com/emails'));
+  assert.ok(subscribeSource.includes('Your Pennant MCP node is ready'));
+  assert.ok(subscribeSource.includes('SQLite FTS5'));
+  assert.ok(subscribeSource.includes('SHA-256'));
   assertPlain(commentText(subscribeSource), 'subscribe comments');
   assertCredits(commentText(subscribeSource), 'subscribe comments');
   assert.strictEqual(subscribeSource.includes('\u2014'), false);
+
+  const originalFetch = globalThis.fetch;
+  const resendCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+  try {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const parsedBody = init && typeof init.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {};
+      resendCalls.push({ url, body: parsedBody });
+      return new Response(JSON.stringify({ id: 'email_test' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const mailedKv = memoryKv();
+    const mailed = await onRequestPost({
+      request: post({ email: 'welcome@example.com' }, '198.51.100.80'),
+      env: { PENNANT_WAITLIST_KV: mailedKv, RESEND_API_KEY: 're_test_key' },
+    });
+    const mailedBody = await mailed.json();
+    assert.strictEqual(mailed.status, 200);
+    assert.strictEqual(mailedBody.ok, true);
+    assert.strictEqual(mailedBody.email, 'welcome@example.com');
+    assert.strictEqual(mailedBody.email_sent, true);
+    assert.strictEqual(mailedKv.store.has('subscriber:welcome@example.com'), true);
+    assert.strictEqual(resendCalls.length, 1);
+    assert.strictEqual(resendCalls[0].url, 'https://api.resend.com/emails');
+    assert.strictEqual(resendCalls[0].body.subject, 'Your Pennant MCP node is ready');
+    assert.deepStrictEqual(resendCalls[0].body.to, ['welcome@example.com']);
+    assert.strictEqual(resendCalls[0].body.from, 'Pennant MCP <hello@laylinedigital.com>');
+    const mailedText = String(resendCalls[0].body.text || '');
+    assert.ok(mailedText.includes('isolated SQLite FTS5'));
+    assert.ok(mailedText.includes('read-only MCP endpoint'));
+    assert.ok(mailedText.includes('source path'));
+    assert.ok(mailedText.includes('SHA-256'));
+    assert.ok(mailedText.includes('https://pennant.laylinedigital.com/mcp/'));
+    assert.ok(mailedText.includes('built-in tool tester'));
+    assert.ok(mailedText.includes('Claude, Cursor, or any MCP-compatible client'));
+    assertPlain(mailedText, 'welcome email');
+
+    globalThis.fetch = (async () => new Response('upstream failed', { status: 502 })) as typeof fetch;
+    const failedMailKv = memoryKv();
+    const failedMail = await onRequestPost({
+      request: post({ email: 'softfail@example.com' }, '198.51.100.81'),
+      env: { PENNANT_WAITLIST_KV: failedMailKv, RESEND_API_KEY: 're_test_key' },
+    });
+    const failedMailBody = await failedMail.json();
+    assert.strictEqual(failedMail.status, 200);
+    assert.strictEqual(failedMailBody.ok, true);
+    assert.strictEqual(failedMailBody.email_sent, false);
+    assert.strictEqual(failedMailKv.store.has('subscriber:softfail@example.com'), true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  let unsetFetchCalled = false;
+  const previousFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () => {
+      unsetFetchCalled = true;
+      return new Response('unexpected', { status: 500 });
+    }) as typeof fetch;
+    const unsetKv = memoryKv();
+    const unsetMail = await onRequestPost({
+      request: post({ email: 'nokey@example.com' }, '198.51.100.82'),
+      env: { PENNANT_WAITLIST_KV: unsetKv },
+    });
+    const unsetBody = await unsetMail.json();
+    assert.strictEqual(unsetMail.status, 200);
+    assert.strictEqual(unsetBody.ok, true);
+    assert.strictEqual(unsetBody.email, 'nokey@example.com');
+    assert.strictEqual(unsetBody.email_sent, false);
+    assert.strictEqual(unsetKv.store.has('subscriber:nokey@example.com'), true);
+    assert.strictEqual(unsetFetchCalled, false);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 
   const pkg = read('package.json');
   assert.ok(pkg.includes('node test/waitlist-and-ux.test.ts'));
@@ -318,6 +479,12 @@ async function main(): Promise<void> {
   }
   assert.strictEqual(landingPages[0].includes("fetch('/api/subscribe'"), true);
   assert.strictEqual(landingPages[1].includes("fetch('/api/subscribe'"), true);
+  for (const page of landingPages) {
+    assert.strictEqual(page.includes('app.pennant.laylinedigital.com'), false);
+    assert.ok(page.includes('href="/releases/"'));
+    assert.ok(page.includes('http://127.0.0.1:7420/'));
+    assert.ok(page.includes('desktop or CLI release'));
+  }
 
   const robots = read('sites/pennant-landing/dist/robots.txt');
   const sitemap = read('sites/pennant-landing/dist/sitemap.xml');
@@ -390,6 +557,10 @@ async function main(): Promise<void> {
     assert.strictEqual(redirects.includes('buy.stripe.com'), false);
     assert.ok(redirects.includes('/mcp/#pricing'));
     assert.strictEqual(redirects.includes('/index.html'), false);
+    assert.strictEqual(redirects.includes('app.pennant.laylinedigital.com'), false);
+    assert.ok(redirects.includes('/app                     /releases/ 302'));
+    assert.ok(redirects.includes('/hoist                   /releases/ 301'));
+    assert.ok(redirects.includes('/hoist/                  /releases/ 301'));
   }
   const checkoutPost = await onMcpCheckout({
     request: new Request('https://pennant.laylinedigital.com/mcp/checkout?tier=mcp-solo&interval=month', {
@@ -439,6 +610,8 @@ async function main(): Promise<void> {
     assert.ok(page.includes('--card-bg'));
     assert.ok(page.includes('--font-mono'));
     assert.ok(page.includes('<h1>// PENNANT DISTRIBUTION DIRECTORY</h1>'));
+    assert.ok(page.includes('href="http://127.0.0.1:7420/"'));
+    assert.strictEqual(page.includes('href="/app"'), false);
     assertPlain(tip, 'v4v tip jar');
     assertCredits(tip, 'v4v tip jar');
   }
@@ -545,6 +718,12 @@ async function main(): Promise<void> {
     assert.ok(page.includes('id="btn-dismiss-roster-quick-start"'));
     assert.ok(page.includes('pennantDescribeLicense'));
     assert.ok(page.includes("localStorage.setItem('pennant_license_tier', view.tier)"));
+    assert.ok(page.includes('id="input-acct-instance"'));
+    assert.ok(page.includes('https://mastodon.social'));
+    assert.ok(page.includes("fetch('/api/vault/profiles'"));
+    assert.ok(page.includes('pennantSelectedAccountId'));
+    assert.strictEqual(page.includes("account: 'pennant'"), false);
+    assert.ok(page.includes("if (!handle) handle = 'nostr'"));
     const support = sliceBetween(page, '<!-- v4v-support-start -->', '<!-- v4v-support-end -->');
     assert.ok(support.includes('id="section-support"'));
     assert.ok(support.includes('>Support<'));
@@ -572,6 +751,64 @@ async function main(): Promise<void> {
   assert.strictEqual(composerQuick.includes('Quick Start by Alan Woodyard'), false, 'composer quick start must not include attribution footer');
   assertPlain(composerQuick, 'composer quick start');
   assert.strictEqual(composer.includes(RETIRED_BRAND), false);
+
+  await withVaultDaemon(async (baseUrl, vaultPath) => {
+    const savedProfile = await requestJson('POST', `${baseUrl}/api/vault/profiles`, {
+      bus: 'bluesky',
+      handle: 'alice.bsky.social',
+      profileId: 'alice.bsky.social',
+      secret: 'app-pass-test',
+    });
+    assert.strictEqual(savedProfile.statusCode, 200);
+    const savedProfileBody = JSON.parse(savedProfile.body) as { ok?: boolean; profile?: { profileId?: string; protocols?: { atproto?: { handle?: string } } } };
+    assert.strictEqual(savedProfileBody.ok, true);
+    assert.strictEqual(savedProfileBody.profile?.profileId, 'alice.bsky.social');
+    assert.strictEqual(savedProfileBody.profile?.protocols?.atproto?.handle, 'alice.bsky.social');
+    assert.strictEqual(savedProfile.body.includes('app-pass-test'), false);
+
+    const listed = await requestJson('GET', `${baseUrl}/api/vault/profiles`);
+    assert.strictEqual(listed.statusCode, 200);
+    const listedBody = JSON.parse(listed.body) as Array<{ profileId?: string }>;
+    assert.ok(listedBody.some((profile) => profile.profileId === 'alice.bsky.social'));
+    assert.strictEqual(listed.body.includes('app-pass-test'), false);
+    assert.strictEqual(fs.existsSync(vaultPath), true);
+    const persisted = fs.readFileSync(vaultPath, 'utf8');
+    assert.ok(persisted.includes('alice.bsky.social'));
+    assert.ok(persisted.includes('app-pass-test'));
+
+    const mastodon = await requestJson('POST', `${baseUrl}/api/vault/profiles`, {
+      bus: 'mastodon',
+      handle: '@bob@social.example',
+      secret: 'masto-token',
+      instanceUrl: 'https://social.example',
+    });
+    assert.strictEqual(mastodon.statusCode, 200);
+    const mastodonBody = JSON.parse(mastodon.body) as { profile?: { protocols?: { mastodon?: { instance?: string } } } };
+    assert.strictEqual(mastodonBody.profile?.protocols?.mastodon?.instance, 'https://social.example');
+
+    const queued = await requestJson('POST', `${baseUrl}/schedule`, {
+      account: 'alice.bsky.social',
+      message: 'vault account passthrough',
+      targets: 'bluesky',
+    });
+    assert.strictEqual(queued.statusCode, 200);
+    const scheduled = await requestJson('GET', `${baseUrl}/schedule`);
+    assert.strictEqual(scheduled.statusCode, 200);
+    const jobs = JSON.parse(scheduled.body) as Array<{ account?: string; message?: string }>;
+    const matched = jobs.find((job) => job.message === 'vault account passthrough');
+    assert.ok(matched);
+    assert.strictEqual(matched?.account, 'alice.bsky.social');
+
+    const fallback = await requestJson('POST', `${baseUrl}/schedule`, {
+      message: 'fallback account',
+      targets: 'bluesky',
+    });
+    assert.strictEqual(fallback.statusCode, 200);
+    const afterFallback = JSON.parse((await requestJson('GET', `${baseUrl}/schedule`)).body) as Array<{ account?: string; message?: string }>;
+    const fallbackJob = afterFallback.find((job) => job.message === 'fallback account');
+    assert.ok(fallbackJob);
+    assert.strictEqual(fallbackJob?.account, 'pennant');
+  });
 
   console.log('[+] PASS: Waitlist intake, release checksums, and Hoist onboarding.');
 }

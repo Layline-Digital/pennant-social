@@ -189,7 +189,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   <meta property="og:title" content="Pennant Hoist: Operations Deck" />
   <meta property="og:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://app.pennant.laylinedigital.com" />
+  <meta property="og:url" content="http://127.0.0.1:7420/" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Pennant Hoist: Operations Deck" />
   <meta name="twitter:description" content="Local command deck for Bluesky, Mastodon, Nostr, and Matrix. Draft, schedule, and blast from 127.0.0.1:7420." />
@@ -1961,6 +1961,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
                   <option value="bluesky">ATProto (Bluesky)</option>
                   <option value="mastodon">ActivityPub (Mastodon)</option>
                   <option value="nostr">Nostr nsec key</option>
+                  <option value="matrix">Matrix</option>
                 </select>
               </div>
 
@@ -1975,6 +1976,10 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
                 <div style="display:flex; flex-direction:column; gap:4px;">
                   <label id="lbl-acct-handle" style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-family:var(--font-col-header);">Bluesky Handle</label>
                   <input id="input-acct-handle" placeholder="e.g. username.bsky.social" style="background:#111319; border:1px solid #2b313d; color:#f1f5f9; padding:7px; font-size:12px; font-family:var(--font-mono); border-radius:2px;" />
+                </div>
+                <div id="box-acct-instance" style="display:none; flex-direction:column; gap:4px;">
+                  <label id="lbl-acct-instance" style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-family:var(--font-col-header);">Instance URL</label>
+                  <input id="input-acct-instance" placeholder="https://mastodon.social" style="background:#111319; border:1px solid #2b313d; color:#f1f5f9; padding:7px; font-size:12px; font-family:var(--font-mono); border-radius:2px;" />
                 </div>
                 <div style="display:flex; flex-direction:column; gap:4px;">
                   <label id="lbl-acct-secret" style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-family:var(--font-col-header);">App Password</label>
@@ -3421,7 +3426,7 @@ function pennantQrSvg(payload) {
           const profile = { profileId: profileId, name: acct.handle.trim() };
           const memory = window.PennantSessionVault && window.PennantSessionVault.get(acct.handle);
           const secret = memory && typeof memory.secret === 'string' ? memory.secret : '';
-          if (acct.bus === 'mastodon' && secret) profile.mastodon = { token: secret, instance: 'https://mastodon.social' };
+          if (acct.bus === 'mastodon' && secret) profile.mastodon = { token: secret, instance: acct.instanceUrl || 'https://mastodon.social' };
           else if (acct.bus === 'bluesky' && secret) profile.atproto = { handle: acct.handle.trim(), password: secret };
           else if (acct.bus === 'nostr') {
             const nostr = {};
@@ -3471,11 +3476,15 @@ function pennantQrSvg(payload) {
           if (secret) window.PennantSessionVault.set(handle, { bus: bus, secret: secret });
           const row = { bus: bus, handle: handle, authType: secret ? 'ephemeral' : 'token' };
           if (profile.nostr && profile.nostr.pubkey) row.pubkey = profile.nostr.pubkey;
+          if (profile.mastodon && profile.mastodon.instance) row.instanceUrl = profile.mastodon.instance;
+          if (profile.matrix && profile.matrix.homeserver) row.homeserver = profile.matrix.homeserver;
           return row;
         });
         const stored = accounts.map((row) => {
           const copy = { bus: row.bus, handle: row.handle, authType: row.authType };
           if (row.pubkey) copy.pubkey = row.pubkey;
+          if (row.instanceUrl) copy.instanceUrl = row.instanceUrl;
+          if (row.homeserver) copy.homeserver = row.homeserver;
           return copy;
         });
         localStorage.setItem('pennant_accounts', JSON.stringify(stored));
@@ -3783,6 +3792,22 @@ function pennantQrSvg(payload) {
   // Attribution badge: free and single-account setups default on.
   window.pennantAttributionDismissed = false;
 
+  function pennantSelectedAccountId() {
+    try {
+      var rawAccounts = localStorage.getItem('pennant_accounts');
+      if (!rawAccounts) return '';
+      var parsedAccounts = JSON.parse(rawAccounts);
+      if (!Array.isArray(parsedAccounts)) return '';
+      for (var i = 0; i < parsedAccounts.length; i += 1) {
+        var acct = parsedAccounts[i];
+        if (acct && typeof acct.handle === 'string' && acct.handle.trim()) {
+          return acct.handle.trim();
+        }
+      }
+    } catch (e) {}
+    return '';
+  }
+
   function pennantPreferenceContext() {
     var tier = 'free';
     try {
@@ -4003,7 +4028,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
       const isEdgeSync = edgeToggle ? edgeToggle.checked : false;
 
       const payload = {
-          account: 'pennant',
+          account: pennantSelectedAccountId(),
           message: text,
           targets: activeBays.length > 0 ? activeBays.join(',') : 'mastodon,bluesky,nostr',
           scheduled_at: schedVal ? new Date(schedVal).toISOString() : new Date().toISOString(),
@@ -4158,6 +4183,8 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
     const sanitized = accounts.map(a => {
       const copy = { bus: a.bus, handle: a.handle, authType: a.authType || 'token' };
       if (a.pubkey) copy.pubkey = a.pubkey;
+      if (a.instanceUrl) copy.instanceUrl = a.instanceUrl;
+      if (a.homeserver) copy.homeserver = a.homeserver;
       return copy;
     });
     localStorage.setItem('pennant_accounts', JSON.stringify(sanitized));
@@ -4377,6 +4404,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
         const removed = current.splice(index, 1);
         if (removed && removed[0]) {
           window.PennantSessionVault.delete(removed[0].handle);
+          fetch('/api/vault/profiles/' + encodeURIComponent(removed[0].handle), { method: 'DELETE' }).catch(function() {});
         }
         saveAccounts(current);
       });
@@ -4441,25 +4469,59 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
 
     // STANDARD SAVE (STRIPS RAW NSEC FROM LOCALSTORAGE)
     if (saveBtn) {
-      saveBtn.addEventListener('click', () => {
+      saveBtn.addEventListener('click', async () => {
         const bus = document.getElementById('input-acct-bus').value;
-        const handle = document.getElementById('input-acct-handle').value.trim();
+        let handle = document.getElementById('input-acct-handle').value.trim();
         const secret = document.getElementById('input-acct-secret').value.trim();
+        const instanceInput = document.getElementById('input-acct-instance');
+        const instanceUrl = instanceInput ? instanceInput.value.trim() : '';
 
-        if (!handle || !secret) {
+        if (bus === 'nostr') {
+          if (!secret) {
+            alert('Error: A Nostr secret key is required.');
+            return;
+          }
+          if (!handle) handle = 'nostr';
+        } else if (!handle || !secret) {
           alert('Error: Both an identifier and authentication credential are required.');
           return;
         }
 
+        const storedInstance = bus === 'mastodon'
+          ? (instanceUrl || 'https://mastodon.social')
+          : (bus === 'matrix' ? (instanceUrl || 'https://matrix.org') : '');
+
         // Store secret in volatile in-memory vault ONLY
-        window.PennantSessionVault.set(handle, { bus, secret });
+        window.PennantSessionVault.set(handle, { bus, secret, instanceUrl: storedInstance });
 
         const accounts = getAccounts();
-        accounts.push({ bus, handle, authType: 'ephemeral' });
+        const row = { bus, handle, authType: 'ephemeral' };
+        if (bus === 'mastodon') row.instanceUrl = storedInstance;
+        if (bus === 'matrix') row.homeserver = storedInstance;
+        accounts.push(row);
         saveAccounts(accounts);
+
+        const vaultPayload = {
+          bus: bus,
+          handle: handle,
+          profileId: handle,
+          secret: secret
+        };
+        if (bus === 'mastodon') vaultPayload.instanceUrl = storedInstance;
+        if (bus === 'matrix') vaultPayload.homeserver = storedInstance;
+        try {
+          await fetch('/api/vault/profiles', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(vaultPayload)
+          });
+        } catch (vaultError) {
+          console.warn('Could not persist identity to the local daemon vault.');
+        }
 
         document.getElementById('input-acct-handle').value = '';
         document.getElementById('input-acct-secret').value = '';
+        if (instanceInput) instanceInput.value = '';
         tray.style.display = 'none';
       });
     }
@@ -4489,8 +4551,40 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
     if (quickDismiss) quickDismiss.addEventListener('click', dismissQuickStart);
 
     renderAccounts();
+    hydrateAccountsFromDaemon();
   });
   window.pennantRenderAccounts = renderAccounts;
+
+  function hydrateAccountsFromDaemon() {
+    fetch('/api/vault/profiles').then(function(res) {
+      return res.ok ? res.json() : [];
+    }).then(function(profiles) {
+      if (!Array.isArray(profiles) || profiles.length === 0) return;
+      const accounts = getAccounts();
+      const seen = new Set(accounts.map(function(acct) { return String(acct.handle || '').toLowerCase(); }));
+      profiles.forEach(function(profile) {
+        if (!profile || typeof profile.profileId !== 'string') return;
+        const handle = (profile.name || profile.profileId).trim();
+        if (!handle || seen.has(handle.toLowerCase())) return;
+        let bus = 'bluesky';
+        const row = { bus: bus, handle: handle, authType: 'token' };
+        if (profile.protocols && profile.protocols.mastodon) {
+          row.bus = 'mastodon';
+          if (profile.protocols.mastodon.instance) row.instanceUrl = profile.protocols.mastodon.instance;
+        } else if (profile.protocols && profile.protocols.nostr) {
+          row.bus = 'nostr';
+        } else if (profile.protocols && profile.protocols.matrix) {
+          row.bus = 'matrix';
+          if (profile.protocols.matrix.homeserver) row.homeserver = profile.protocols.matrix.homeserver;
+        } else if (profile.protocols && profile.protocols.atproto) {
+          row.bus = 'bluesky';
+        }
+        accounts.push(row);
+        seen.add(handle.toLowerCase());
+      });
+      saveAccounts(accounts);
+    }).catch(function() {});
+  }
 })();
 </script>
 
@@ -4596,10 +4690,14 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
     const lblSecret = document.getElementById('lbl-acct-secret');
     const inputSecret = document.getElementById('input-acct-secret');
     const helpSecret = document.getElementById('help-acct-secret');
+    const instanceBox = document.getElementById('box-acct-instance');
+    const lblInstance = document.getElementById('lbl-acct-instance');
+    const inputInstance = document.getElementById('input-acct-instance');
 
     if (!busEl || !lblHandle || !inputHandle || !lblSecret || !inputSecret || !helpSecret) return;
 
     const bus = busEl.value;
+    if (instanceBox) instanceBox.style.display = 'none';
     if (bus === 'bluesky') {
       lblHandle.innerText = 'Bluesky Handle';
       inputHandle.placeholder = 'e.g. username.bsky.social';
@@ -4607,17 +4705,29 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
       inputSecret.placeholder = 'xxxx-xxxx-xxxx-xxxx';
       helpSecret.innerText = 'Do NOT use your main account password. Create an App Password in Bluesky Settings → App Passwords.';
     } else if (bus === 'mastodon') {
-      lblHandle.innerText = 'Mastodon Handle & Instance';
+      lblHandle.innerText = 'Mastodon Handle';
       inputHandle.placeholder = 'e.g. @username@mastodon.social';
       lblSecret.innerText = 'Personal Access Token';
       inputSecret.placeholder = 'Bearer token string';
       helpSecret.innerText = 'Generate an Access Token with read + write scopes in Preferences → Development → New Application.';
+      if (instanceBox) instanceBox.style.display = 'flex';
+      if (lblInstance) lblInstance.innerText = 'Instance URL';
+      if (inputInstance) inputInstance.placeholder = 'https://mastodon.social';
     } else if (bus === 'nostr') {
       lblHandle.innerText = 'Display Name / NIP-05 (Optional)';
       inputHandle.placeholder = 'e.g. woody or woody@domain.com';
       lblSecret.innerText = 'Nostr Private Key (nsec)';
       inputSecret.placeholder = 'nsec1... or 64-character hex private key';
       helpSecret.innerText = 'Nostr accounts are cryptographic keys. Pennant keeps your nsec strictly local for message signing.';
+    } else if (bus === 'matrix') {
+      lblHandle.innerText = 'Matrix User ID';
+      inputHandle.placeholder = 'e.g. @username:matrix.org';
+      lblSecret.innerText = 'Access Token';
+      inputSecret.placeholder = 'Matrix access token';
+      helpSecret.innerText = 'Pennant keeps the Matrix access token on this workstation.';
+      if (instanceBox) instanceBox.style.display = 'flex';
+      if (lblInstance) lblInstance.innerText = 'Homeserver URL';
+      if (inputInstance) inputInstance.placeholder = 'https://matrix.org';
     }
   }
 

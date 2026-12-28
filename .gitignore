@@ -10,6 +10,7 @@
 *.sqlite
 *.db
 profiles.json
+ui-session-vault.json
 credentials/
 tokens/
 export/
