@@ -3,10 +3,10 @@
 # =========================================================================
 
 # --- Commercial & Licensing ---
-# Checkout POST stays off Pages redirects so the Cloudflare Worker route owns it.
-/buy                     /mcp/#pricing 302
-/pro                     /mcp/#pricing 302
-/checkout                /mcp/#pricing 302
+# Pennant Social annual seats open Stripe Checkout through the /buy Function.
+# Pennant MCP checkout stays on the MCP checkout Function.
+/pro                     /buy?tier=pennant-studio 302
+/checkout                /buy?tier=pennant-studio 302
 
 # --- Social & Decentralized Protocols ---
 /nostr                   https://primal.net/p/npub1jks92dyfefcq634304uq3u6hhmjgwwrtmmlyyzw5kh3fchasuqssy8lrf5 302

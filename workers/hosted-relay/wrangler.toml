@@ -18,8 +18,10 @@ head_sampling_rate = 1
 enabled = true
 head_sampling_rate = 1
 
-# RELAY_AUTH_SECRET is set with `wrangler secret put` and is not stored here.
-# The namespace id below is a local stand-in until a deploy binds the real KV id.
+# RELAY_AUTH_SECRET and RELAY_ENCRYPTION_KEY are set with `wrangler secret put`.
+# Confirm PENNANT_HOSTED_KV id against the Cloudflare dashboard before deploy.
+# The 32-character hex value below is not a documented placeholder string.
+# Do not commit secrets in this file.
 
 [[kv_namespaces]]
 binding = "PENNANT_HOSTED_KV"

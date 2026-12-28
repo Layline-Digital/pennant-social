@@ -55,6 +55,28 @@ function bindings(kv: MemoryKv): HostedRelayBindings {
     PENNANT_HOSTED_KV: kv,
     RELAY_AUTH_SECRET: DEFAULT_DEV_AUTH_SECRET,
     RELAY_ENCRYPTION_KEY: DEFAULT_DEV_ENCRYPTION_KEY,
+    fetchImpl: (async (input, init) => {
+      const url = String(input);
+      if (url.includes('/xrpc/com.atproto.server.createSession')) {
+        const body = JSON.parse(String(init?.body || '{}')) as { identifier?: string; password?: string };
+        assert.strictEqual(body.identifier, 'brand-alpha.bsky.social');
+        assert.strictEqual(body.password, PLAIN_PASS);
+        assert.strictEqual(String((init?.headers as Record<string, string> | undefined)?.Authorization || ''), '');
+        return new Response(JSON.stringify({
+          accessJwt: 'session-jwt',
+          did: 'did:plc:brandalpha',
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.includes('/xrpc/com.atproto.repo.createRecord')) {
+        const auth = String((init?.headers as Record<string, string> | undefined)?.Authorization || '');
+        assert.strictEqual(auth, 'Bearer session-jwt');
+        return new Response(JSON.stringify({
+          uri: 'at://did:plc:brandalpha/app.bsky.feed.post/3kedge',
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 });
+    }) as typeof fetch,
+    publishNostrImpl: async (relay) => ({ relay, ok: true, message: 'accepted' }),
   };
 }
 
@@ -128,7 +150,11 @@ async function main(): Promise<void> {
   assert.strictEqual(workerSource.includes('\u2014'), false);
   assert.strictEqual(toml.includes('\u2014'), false);
   assert.ok(toml.includes('PENNANT_HOSTED_KV'));
+  assert.ok(toml.includes('35725e4482c741a49e9ed251a8f67029'));
+  assert.strictEqual(/id\s*=\s*["']placeholder["']/i.test(toml), false);
   assert.ok(toml.includes('*/5 * * * *'));
+  assert.ok(workerSource.includes('127.0.0.1:7420'));
+  assert.ok(workerSource.includes('com.atproto.server.createSession'));
   assert.ok(toml.includes('src/index.ts'));
   assert.ok(packageJson.includes('node test/hosted-edge-worker.test.ts'));
   assert.ok(workerSource.includes("headers.set('X-Content-Type-Options', 'nosniff')"));
@@ -379,11 +405,19 @@ async function main(): Promise<void> {
   });
   const swept = afterSweep.body?.jobs as Array<Record<string, unknown>>;
   assert.strictEqual(afterSweep.status, 200);
-  assert.strictEqual(swept.length, 1);
-  assert.strictEqual(swept[0].status, 'processing');
-  assert.strictEqual(swept[0].jobId, jobId);
+  assert.strictEqual(swept.length, 0);
+  const fired = await send(env, `/api/v1/job/${jobId}`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}` },
+  });
+  assert.strictEqual(fired.status, 200);
+  assert.strictEqual(fired.body?.status, 'dispatched');
+  assert.strictEqual(fired.body?.jobId, jobId);
+  assert.strictEqual(fired.text.includes(PLAIN_PASS), false);
+  assert.strictEqual(fired.text.includes(NSEC), false);
   assert.ok(kv.dump().includes('Future edge note'));
   assert.ok(kv.dump().includes('"status":"pending"'));
+  assert.ok(kv.dump().includes('"status":"dispatched"'));
 
   const malformedBearers = [
     'Bearer',
@@ -674,10 +708,45 @@ async function main(): Promise<void> {
   });
   const dueAfterJobs = dueAfter.body?.jobs as Array<Record<string, unknown>>;
   assert.strictEqual(dueAfter.status, 200);
-  assert.strictEqual(dueAfterJobs.length, 1);
-  assert.strictEqual(dueAfterJobs[0].jobId, jobId);
+  assert.strictEqual(dueAfterJobs.length, 0);
   assert.strictEqual(dueAfter.text.includes(PLAIN_PASS), false);
   assert.strictEqual(dueAfter.text.includes(NSEC), false);
+
+  const baselineDenied = await send(env, '/api/v1/schedule', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEFAULT_DEV_AUTH_SECRET}`,
+    },
+    body: JSON.stringify({
+      scheduledAt: laterAt,
+      tier: 'baseline',
+      nostr: {
+        signedEventJson: futureSigned.signedEventJson,
+        relays: futureSigned.relays,
+      },
+    }),
+  });
+  assert.strictEqual(baselineDenied.status, 403);
+  assert.strictEqual(baselineDenied.body?.error, 'Paid hosted tier required');
+
+  const studioQueued = await send(env, '/api/v1/schedule', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${issued.sessionId}.${issued.token}`,
+    },
+    body: JSON.stringify({
+      scheduledAt: laterAt,
+      tier: 'pennant-studio',
+      nostr: {
+        signedEventJson: preSignNostrNote('Studio edge note', NSEC, laterAt, DEFAULT_NOSTR_RELAYS).signedEventJson,
+        relays: DEFAULT_NOSTR_RELAYS,
+      },
+    }),
+  });
+  assert.strictEqual(studioQueued.status, 201);
+  assert.strictEqual(studioQueued.body?.tier, 'pennant-studio');
 
   console.log('[+] PASS: Hosted edge sessions, encrypted jobs, and unauthorized rejection.');
 }

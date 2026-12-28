@@ -617,17 +617,21 @@ async function main(): Promise<void> {
   for (const redirects of [landingRedirects, distRedirects]) {
     assert.strictEqual(redirects.includes(deadCheckoutId), false);
     assert.strictEqual(redirects.includes('/mcp/checkout'), false);
-    assert.ok(redirects.includes('/buy                     /mcp/#pricing 302'));
-    assert.ok(redirects.includes('/pro                     /mcp/#pricing 302'));
-    assert.ok(redirects.includes('/checkout                /mcp/#pricing 302'));
+    assert.strictEqual(redirects.includes('/buy                     /mcp/#pricing 302'), false);
+    assert.ok(redirects.includes('/pro                     /buy?tier=pennant-studio 302'));
+    assert.ok(redirects.includes('/checkout                /buy?tier=pennant-studio 302'));
   }
   assert.strictEqual(checkoutFn.includes(deadCheckoutId), false);
   assert.strictEqual(checkoutFn.includes('STRIPE_CHECKOUT'), false);
   assert.ok(checkoutFn.includes("jsonError(503, 'checkout_unavailable')"));
   assert.strictEqual(landing.includes(deadCheckoutId), false);
   assert.strictEqual(distLanding.includes(deadCheckoutId), false);
-  assert.ok(landing.includes('href="/mcp/#pricing"'));
-  assert.ok(distLanding.includes('href="/mcp/#pricing"'));
+  assert.ok(landing.includes('href="/buy?tier=pennant-studio"'));
+  assert.ok(landing.includes('href="/buy?tier=pennant-agency"'));
+  assert.ok(distLanding.includes('href="/buy?tier=pennant-studio"'));
+  assert.ok(distLanding.includes('href="/buy?tier=pennant-agency"'));
+  assert.strictEqual(landing.includes('href="/mcp/#pricing"'), false);
+  assert.strictEqual(distLanding.includes('href="/mcp/#pricing"'), false);
 
   const bust = cachedTenantEnv();
   const startHereBody = JSON.stringify({

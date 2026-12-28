@@ -17,6 +17,7 @@ import { onRequest as onWellKnownMcp } from '../sites/pennant-landing/functions/
 import { onRequest as onMcpWellKnown } from '../sites/pennant-landing/functions/mcp/.well-known/mcp.json.js';
 import { onRequest as onWellKnownMiddleware } from '../sites/pennant-landing/functions/_middleware.js';
 import { onRequest as onMcpCheckout } from '../sites/pennant-landing/functions/mcp/checkout.js';
+import { onRequest as onPennantBuy } from '../sites/pennant-landing/functions/buy.js';
 import { MCP_CARD } from '../sites/pennant-landing/functions/mcp-card.js';
 import { renderPairingQrSvg } from '../packages/core/src/crypto/qr-transfer.ts';
 
@@ -369,9 +370,10 @@ async function main(): Promise<void> {
   assert.ok(subscribeSource.includes('alreadySubscribed'));
   assert.ok(subscribeSource.includes('value.length > 254'));
   assert.ok(subscribeSource.includes('https://api.resend.com/emails'));
-  assert.ok(subscribeSource.includes('Your Pennant MCP node is ready'));
-  assert.ok(subscribeSource.includes('SQLite FTS5'));
-  assert.ok(subscribeSource.includes('SHA-256'));
+  assert.ok(subscribeSource.includes('Pennant Social release notes'));
+  assert.ok(subscribeSource.includes('Pennant MCP is a separate product'));
+  assert.strictEqual(subscribeSource.includes('Your Pennant MCP node is ready'), false);
+  assert.strictEqual(subscribeSource.includes('SQLite FTS5'), false);
   assertPlain(commentText(subscribeSource), 'subscribe comments');
   assertCredits(commentText(subscribeSource), 'subscribe comments');
   assert.strictEqual(subscribeSource.includes('\u2014'), false);
@@ -402,17 +404,16 @@ async function main(): Promise<void> {
     assert.strictEqual(mailedKv.store.has('subscriber:welcome@example.com'), true);
     assert.strictEqual(resendCalls.length, 1);
     assert.strictEqual(resendCalls[0].url, 'https://api.resend.com/emails');
-    assert.strictEqual(resendCalls[0].body.subject, 'Your Pennant MCP node is ready');
+    assert.strictEqual(resendCalls[0].body.subject, 'Pennant Social release notes');
     assert.deepStrictEqual(resendCalls[0].body.to, ['welcome@example.com']);
-    assert.strictEqual(resendCalls[0].body.from, 'Pennant MCP <hello@laylinedigital.com>');
+    assert.strictEqual(resendCalls[0].body.from, 'Pennant Social <hello@laylinedigital.com>');
     const mailedText = String(resendCalls[0].body.text || '');
-    assert.ok(mailedText.includes('isolated SQLite FTS5'));
-    assert.ok(mailedText.includes('read-only MCP endpoint'));
-    assert.ok(mailedText.includes('source path'));
-    assert.ok(mailedText.includes('SHA-256'));
-    assert.ok(mailedText.includes('https://pennant.laylinedigital.com/mcp/'));
-    assert.ok(mailedText.includes('built-in tool tester'));
-    assert.ok(mailedText.includes('Claude, Cursor, or any MCP-compatible client'));
+    assert.ok(mailedText.includes('Pennant Social release list'));
+    assert.ok(mailedText.includes('https://pennant.laylinedigital.com/releases/'));
+    assert.ok(mailedText.includes('http://127.0.0.1:7420/'));
+    assert.ok(mailedText.includes('Pennant MCP is a separate product'));
+    assert.strictEqual(mailedText.includes('Your Pennant MCP node is ready'), false);
+    assert.strictEqual(mailedText.includes('SQLite FTS5'), false);
     assertPlain(mailedText, 'welcome email');
 
     globalThis.fetch = (async () => new Response('upstream failed', { status: 502 })) as typeof fetch;
@@ -484,6 +485,9 @@ async function main(): Promise<void> {
     assert.ok(page.includes('href="/releases/"'));
     assert.ok(page.includes('http://127.0.0.1:7420/'));
     assert.ok(page.includes('desktop or CLI release'));
+    assert.ok(page.includes('href="/buy?tier=pennant-studio"'));
+    assert.ok(page.includes('href="/buy?tier=pennant-agency"'));
+    assert.strictEqual(page.includes('href="/mcp/#pricing"'), false);
   }
 
   const robots = read('sites/pennant-landing/dist/robots.txt');
@@ -555,13 +559,77 @@ async function main(): Promise<void> {
   for (const redirects of [landingRedirects, distRedirects]) {
     assert.strictEqual(redirects.includes('/mcp/checkout'), false);
     assert.strictEqual(redirects.includes('buy.stripe.com'), false);
-    assert.ok(redirects.includes('/mcp/#pricing'));
+    assert.strictEqual(redirects.includes('/mcp/#pricing'), false);
+    assert.ok(redirects.includes('/buy?tier=pennant-studio'));
     assert.strictEqual(redirects.includes('/index.html'), false);
     assert.strictEqual(redirects.includes('app.pennant.laylinedigital.com'), false);
     assert.ok(redirects.includes('/app                     /releases/ 302'));
     assert.ok(redirects.includes('/hoist                   /releases/ 301'));
     assert.ok(redirects.includes('/hoist/                  /releases/ 301'));
   }
+  const buyMissing = await onPennantBuy({
+    request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-studio', {
+      headers: { accept: 'application/json' },
+    }),
+    env: {},
+  });
+  assert.strictEqual(buyMissing.status, 503);
+  const buyMissingBody = await buyMissing.json() as { error?: string };
+  assert.strictEqual(buyMissingBody.error, 'checkout_unavailable');
+
+  const stripeCalls: Array<{ url: string; body: string }> = [];
+  const buyStudio = await onPennantBuy({
+    request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-studio'),
+    env: {
+      STRIPE_SECRET_KEY: 'pennant_stripe_test_secret',
+      STRIPE_PRICE_PENNANT_STUDIO: 'price_studio_test',
+      STRIPE_PRICE_PENNANT_AGENCY: 'price_agency_test',
+      fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
+        stripeCalls.push({ url: String(input), body: String(init?.body || '') });
+        return new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_test_studio' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  });
+  assert.strictEqual(buyStudio.status, 303);
+  assert.strictEqual(buyStudio.headers.get('location'), 'https://checkout.stripe.com/c/pay/cs_test_studio');
+  assert.strictEqual(stripeCalls.length, 1);
+  assert.strictEqual(stripeCalls[0].url, 'https://api.stripe.com/v1/checkout/sessions');
+  assert.ok(stripeCalls[0].body.includes('price_studio_test'));
+  assert.ok(stripeCalls[0].body.includes('pennant-studio'));
+  assert.strictEqual(stripeCalls[0].body.includes('mcp-solo'), false);
+  assert.strictEqual(stripeCalls[0].body.includes('payment_method_types'), false);
+
+  const buyAgency = await onPennantBuy({
+    request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-agency', {
+      headers: { accept: 'application/json' },
+    }),
+    env: {
+      STRIPE_SECRET_KEY: 'pennant_stripe_test_secret',
+      STRIPE_PRICE_PENNANT_STUDIO: 'price_studio_test',
+      STRIPE_PRICE_PENNANT_AGENCY: 'price_agency_test',
+      fetchImpl: async (_input: RequestInfo | URL, init?: RequestInit) => {
+        assert.ok(String(init?.body || '').includes('price_agency_test'));
+        return new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_test_agency' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  });
+  assert.strictEqual(buyAgency.status, 303);
+  assert.strictEqual(buyAgency.headers.get('location'), 'https://checkout.stripe.com/c/pay/cs_test_agency');
+
+  const buyMcpSku = await onPennantBuy({
+    request: new Request('https://pennant.laylinedigital.com/buy?tier=mcp-solo', {
+      headers: { accept: 'application/json' },
+    }),
+    env: { STRIPE_SECRET_KEY: 'pennant_stripe_test_secret', STRIPE_PRICE_PENNANT_STUDIO: 'price_studio_test' },
+  });
+  assert.strictEqual(buyMcpSku.status, 400);
+
   const checkoutPost = await onMcpCheckout({
     request: new Request('https://pennant.laylinedigital.com/mcp/checkout?tier=mcp-solo&interval=month', {
       method: 'POST',
@@ -606,6 +674,9 @@ async function main(): Promise<void> {
     assert.ok(tip.includes(tipSvg));
     assert.ok(tip.includes('Studio ($49/yr)'));
     assert.ok(tip.includes('Agency ($149/yr)'));
+    assert.ok(tip.includes('href="/buy?tier=pennant-studio"'));
+    assert.ok(tip.includes('href="/buy?tier=pennant-agency"'));
+    assert.strictEqual(tip.includes('/mcp/#pricing'), false);
     assert.ok(tip.includes('onCopyV4v'));
     assert.ok(page.includes('--card-bg'));
     assert.ok(page.includes('--font-mono'));

@@ -67,21 +67,20 @@ function normalizeEmail(value) {
   return value.trim().toLowerCase();
 }
 
-const WELCOME_EMAIL_SUBJECT = 'Your Pennant MCP node is ready';
+const WELCOME_EMAIL_SUBJECT = 'Pennant Social release notes';
 
 function welcomeEmailText() {
   return [
-    'Your Pennant MCP node is ready.',
+    'You are on the Pennant Social release list.',
     '',
-    'Each node is an isolated SQLite FTS5 store. The read-only MCP endpoint returns excerpts with a source path, a line or timestamp offset, and a SHA-256 hash.',
+    'Mail from this list is limited to release notes. You will hear when native macOS and Linux builds land, and when new protocol engines deploy.',
     '',
-    'Step 1: Open https://pennant.laylinedigital.com/mcp/ and connect your first public source: RSS, Substack, Bluesky, Mastodon, Nostr, GitHub, or Markdown. You can also push notes directly from Pennant Hoist.',
+    'Pennant Social is the local command deck for Bluesky, Mastodon, Nostr, and Matrix. Open the web deck from https://pennant.laylinedigital.com/releases/ after you install the desktop app, or run the local daemon at http://127.0.0.1:7420/.',
     '',
-    'Step 2: Open your node URL in a browser and run a test query in the built-in tool tester to verify returned excerpts and offsets.',
-    '',
-    'Step 3: Copy your read-only endpoint URL into Claude, Cursor, or any MCP-compatible client.',
+    'Pennant MCP is a separate product. MCP onboarding mail is sent only from the MCP waitlist.',
     '',
     'Author: Alan Woodyard',
+    'Layline Digital',
   ].join('\n');
 }
 
@@ -100,7 +99,7 @@ async function sendWelcomeEmail(env, email) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: env.WELCOME_EMAIL_FROM || 'Pennant MCP <hello@laylinedigital.com>',
+        from: env.WELCOME_EMAIL_FROM || 'Pennant Social <hello@laylinedigital.com>',
         to: [email],
         subject: WELCOME_EMAIL_SUBJECT,
         text: welcomeEmailText(),
