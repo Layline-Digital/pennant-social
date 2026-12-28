@@ -463,8 +463,12 @@ async function main(): Promise<void> {
   ];
   for (const page of landingPages) {
     assert.ok(page.includes(FOOTER));
-    assert.ok(page.includes('content="Alan Woodyard"'));
-    assertCredits(page, 'landing page');
+    assert.ok(page.includes('content="Layline Digital"'));
+    assert.strictEqual(page.includes('Alan Woodyard'), false, 'landing page must not name Alan Woodyard');
+    assert.ok(page.includes('Layline Digital'), 'landing page must credit Layline Digital');
+    assert.ok(page.includes('https://pennant-social.laylinedigital.com/@pennant'));
+    assert.strictEqual(page.includes('https://social.pennant.laylinedigital.com/@pennant'), false);
+    assert.strictEqual(page.includes('ios-checkout-note'), false);
     assert.strictEqual(page.includes('\u2014'), false);
     const formStart = page.indexOf('id="pennant-landing-subscribe"');
     const formEnd = page.indexOf('</script>', formStart);
@@ -657,14 +661,17 @@ async function main(): Promise<void> {
   });
   for (const page of releasePages) {
     assert.ok(page.includes(FOOTER));
-    assert.ok(page.includes('content="Alan Woodyard"'));
-    assertCredits(page, 'releases page');
+    assert.ok(page.includes('content="Layline Digital"'));
+    assert.strictEqual(page.includes('Alan Woodyard'), false, 'releases page must not name Alan Woodyard');
+    assert.ok(page.includes('Layline Digital'), 'releases page must credit Layline Digital');
+    assert.strictEqual(page.includes('ios-checkout-note'), false);
     assert.strictEqual(page.includes('\u2014'), false);
     const sha = sliceBetween(page, '<!-- sha256-verify-start -->', '<!-- sha256-verify-end -->');
     assert.ok(sha.includes('certutil -hashfile'));
     assert.ok(sha.includes('sha256sum'));
     assertPlain(sha, 'sha256 instructions');
-    assertCredits(sha, 'sha256 instructions');
+    assert.ok(sha.includes('Layline Digital'), 'sha256 instructions must credit Layline Digital');
+    assert.strictEqual(sha.includes('Alan Woodyard'), false, 'sha256 instructions must not name Alan Woodyard');
     const tip = sliceBetween(page, '<!-- v4v-support-start -->', '<!-- v4v-support-end -->');
     assert.ok(tip.includes('Value-for-Value &amp; Supporter Tip Jar'));
     assert.ok(tip.includes('id="v4v-lightning-address"'));
@@ -684,7 +691,8 @@ async function main(): Promise<void> {
     assert.ok(page.includes('href="http://127.0.0.1:7420/"'));
     assert.strictEqual(page.includes('href="/app"'), false);
     assertPlain(tip, 'v4v tip jar');
-    assertCredits(tip, 'v4v tip jar');
+    assert.ok(tip.includes('Layline Digital'), 'v4v tip jar must credit Layline Digital');
+    assert.strictEqual(tip.includes('Alan Woodyard'), false, 'v4v tip jar must not name Alan Woodyard');
   }
 
   const hoistPages = [

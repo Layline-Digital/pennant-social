@@ -538,8 +538,9 @@ async function main(): Promise<void> {
   assert.strictEqual(rootBlock(pricing), rootBlock(landing));
   assert.strictEqual(pricing, distPricing);
   for (const page of [pricing, distPricing]) {
-    assert.ok(page.includes('content="Alan Woodyard"'));
+    assert.ok(page.includes('content="Layline Digital"'));
     assert.ok(page.includes('Layline Digital'));
+    assert.strictEqual(page.includes('Alan Woodyard'), false, 'mcp page must not name Alan Woodyard');
     assert.ok(page.includes('https://mcp.laylinedigital.com'));
     assert.ok(page.includes('OPEN mcp.laylinedigital.com'));
     assert.ok(page.includes('no free hosted node'));
@@ -561,7 +562,7 @@ async function main(): Promise<void> {
     assert.ok(page.includes('<meta property="og:image:type" content="image/png" />'));
     assert.ok(page.includes('<meta property="og:image:width" content="1200" />'));
     assert.ok(page.includes('<meta property="og:image:height" content="630" />'));
-    assert.ok(page.includes('<meta property="og:image:alt" content="Pennant MCP hosted tenant nodes by Alan Woodyard" />'));
+    assert.ok(page.includes('<meta property="og:image:alt" content="Pennant MCP hosted tenant nodes by Layline Digital" />'));
     assert.ok(page.includes('<meta name="twitter:image" content="https://pennant.laylinedigital.com/og-image.png" />'));
     assert.strictEqual(page.includes(['pages', '.dev'].join('')), false);
     const skus = [
