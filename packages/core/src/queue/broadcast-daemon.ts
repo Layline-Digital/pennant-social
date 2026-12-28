@@ -17,6 +17,7 @@ import { SessionVault, globalSessionVault, hashMediaSha256 } from '../crypto/ses
 import { MediaAirlock, globalMediaAirlock, type PreStagedMedia } from '../adapters/media-airlock.ts';
 import type { FleetIngestPayload } from '../adapters/fleet-ingest.ts';
 import { measureLocalPost, type LocalPostMeasure } from '../text/grapheme.ts';
+import { preSignNostrNote } from '../scheduler/edge-bridge.ts';
 
 
 export type QueueStatus = 'pending' | 'staging' | 'dispatched' | 'partial' | 'failed' | 'synced_edge';
@@ -59,13 +60,130 @@ export interface LedgerEntry {
   dispatched_at: string;
 }
 
+export interface NostrPublishReceipt {
+  relay: string;
+  ok: boolean;
+  message?: string;
+}
+
+export type NostrPublishImpl = (
+  relay: string,
+  event: { id: string },
+) => Promise<NostrPublishReceipt>;
+
 export interface BroadcastDaemonOptions {
   db: Database.Database;
   sessionVault?: SessionVault;
   mediaAirlock?: MediaAirlock;
   fetchImpl?: typeof fetch;
+  publishNostrImpl?: NostrPublishImpl;
   maxRetries?: number;
   pollIntervalMs?: number;
+}
+
+const PROTOCOL_ALIASES: Record<string, BroadcastTargetPayload['protocol']> = {
+  bluesky: 'bluesky',
+  atproto: 'bluesky',
+  mastodon: 'mastodon',
+  activitypub: 'mastodon',
+  nostr: 'nostr',
+  matrix: 'matrix',
+};
+
+function canonicalProtocol(value: unknown): BroadcastTargetPayload['protocol'] | '' {
+  const key = String(value || '').trim().toLowerCase();
+  return PROTOCOL_ALIASES[key] || '';
+}
+
+export function normalizeBroadcastTargets(payload: Partial<BroadcastPayload> & Record<string, unknown>): BroadcastTargetPayload[] {
+  const account = String(payload.account || payload.metadata?.profileId || payload.metadata?.account || '').trim();
+  const fallbackText = String(payload.message || payload.text || '');
+  const raw = payload.targets as unknown;
+  const list = Array.isArray(raw)
+    ? raw
+    : (typeof raw === 'string' ? raw.split(',').map((part) => part.trim()).filter(Boolean) : []);
+
+  const normalized: BroadcastTargetPayload[] = [];
+  for (const entry of list) {
+    if (typeof entry === 'string') {
+      const protocol = canonicalProtocol(entry);
+      if (!protocol) continue;
+      normalized.push({
+        profileId: account,
+        protocol,
+        text: fallbackText,
+      });
+      continue;
+    }
+    if (!entry || typeof entry !== 'object') continue;
+    const record = entry as Record<string, unknown>;
+    const protocol = canonicalProtocol(record.protocol || record.bus);
+    if (!protocol) continue;
+    normalized.push({
+      ...(record as unknown as BroadcastTargetPayload),
+      profileId: String(record.profileId || account || '').trim(),
+      protocol,
+      text: String(record.text || fallbackText || ''),
+    });
+  }
+  return normalized;
+}
+
+async function defaultPublishNostr(relay: string, event: { id: string }): Promise<NostrPublishReceipt> {
+  if (typeof WebSocket !== 'function') {
+    return { relay, ok: false, message: 'WebSocket is not available in this Node runtime.' };
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (receipt: NostrPublishReceipt) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { socket.close(); } catch { /* closing a failed socket can throw */ }
+      resolve(receipt);
+    };
+
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(relay);
+    } catch {
+      resolve({ relay, ok: false, message: 'socket open failed' });
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      finish({ relay, ok: false, message: 'timed out waiting for relay OK' });
+    }, 15000);
+
+    socket.addEventListener('open', () => {
+      try {
+        socket.send(JSON.stringify(['EVENT', event]));
+      } catch {
+        finish({ relay, ok: false, message: 'failed to send EVENT' });
+      }
+    });
+    socket.addEventListener('message', (ev) => {
+      let frame: unknown;
+      try {
+        frame = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data));
+      } catch {
+        return;
+      }
+      if (!Array.isArray(frame) || frame[0] !== 'OK' || frame[1] !== event.id) return;
+      finish({
+        relay,
+        ok: frame[2] === true,
+        message: typeof frame[3] === 'string' ? frame[3] : '',
+      });
+    });
+    socket.addEventListener('error', () => {
+      finish({ relay, ok: false, message: 'websocket error' });
+    });
+    socket.addEventListener('close', () => {
+      finish({ relay, ok: false, message: 'socket closed before OK' });
+    });
+  });
 }
 
 export interface EndpointDispatchResult {
@@ -160,6 +278,7 @@ export class BroadcastDaemon {
   private sessionVault: SessionVault;
   private mediaAirlock: MediaAirlock;
   private fetchImpl: typeof fetch;
+  private publishNostrImpl: NostrPublishImpl;
   private maxRetries: number;
   private pollIntervalMs: number;
   private pollTimer: NodeJS.Timeout | null = null;
@@ -171,6 +290,7 @@ export class BroadcastDaemon {
     this.sessionVault = options.sessionVault || globalSessionVault;
     this.mediaAirlock = options.mediaAirlock || globalMediaAirlock;
     this.fetchImpl = options.fetchImpl || globalThis.fetch;
+    this.publishNostrImpl = options.publishNostrImpl || defaultPublishNostr;
     this.maxRetries = options.maxRetries ?? 3;
     this.pollIntervalMs = options.pollIntervalMs ?? 15000;
 
@@ -349,7 +469,7 @@ export class BroadcastDaemon {
       } catch {
         continue;
       }
-      const targets = Array.isArray(payload.targets) ? payload.targets : [];
+      const targets = normalizeBroadcastTargets(payload as Partial<BroadcastPayload> & Record<string, unknown>);
       for (const target of targets) {
         items.push({
           protocol: target.protocol ?? '',
@@ -378,6 +498,7 @@ export class BroadcastDaemon {
     for (const job of pendingJobs) {
       try {
         const payload = JSON.parse(job.payload_json) as BroadcastPayload;
+        payload.targets = normalizeBroadcastTargets(payload as Partial<BroadcastPayload> & Record<string, unknown>);
         let modified = false;
 
         for (const target of payload.targets) {
@@ -454,13 +575,11 @@ export class BroadcastDaemon {
       throw new Error(`Job #${jobId} not found`);
     }
 
-    const payload = JSON.parse(job.payload_json) as BroadcastPayload;
+    const payload = JSON.parse(job.payload_json) as BroadcastPayload & Record<string, unknown>;
     const endpointResults: EndpointDispatchResult[] = [];
 
-    const targetList = Array.isArray(payload.targets) 
-      ? payload.targets 
-      : (typeof payload.targets === 'string' ? (payload.targets as string).split(',').map(s => ({ protocol: s.trim() })) : []);
-    const tasks = targetList.map(async (target: any) => {
+    const targetList = normalizeBroadcastTargets(payload);
+    const tasks = targetList.map(async (target) => {
       const res = await this.dispatchTarget(jobId, target);
       endpointResults.push(res);
       this.recordLedgerEntry(jobId, res);
@@ -551,8 +670,49 @@ export class BroadcastDaemon {
         }
 
         try {
-          const token = bskyCreds.accessJwt || bskyCreds.password;
-          const did = bskyCreds.did || `did:plc:${target.profileId}`;
+          let token = bskyCreds.accessJwt || '';
+          let did = bskyCreds.did || '';
+          if (!token) {
+            if (!bskyCreds.handle || !bskyCreds.password) {
+              return {
+                profileId: target.profileId,
+                protocol: 'bluesky',
+                endpoint,
+                statusCode: 401,
+                error: `Missing ATProto handle or app password for profile '${target.profileId}'`,
+              };
+            }
+            const sessionResp = await this.fetchImpl(`${pdsUrl}/xrpc/com.atproto.server.createSession`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                identifier: bskyCreds.handle,
+                password: bskyCreds.password,
+              }),
+            });
+            if (!sessionResp.ok) {
+              return {
+                profileId: target.profileId,
+                protocol: 'bluesky',
+                endpoint: `${pdsUrl}/xrpc/com.atproto.server.createSession`,
+                statusCode: sessionResp.status,
+                error: `ATProto createSession failed with HTTP ${sessionResp.status}`,
+              };
+            }
+            const session = (await sessionResp.json()) as { accessJwt?: string; did?: string };
+            token = session.accessJwt || '';
+            did = session.did || did;
+            if (!token) {
+              return {
+                profileId: target.profileId,
+                protocol: 'bluesky',
+                endpoint: `${pdsUrl}/xrpc/com.atproto.server.createSession`,
+                statusCode: 401,
+                error: 'ATProto createSession did not return an access token',
+              };
+            }
+          }
+          if (!did) did = `did:plc:${target.profileId}`;
 
           const record: any = {
             $type: 'app.bsky.feed.post',
@@ -681,7 +841,10 @@ export class BroadcastDaemon {
 
       case 'nostr': {
         const nostrCreds = creds?.nostr;
-        const relayUrl = nostrCreds?.relays?.[0] || 'wss://relay.damus.io';
+        const relays = Array.isArray(nostrCreds?.relays)
+          ? nostrCreds.relays.map((relay) => String(relay || '').trim()).filter(Boolean)
+          : [];
+        const relayUrl = relays[0] || '';
 
         if (!nostrCreds?.nsec && !nostrCreds?.hexPrivateKey) {
           return {
@@ -693,22 +856,56 @@ export class BroadcastDaemon {
           };
         }
 
-        const eventId = crypto.createHash('sha256').update(target.text + Date.now()).digest('hex');
-        return {
-          profileId: target.profileId,
-          protocol: 'nostr',
-          endpoint: relayUrl,
-          statusCode: 200,
-          responseId: eventId,
-        };
+        if (relays.length === 0) {
+          return {
+            profileId: target.profileId,
+            protocol: 'nostr',
+            endpoint: '',
+            statusCode: 502,
+            error: `No Nostr relays configured for profile '${target.profileId}'`,
+          };
+        }
+
+        try {
+          const secret = nostrCreds.nsec || nostrCreds.hexPrivateKey || '';
+          const signed = preSignNostrNote(target.text, secret, new Date().toISOString(), relays, null);
+          const receipts = await Promise.all(relays.map((relay) => this.publishNostrImpl(relay, signed.signedEvent)));
+          const accepted = receipts.filter((receipt) => receipt.ok);
+          if (accepted.length === 0) {
+            return {
+              profileId: target.profileId,
+              protocol: 'nostr',
+              endpoint: relayUrl,
+              statusCode: 502,
+              error: 'No configured Nostr relay accepted the note',
+            };
+          }
+          return {
+            profileId: target.profileId,
+            protocol: 'nostr',
+            endpoint: accepted[0].relay,
+            statusCode: 200,
+            responseId: signed.signedEvent.id,
+          };
+        } catch (err: any) {
+          return {
+            profileId: target.profileId,
+            protocol: 'nostr',
+            endpoint: relayUrl,
+            statusCode: 500,
+            error: err.message,
+          };
+        }
       }
 
       case 'matrix': {
         const matrixCreds = creds?.matrix;
-        const hs = (matrixCreds?.homeserver || 'https://matrix.org').replace(/\/$/, '');
-        const roomId = matrixCreds?.roomId || '!general:matrix.org';
+        const hs = (matrixCreds?.homeserver || '').replace(/\/$/, '');
+        const roomId = matrixCreds?.roomId || '';
         const txId = crypto.randomUUID();
-        const endpoint = `${hs}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txId}`;
+        const endpoint = hs && roomId
+          ? `${hs}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txId}`
+          : '';
 
         if (!matrixCreds?.token) {
           return {
@@ -717,6 +914,16 @@ export class BroadcastDaemon {
             endpoint,
             statusCode: 401,
             error: `Missing Matrix access token for profile '${target.profileId}'`,
+          };
+        }
+
+        if (!hs || !roomId) {
+          return {
+            profileId: target.profileId,
+            protocol: 'matrix',
+            endpoint,
+            statusCode: 400,
+            error: `Missing Matrix homeserver or room id for profile '${target.profileId}'`,
           };
         }
 
@@ -761,6 +968,15 @@ export class BroadcastDaemon {
           };
         }
       }
+
+      default:
+        return {
+          profileId: target.profileId,
+          protocol: String(target.protocol || ''),
+          endpoint: '',
+          statusCode: 400,
+          error: `Unsupported protocol '${String(target.protocol || '')}'`,
+        };
     }
   }
 
