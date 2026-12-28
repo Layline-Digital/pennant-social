@@ -13,7 +13,7 @@ import { onRequestPost } from '../sites/pennant-landing/functions/api/subscribe.
 import { onRequest as onWellKnownMcp } from '../sites/pennant-landing/functions/.well-known/mcp.json.js';
 import { onRequest as onMcpWellKnown } from '../sites/pennant-landing/functions/mcp/.well-known/mcp.json.js';
 import { onRequest as onWellKnownMiddleware } from '../sites/pennant-landing/functions/_middleware.js';
-import { onRequest as onMcpCheckout, STRIPE_CHECKOUT } from '../sites/pennant-landing/functions/mcp/checkout.js';
+import { onRequest as onMcpCheckout } from '../sites/pennant-landing/functions/mcp/checkout.js';
 import { MCP_CARD } from '../sites/pennant-landing/functions/mcp-card.js';
 import { renderPairingQrSvg } from '../packages/core/src/crypto/qr-transfer.ts';
 
@@ -386,8 +386,9 @@ async function main(): Promise<void> {
   assert.strictEqual(middlewarePass.status, 200);
   assert.strictEqual(await middlewarePass.text(), 'next');
   for (const redirects of [landingRedirects, distRedirects]) {
-    assert.ok(redirects.includes('/mcp/checkout'));
-    assert.ok(redirects.includes(STRIPE_CHECKOUT));
+    assert.strictEqual(redirects.includes('/mcp/checkout'), false);
+    assert.strictEqual(redirects.includes('buy.stripe.com'), false);
+    assert.ok(redirects.includes('/mcp/#pricing'));
     assert.strictEqual(redirects.includes('/index.html'), false);
   }
   const checkoutPost = await onMcpCheckout({
@@ -397,11 +398,10 @@ async function main(): Promise<void> {
       body: JSON.stringify({ tier: 'mcp-solo', interval: 'month' }),
     }),
   });
-  assert.strictEqual(checkoutPost.status, 303);
-  assert.strictEqual(
-    checkoutPost.headers.get('location'),
-    `${STRIPE_CHECKOUT}?tier=mcp-solo&interval=month`,
-  );
+  assert.strictEqual(checkoutPost.status, 503);
+  assert.ok((checkoutPost.headers.get('content-type') || '').includes('application/json'));
+  const checkoutBody = await checkoutPost.json() as { error?: string };
+  assert.strictEqual(checkoutBody.error, 'checkout_unavailable');
   assert.strictEqual((checkoutPost.headers.get('content-type') || '').includes('text/html'), false);
   const registry = JSON.parse(read('registry/com.laylinedigital.pennant-mcp/server.json')) as { version?: string; remotes?: Array<{ url?: string }> };
   assert.strictEqual(registry.version, '0.3.0');

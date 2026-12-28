@@ -134,8 +134,8 @@ export const COMPOSER_ATTRIBUTION_HANDLES: AttributionHandle[] = ATTRIBUTION_HAN
 }));
 
 const LIVE_SEAT_CHECKOUT = {
-  'pennant-studio': 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-studio',
-  'pennant-agency': 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-agency',
+  'pennant-studio': 'https://pennant.laylinedigital.com/mcp/#pricing',
+  'pennant-agency': 'https://pennant.laylinedigital.com/mcp/#pricing',
 } as const;
 
 function checkoutPreview(tier: 'pennant-studio' | 'pennant-agency', storefront: 'US' | 'USA'): CheckoutRoutePreview {

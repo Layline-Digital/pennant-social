@@ -82,7 +82,8 @@
     .source-row { display: grid; grid-template-columns: minmax(220px, 320px) 1fr; gap: 8px; }
     #source-report { margin: 0; padding-left: 18px; color: var(--text-sub); font-family: var(--plex); font-size: 12px; }
     pre, code { font-family: var(--plex); font-size: 12px; }
-    #tool-out, #onboard-status { white-space: pre-wrap; color: var(--text-sub); }
+    #tool-out, #onboard-status, #checkout-error { white-space: pre-wrap; color: var(--text-sub); }
+    #checkout-error { color: var(--accent); }
     #handle-host, #mcp-endpoint, #ingest-token { color: var(--green); word-break: break-all; }
     footer { width: 100%; border-top: 1px solid var(--border); padding: 30px 24px; display: flex; justify-content: space-between; max-width: 1100px; font-family: var(--plex); font-size: 11px; color: var(--text-sub); margin-top: 24px; }
     @media (max-width: 640px) { .source-row { grid-template-columns: 1fr; } }
@@ -128,15 +129,16 @@
     </article>
   </section>
 
-  <div class="section-label">HOSTED MCP</div>
+  <div class="section-label" id="pricing">HOSTED MCP</div>
+  <p id="checkout-error" class="subtitle" hidden></p>
   <section class="grid">
     <article class="card" id="plan-mcp-solo">
       <div class="card-title">// MCP SOLO</div>
       <div class="price">$9/mo or $89/yr</div>
       <p class="card-p">One node. 250 MB and 25000 chunks. Stripe Connect fee 8%. Lightning and L402 fee 0%.</p>
       <div class="actions">
-        <a id="checkout-mcp-solo-month" class="btn-primary" data-sku="mcp-solo-month" data-checkout-tier="mcp-solo" data-interval="month" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=mcp-solo&amp;interval=month">Checkout $9/mo</a>
-        <a id="checkout-mcp-solo-year" class="btn-primary" data-sku="mcp-solo-year" data-checkout-tier="mcp-solo" data-interval="year" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=mcp-solo&amp;interval=year">Checkout $89/yr</a>
+        <a id="checkout-mcp-solo-month" class="btn-primary" data-sku="mcp-solo-month" data-checkout-tier="mcp-solo" data-interval="month" href="#pricing">Checkout $9/mo</a>
+        <a id="checkout-mcp-solo-year" class="btn-primary" data-sku="mcp-solo-year" data-checkout-tier="mcp-solo" data-interval="year" href="#pricing">Checkout $89/yr</a>
         <a class="btn-secondary" data-unlock-tier="mcp-solo" href="#onboard">Unlock</a>
       </div>
     </article>
@@ -145,8 +147,8 @@
       <div class="price">$24/mo or $229/yr</div>
       <p class="card-p">5 nodes. 1 GB and 100000 chunks. Fee 4%.</p>
       <div class="actions">
-        <a id="checkout-mcp-network-month" class="btn-primary" data-sku="mcp-network-month" data-checkout-tier="mcp-network" data-interval="month" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=mcp-network&amp;interval=month">Checkout $24/mo</a>
-        <a id="checkout-mcp-network-year" class="btn-primary" data-sku="mcp-network-year" data-checkout-tier="mcp-network" data-interval="year" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=mcp-network&amp;interval=year">Checkout $229/yr</a>
+        <a id="checkout-mcp-network-month" class="btn-primary" data-sku="mcp-network-month" data-checkout-tier="mcp-network" data-interval="month" href="#pricing">Checkout $24/mo</a>
+        <a id="checkout-mcp-network-year" class="btn-primary" data-sku="mcp-network-year" data-checkout-tier="mcp-network" data-interval="year" href="#pricing">Checkout $229/yr</a>
         <a class="btn-secondary" data-unlock-tier="mcp-network" href="#onboard">Unlock</a>
       </div>
     </article>
@@ -159,8 +161,8 @@
       <div class="price">$12/mo or $119/yr</div>
       <p class="card-p">Hoist Studio plus one mcp-solo node.</p>
       <div class="actions">
-        <a id="checkout-pennant-full-mast-month" class="btn-primary" data-sku="pennant-full-mast-month" data-checkout-tier="pennant-full-mast" data-interval="month" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-full-mast&amp;interval=month">Checkout $12/mo</a>
-        <a id="checkout-pennant-full-mast-year" class="btn-primary" data-sku="pennant-full-mast-year" data-checkout-tier="pennant-full-mast" data-interval="year" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-full-mast&amp;interval=year">Checkout $119/yr</a>
+        <a id="checkout-pennant-full-mast-month" class="btn-primary" data-sku="pennant-full-mast-month" data-checkout-tier="pennant-full-mast" data-interval="month" href="#pricing">Checkout $12/mo</a>
+        <a id="checkout-pennant-full-mast-year" class="btn-primary" data-sku="pennant-full-mast-year" data-checkout-tier="pennant-full-mast" data-interval="year" href="#pricing">Checkout $119/yr</a>
         <a class="btn-secondary" data-unlock-tier="pennant-full-mast" href="#onboard">Unlock</a>
       </div>
     </article>
@@ -169,8 +171,8 @@
       <div class="price">$29/mo or $299/yr</div>
       <p class="card-p">Hoist Agency plus mcp-network.</p>
       <div class="actions">
-        <a id="checkout-pennant-fleet-month" class="btn-primary" data-sku="pennant-fleet-month" data-checkout-tier="pennant-fleet" data-interval="month" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-fleet&amp;interval=month">Checkout $29/mo</a>
-        <a id="checkout-pennant-fleet-year" class="btn-primary" data-sku="pennant-fleet-year" data-checkout-tier="pennant-fleet" data-interval="year" href="https://buy.stripe.com/7sY00jdseffe9Z978C8AE01?tier=pennant-fleet&amp;interval=year">Checkout $299/yr</a>
+        <a id="checkout-pennant-fleet-month" class="btn-primary" data-sku="pennant-fleet-month" data-checkout-tier="pennant-fleet" data-interval="month" href="#pricing">Checkout $29/mo</a>
+        <a id="checkout-pennant-fleet-year" class="btn-primary" data-sku="pennant-fleet-year" data-checkout-tier="pennant-fleet" data-interval="year" href="#pricing">Checkout $299/yr</a>
         <a class="btn-secondary" data-unlock-tier="pennant-fleet" href="#onboard">Unlock</a>
       </div>
     </article>
@@ -452,18 +454,54 @@
         if (out) out.textContent = 'The tool call did not complete.';
       });
     }
-    var STRIPE_CHECKOUT = 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01';
-    function stripeCheckoutUrl(tier, interval) {
-      var url = STRIPE_CHECKOUT + '?tier=' + encodeURIComponent(tier || 'mcp-solo');
-      if (interval) url += '&interval=' + encodeURIComponent(interval);
-      return url;
+    function checkoutSku(tier, interval) {
+      return String(tier || 'mcp-solo') + (interval === 'year' ? '-annual' : '-monthly');
+    }
+    function setCheckoutError(message) {
+      var node = byId('checkout-error');
+      if (!node) return;
+      if (!message) {
+        node.hidden = true;
+        node.textContent = '';
+        return;
+      }
+      node.hidden = false;
+      node.textContent = message;
+    }
+    function startCheckout(link) {
+      var tier = link.getAttribute('data-checkout-tier') || 'mcp-solo';
+      var interval = link.getAttribute('data-interval') || 'month';
+      setCheckoutError('');
+      fetch('/mcp/checkout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'accept': 'application/json' },
+        body: JSON.stringify({
+          sku: checkoutSku(tier, interval),
+          success_url: 'https://pennant.laylinedigital.com/mcp/?session_id={CHECKOUT_SESSION_ID}',
+          cancel_url: 'https://pennant.laylinedigital.com/mcp/#pricing'
+        })
+      }).then(function (res) {
+        return res.json().then(function (payload) {
+          return { ok: res.ok, payload: payload };
+        }).catch(function () {
+          return { ok: false, payload: null };
+        });
+      }).then(function (result) {
+        var url = result.payload && typeof result.payload.url === 'string' ? result.payload.url : '';
+        if (result.ok && url.indexOf('https://') === 0) {
+          window.location.assign(url);
+          return;
+        }
+        setCheckoutError('Checkout could not start. Try again or paste a Supporter Key.');
+      }).catch(function () {
+        setCheckoutError('Checkout could not start. Try again or paste a Supporter Key.');
+      });
     }
     document.querySelectorAll('[data-checkout-tier]').forEach(function (link) {
-      var fallback = stripeCheckoutUrl(link.getAttribute('data-checkout-tier'), link.getAttribute('data-interval'));
-      link.setAttribute('href', fallback);
+      link.setAttribute('href', '#pricing');
       link.addEventListener('click', function (event) {
         event.preventDefault();
-        window.location.assign(fallback);
+        startCheckout(link);
       });
     });
     var startButton = byId('test-start-here');
