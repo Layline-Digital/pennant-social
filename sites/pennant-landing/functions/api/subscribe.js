@@ -67,6 +67,56 @@ function normalizeEmail(value) {
   return value.trim().toLowerCase();
 }
 
+const WELCOME_EMAIL_SUBJECT = 'Your Pennant MCP node is ready';
+
+function welcomeEmailText() {
+  return [
+    'Your Pennant MCP node is ready.',
+    '',
+    'Each node is an isolated SQLite FTS5 store. The read-only MCP endpoint returns excerpts with a source path, a line or timestamp offset, and a SHA-256 hash.',
+    '',
+    'Step 1: Open https://pennant.laylinedigital.com/mcp/ and connect your first public source: RSS, Substack, Bluesky, Mastodon, Nostr, GitHub, or Markdown. You can also push notes directly from Pennant Hoist.',
+    '',
+    'Step 2: Open your node URL in a browser and run a test query in the built-in tool tester to verify returned excerpts and offsets.',
+    '',
+    'Step 3: Copy your read-only endpoint URL into Claude, Cursor, or any MCP-compatible client.',
+    '',
+    'Author: Alan Woodyard',
+  ].join('\n');
+}
+
+async function sendWelcomeEmail(env, email) {
+  const apiKey = env && env.RESEND_API_KEY;
+  if (!apiKey) {
+    console.log('[subscribe] RESEND_API_KEY unset; welcome email skipped');
+    return false;
+  }
+
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: env.WELCOME_EMAIL_FROM || 'Pennant MCP <hello@laylinedigital.com>',
+        to: [email],
+        subject: WELCOME_EMAIL_SUBJECT,
+        text: welcomeEmailText(),
+      }),
+    });
+    if (!response.ok) {
+      console.log(`[subscribe] Resend welcome email failed with status ${response.status}`);
+      return false;
+    }
+    return true;
+  } catch (sendError) {
+    console.log('[subscribe] Resend welcome email failed');
+    return false;
+  }
+}
+
 export async function onRequestPost(context) {
   const request = context && context.request;
   if (!request) {
@@ -140,5 +190,6 @@ export async function onRequestPost(context) {
     });
   }
 
-  return json(200, { ok: true, email });
+  const emailSent = await sendWelcomeEmail(env, email);
+  return json(200, { ok: true, email, email_sent: emailSent });
 }

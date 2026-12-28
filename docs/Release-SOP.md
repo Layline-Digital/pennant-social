@@ -91,7 +91,7 @@ Update both landing redirect files before you publish:
 
 Publish the landing tree to the Cloudflare Pages project that serves `https://pennant.laylinedigital.com`. Each live `/download/` rule must return HTTP 302 to `https://github.com/Layline-Digital/pennant-social/releases/latest/download/` plus the new asset name.
 
-When `https://app.pennant.laylinedigital.com` ships in the same release, build `apps/hoist-web` and publish `apps/hoist-web/dist` to that Pages project.
+Build `apps/hoist-web` and keep `apps/hoist-web/dist` as the local deck served by the daemon at `http://127.0.0.1:7420/`. Desktop and CLI installers stay on `/releases/`.
 
 Deploy each worker from its own directory so Wrangler reads the `name` in that `wrangler.toml`:
 

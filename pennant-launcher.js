@@ -218,6 +218,176 @@ if (broadcasterEnvPath) {
   }
 }
 
+const UI_VAULT_PATH = path.resolve(
+  process.env.PENNANT_UI_VAULT_PATH || path.join(DATA_DIR, 'ui-session-vault.json'),
+);
+const uiVaultProfiles = new Map();
+
+function readJsonBody(req, maxBytes = MAX_SCHEDULE_REQUEST_BYTES) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    let bodyLength = 0;
+    let tooLarge = false;
+    req.on('data', (chunk) => {
+      if (tooLarge) return;
+      bodyLength += chunk.length;
+      if (bodyLength > maxBytes) {
+        tooLarge = true;
+        reject(Object.assign(new Error('Request body exceeds the 1 MiB limit.'), { statusCode: 413 }));
+        return;
+      }
+      body += chunk;
+    });
+    req.on('end', () => {
+      if (tooLarge) return;
+      if (!body.trim()) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(body));
+      } catch (parseError) {
+        reject(Object.assign(new Error('Request body must be JSON.'), { statusCode: 400 }));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function textField(value, maxLen = 4096) {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, maxLen);
+}
+
+function profileFromVaultPayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw Object.assign(new Error('Vault profile payload must be a JSON object.'), { statusCode: 400 });
+  }
+
+  const bus = textField(payload.bus || payload.protocol, 32).toLowerCase();
+  const handle = textField(payload.handle || payload.name, 300);
+  const secret = textField(payload.secret || payload.token || payload.password || payload.nsec, 4096);
+  const instanceUrl = textField(payload.instanceUrl || payload.instance, 500) || 'https://mastodon.social';
+  const homeserver = textField(payload.homeserver, 500) || 'https://matrix.org';
+  let profileId = textField(payload.profileId, 300).toLowerCase();
+
+  const profile = {
+    profileId: '',
+    name: handle || profileId,
+  };
+
+  if (payload.mastodon && typeof payload.mastodon === 'object') {
+    const token = textField(payload.mastodon.token, 4096);
+    const instance = textField(payload.mastodon.instance || payload.mastodon.instanceUrl, 500) || instanceUrl;
+    if (!token) {
+      throw Object.assign(new Error('Mastodon profiles require an access token.'), { statusCode: 400 });
+    }
+    profile.mastodon = { token, instance };
+    if (!profileId) profileId = handle.toLowerCase() || 'mastodon';
+  } else if (payload.atproto && typeof payload.atproto === 'object') {
+    const atHandle = textField(payload.atproto.handle, 300) || handle;
+    const password = textField(payload.atproto.password || payload.atproto.accessJwt, 4096);
+    if (!atHandle || !password) {
+      throw Object.assign(new Error('Bluesky profiles require a handle and app password.'), { statusCode: 400 });
+    }
+    profile.atproto = {
+      handle: atHandle,
+      password,
+      pdsUrl: textField(payload.atproto.pdsUrl, 500) || 'https://bsky.social',
+    };
+    if (!profileId) profileId = atHandle.toLowerCase();
+    profile.name = atHandle;
+  } else if (payload.nostr && typeof payload.nostr === 'object') {
+    const nsec = textField(payload.nostr.nsec || payload.nostr.hexPrivateKey, 4096);
+    const pubkey = textField(payload.nostr.pubkey, 128);
+    const npub = textField(payload.nostr.npub, 128);
+    if (!nsec && !pubkey && !npub) {
+      throw Object.assign(new Error('Nostr profiles require a secret key or public key.'), { statusCode: 400 });
+    }
+    profile.nostr = {};
+    if (nsec) {
+      if (nsec.startsWith('nsec')) profile.nostr.nsec = nsec;
+      else profile.nostr.hexPrivateKey = nsec;
+    }
+    if (pubkey) profile.nostr.pubkey = pubkey;
+    if (npub) profile.nostr.npub = npub;
+    if (!profileId) profileId = (handle || npub || pubkey || 'nostr').toLowerCase();
+    profile.name = handle || npub || pubkey || profileId;
+  } else if (payload.matrix && typeof payload.matrix === 'object') {
+    const token = textField(payload.matrix.token, 4096);
+    if (!token) {
+      throw Object.assign(new Error('Matrix profiles require an access token.'), { statusCode: 400 });
+    }
+    profile.matrix = {
+      token,
+      homeserver: textField(payload.matrix.homeserver, 500) || homeserver,
+    };
+    const roomId = textField(payload.matrix.roomId, 300);
+    const userId = textField(payload.matrix.userId, 300);
+    if (roomId) profile.matrix.roomId = roomId;
+    if (userId) profile.matrix.userId = userId;
+    if (!profileId) profileId = (handle || userId || 'matrix').toLowerCase();
+  } else if (bus === 'mastodon' || bus === 'activitypub' || bus === 'gotosocial') {
+    if (!secret) {
+      throw Object.assign(new Error('Mastodon profiles require an access token.'), { statusCode: 400 });
+    }
+    profile.mastodon = { token: secret, instance: instanceUrl };
+    if (!profileId) profileId = (handle || 'mastodon').toLowerCase();
+    profile.name = handle || profileId;
+  } else if (bus === 'bluesky' || bus === 'atproto') {
+    if (!handle || !secret) {
+      throw Object.assign(new Error('Bluesky profiles require a handle and app password.'), { statusCode: 400 });
+    }
+    profile.atproto = { handle, password: secret, pdsUrl: 'https://bsky.social' };
+    if (!profileId) profileId = handle.toLowerCase();
+    profile.name = handle;
+  } else if (bus === 'nostr') {
+    if (!secret) {
+      throw Object.assign(new Error('Nostr profiles require a secret key.'), { statusCode: 400 });
+    }
+    profile.nostr = secret.startsWith('nsec') ? { nsec: secret } : { hexPrivateKey: secret };
+    if (!profileId) profileId = (handle || 'nostr').toLowerCase();
+    profile.name = handle || profileId;
+  } else if (bus === 'matrix') {
+    if (!secret) {
+      throw Object.assign(new Error('Matrix profiles require an access token.'), { statusCode: 400 });
+    }
+    profile.matrix = { token: secret, homeserver };
+    if (!profileId) profileId = (handle || 'matrix').toLowerCase();
+    profile.name = handle || profileId;
+  } else {
+    throw Object.assign(new Error('Vault profiles require a supported protocol bus.'), { statusCode: 400 });
+  }
+
+  profile.profileId = profileId;
+  if (!profile.name) profile.name = profileId;
+  return profile;
+}
+
+function persistUiVault() {
+  const records = Array.from(uiVaultProfiles.values());
+  fs.mkdirSync(path.dirname(UI_VAULT_PATH), { recursive: true });
+  fs.writeFileSync(UI_VAULT_PATH, JSON.stringify({ profiles: records }, null, 2), { encoding: 'utf-8', mode: 0o600 });
+}
+
+function loadUiVault() {
+  if (!fs.existsSync(UI_VAULT_PATH)) return;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(UI_VAULT_PATH, 'utf-8'));
+    const records = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.profiles) ? parsed.profiles : []);
+    for (const record of records) {
+      if (!record || typeof record !== 'object' || !record.profileId) continue;
+      globalSessionVault.registerProfile(record);
+      uiVaultProfiles.set(String(record.profileId).trim().toLowerCase(), record);
+    }
+    bootLog(`[VAULT] Hydrated UI-connected profiles from ${path.basename(UI_VAULT_PATH)} (${uiVaultProfiles.size} profiles)`);
+  } catch (e) {
+    console.warn('[VAULT] Could not load UI session vault:', e.message);
+  }
+}
+
+loadUiVault();
+
 // Initialize Pennant Hoist Adaptive Media Airlock with WAL SQLite cache
 const mediaAirlock = new MediaAirlock({
   db,
@@ -556,8 +726,76 @@ const server = http.createServer((req, res) => {
 
   // Sanitized public profiles in Session Vault (zero-knowledge view)
   if (parsedUrl.pathname === '/api/vault/profiles') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(globalSessionVault.listPublicProfiles()));
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(globalSessionVault.listPublicProfiles()));
+      return;
+    }
+
+    if (req.method === 'POST') {
+      if (!isSameOriginRequest(req)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Cross-origin vault requests are not allowed.' }));
+        return;
+      }
+      const contentType = (req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
+      if (contentType !== 'application/json') {
+        res.writeHead(415, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Vault profile requests must use application/json.' }));
+        return;
+      }
+      readJsonBody(req).then((payload) => {
+        try {
+          const profile = profileFromVaultPayload(payload);
+          globalSessionVault.registerProfile(profile);
+          uiVaultProfiles.set(profile.profileId, profile);
+          persistUiVault();
+          const publicProfile = globalSessionVault.getPublicProfile(profile.profileId);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true, profile: publicProfile }));
+        } catch (err) {
+          const status = err.statusCode || 400;
+          res.writeHead(status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err.message }));
+        }
+      }).catch((err) => {
+        const status = err.statusCode || 400;
+        if (!res.headersSent) {
+          res.writeHead(status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err.message }));
+        }
+      });
+      return;
+    }
+
+    res.writeHead(405, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Method not allowed' }));
+    return;
+  }
+
+  if (parsedUrl.pathname.startsWith('/api/vault/profiles/')) {
+    const profileId = decodeURIComponent(parsedUrl.pathname.slice('/api/vault/profiles/'.length)).trim();
+    if (!profileId) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Profile id is required.' }));
+      return;
+    }
+    if (req.method !== 'DELETE') {
+      res.writeHead(405, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Method not allowed' }));
+      return;
+    }
+    if (!isSameOriginRequest(req)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Cross-origin vault requests are not allowed.' }));
+      return;
+    }
+    const cleanId = profileId.toLowerCase();
+    const removed = globalSessionVault.removeProfile(cleanId);
+    uiVaultProfiles.delete(cleanId);
+    persistUiVault();
+    res.writeHead(removed ? 200 : 404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(removed ? { ok: true, deleted: cleanId } : { error: 'Profile not found.' }));
     return;
   }
 
@@ -828,10 +1066,11 @@ const server = http.createServer((req, res) => {
           let count = 0;
           for (const item of entries) {
             if (!item.message) continue;
-              if (!item.account) item.account = 'pennant';
+              const submittedAccount = typeof item.account === 'string' ? item.account.trim() : '';
+              item.account = submittedAccount || 'pennant';
                           const schedTime = item.scheduled_at || item.scheduled_for || new Date().toISOString();
               const info = insertStmt.run(
-                item.account || 'pennant',
+                item.account,
                 item.message,
                 item.url || '',
                 item.image_path || '',
