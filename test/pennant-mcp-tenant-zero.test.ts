@@ -578,7 +578,8 @@ async function main(): Promise<void> {
       assert.ok(page.includes(`data-sku="${sku}"`), sku);
       assert.ok(page.includes(`data-checkout-tier="${tier}"`), tier);
       assert.ok(page.includes(`data-interval="${interval}"`), interval);
-      assert.ok(page.includes(`tier=${tier}&amp;interval=${interval}`), tier);
+      assert.ok(page.includes(`id="checkout-${sku}"`), sku);
+      assert.ok(page.includes('href="#pricing"'), sku);
       assert.ok(page.includes(label), label);
     }
     assert.ok(page.includes('id="onboard-handle"'));
@@ -596,14 +597,37 @@ async function main(): Promise<void> {
     assert.ok(page.includes('No free hosted node. Checkout a plan or paste a Supporter Key.'));
     assert.ok(page.includes('data-unlock-tier="mcp-solo"'));
     assert.ok(page.includes('data-unlock-tier="pennant-fleet"'));
-    assert.ok(page.includes("var STRIPE_CHECKOUT = 'https://buy.stripe.com/7sY00jdseffe9Z978C8AE01'"));
-    assert.ok(page.includes('window.location.assign(fallback)'));
+    assert.strictEqual(page.includes(['7sY00jdseffe9Z978C8AE', '01'].join('')), false);
+    assert.strictEqual(page.includes('STRIPE_CHECKOUT'), false);
+    assert.strictEqual(page.includes('buy.stripe.com'), false);
+    assert.ok(page.includes('id="pricing"'));
+    assert.ok(page.includes('id="checkout-error"'));
+    assert.ok(page.includes("fetch('/mcp/checkout'"));
+    assert.ok(page.includes('window.location.assign(url)'));
+    assert.ok(page.includes("setCheckoutError('Checkout could not start. Try again or paste a Supporter Key.')"));
     assert.strictEqual(page.includes("fetch('/checkout'"), false);
     assert.strictEqual(page.includes("fetch('/api/checkout'"), false);
-    assert.strictEqual(page.includes("fetch('/mcp/checkout'"), false);
     assert.strictEqual(page.includes("fetch('/api/license'"), false);
     assert.strictEqual(page.includes('pennant.laylinedigital.com/mcp'), true);
   }
+  const deadCheckoutId = ['7sY00jdseffe9Z978C8AE', '01'].join('');
+  const landingRedirects = fs.readFileSync(path.join(root, 'sites/pennant-landing/_redirects'), 'utf8');
+  const distRedirects = fs.readFileSync(path.join(root, 'sites/pennant-landing/dist/_redirects'), 'utf8');
+  const checkoutFn = fs.readFileSync(path.join(root, 'sites/pennant-landing/functions/mcp/checkout.js'), 'utf8');
+  for (const redirects of [landingRedirects, distRedirects]) {
+    assert.strictEqual(redirects.includes(deadCheckoutId), false);
+    assert.strictEqual(redirects.includes('/mcp/checkout'), false);
+    assert.ok(redirects.includes('/buy                     /mcp/#pricing 302'));
+    assert.ok(redirects.includes('/pro                     /mcp/#pricing 302'));
+    assert.ok(redirects.includes('/checkout                /mcp/#pricing 302'));
+  }
+  assert.strictEqual(checkoutFn.includes(deadCheckoutId), false);
+  assert.strictEqual(checkoutFn.includes('STRIPE_CHECKOUT'), false);
+  assert.ok(checkoutFn.includes("jsonError(503, 'checkout_unavailable')"));
+  assert.strictEqual(landing.includes(deadCheckoutId), false);
+  assert.strictEqual(distLanding.includes(deadCheckoutId), false);
+  assert.ok(landing.includes('href="/mcp/#pricing"'));
+  assert.ok(distLanding.includes('href="/mcp/#pricing"'));
 
   const bust = cachedTenantEnv();
   const startHereBody = JSON.stringify({

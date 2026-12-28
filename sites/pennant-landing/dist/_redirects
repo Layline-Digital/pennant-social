@@ -3,11 +3,10 @@
 # =========================================================================
 
 # --- Commercial & Licensing ---
-/buy                     https://buy.stripe.com/7sY00jdseffe9Z978C8AE01 302
-/pro                     https://buy.stripe.com/7sY00jdseffe9Z978C8AE01 302
-/checkout                https://buy.stripe.com/7sY00jdseffe9Z978C8AE01 302
-/mcp/checkout            https://buy.stripe.com/7sY00jdseffe9Z978C8AE01 302
-/mcp/checkout/           https://buy.stripe.com/7sY00jdseffe9Z978C8AE01 302
+# Checkout POST stays off Pages redirects so the Cloudflare Worker route owns it.
+/buy                     /mcp/#pricing 302
+/pro                     /mcp/#pricing 302
+/checkout                /mcp/#pricing 302
 
 # --- Social & Decentralized Protocols ---
 /nostr                   https://primal.net/p/npub1jks92dyfefcq634304uq3u6hhmjgwwrtmmlyyzw5kh3fchasuqssy8lrf5 302
