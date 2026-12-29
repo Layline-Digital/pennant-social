@@ -10,6 +10,7 @@ jobs:
   build-and-upload-testflight:
     name: Build & Upload to TestFlight
     runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -51,38 +52,97 @@ jobs:
           KEY_CONTENT: ${{ secrets.APPLE_API_KEY }}
           KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
         run: |
+          set -euo pipefail
+          if [ -z "$KEY_CONTENT" ] || [ -z "$KEY_ID" ]; then
+            echo "[-] Error: APPLE_API_KEY and APPLE_API_KEY_ID secrets must be set."
+            exit 1
+          fi
           mkdir -p ~/.appstoreconnect/private_keys ~/.private_keys
           P8_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8"
           printf '%s\n' "$KEY_CONTENT" > "$P8_PATH"
           cp "$P8_PATH" "$HOME/.private_keys/"
           chmod 600 "$P8_PATH" "$HOME/.private_keys/AuthKey_${KEY_ID}.p8"
-          echo "APPLE_API_KEY_PATH=$P8_PATH" >> $GITHUB_ENV
+          echo "APPLE_API_KEY_PATH=$P8_PATH" >> "$GITHUB_ENV"
 
       - name: Initialize Tauri iOS Workspace
         working-directory: apps/hoist-desktop
         run: |
-          npx @tauri-apps/cli ios init
+          set -euo pipefail
+          npx @tauri-apps/cli ios init --ci
+
+      - name: Set Monotonic CFBundleVersion
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$RUN_NUMBER" | grep -Eq '^[1-9][0-9]*$'; then
+            echo "[-] Error: github.run_number ('$RUN_NUMBER') is not a valid positive integer."
+            exit 1
+          fi
+          BUILD_NUMBER="$RUN_NUMBER"
+          echo "[*] Setting monotonic CFBundleVersion=$BUILD_NUMBER (event=$EVENT_NAME, ref=$REF_NAME)"
+          PLISTS=$(find apps/hoist-desktop/src-tauri/gen/apple -name "Info.plist" -not -path "*/Pods/*" -not -path "*/build/*" | sort)
+          if [ -z "$PLISTS" ]; then
+            echo "[-] Error: No Info.plist found under apps/hoist-desktop/src-tauri/gen/apple"
+            exit 1
+          fi
+          while IFS= read -r PLIST; do
+            [ -n "$PLIST" ] || continue
+            if /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" >/dev/null 2>&1; then
+              /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
+            else
+              /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $BUILD_NUMBER" "$PLIST"
+            fi
+            echo "[+] Updated CFBundleVersion=$BUILD_NUMBER in $PLIST"
+          done <<< "$PLISTS"
+          while IFS= read -r PROJ_FILE; do
+            [ -n "$PROJ_FILE" ] || continue
+            sed -i '' -E "s/(CURRENT_PROJECT_VERSION[[:space:]]*=[[:space:]]*)[0-9]+;/\1${BUILD_NUMBER};/g" "$PROJ_FILE"
+            echo "[+] Updated CURRENT_PROJECT_VERSION=$BUILD_NUMBER in $PROJ_FILE"
+          done < <(find apps/hoist-desktop/src-tauri/gen/apple -name "project.pbxproj" -not -path "*/Pods/*")
+          while IFS= read -r PROJ_YML; do
+            [ -n "$PROJ_YML" ] || continue
+            sed -i '' -E "s/(CURRENT_PROJECT_VERSION:[[:space:]]*)[0-9\"']*/\1\"${BUILD_NUMBER}\"/g" "$PROJ_YML"
+            echo "[+] Updated CURRENT_PROJECT_VERSION=$BUILD_NUMBER in $PROJ_YML"
+          done < <(find apps/hoist-desktop/src-tauri/gen/apple -name "project.yml" -not -path "*/Pods/*")
+          echo "IOS_BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
 
       - name: Inject Designed App Icons into Xcode Asset Catalog
         run: |
+          set -euo pipefail
           echo "[*] Regenerating and injecting Pennant Social icons into Xcode Asset Catalog..."
           SRC_ICON="apps/hoist-desktop/src-tauri/icons/ios/AppIcon-512@2x.png"
-          IOS_ICONS_DIR="apps/hoist-desktop/src-tauri/icons/ios"
           if [ ! -f "$SRC_ICON" ]; then
             echo "[-] Error: Missing Pennant 1024x1024 iOS icon at $SRC_ICON"
             exit 1
           fi
-          npx @tauri-apps/cli icon "$SRC_ICON" --output apps/hoist-desktop/src-tauri/icons --ios-color "#070a0f"
-          APPICON_DIRS=$(find apps/hoist-desktop/src-tauri/gen/apple -type d -name "AppIcon.appiconset")
+          TMP_ICONS_DIR="$RUNNER_TEMP/tauri-generated-icons"
+          rm -rf "$TMP_ICONS_DIR"
+          mkdir -p "$TMP_ICONS_DIR"
+          npx @tauri-apps/cli icon "$SRC_ICON" --output "$TMP_ICONS_DIR" --ios-color "#070a0f"
+          APPICON_DIRS=$(find apps/hoist-desktop/src-tauri/gen/apple -type d -name "AppIcon.appiconset" | sort)
           if [ -z "$APPICON_DIRS" ]; then
             echo "[-] Error: Could not locate AppIcon.appiconset in apps/hoist-desktop/src-tauri/gen/apple"
             exit 1
           fi
-          for DIR in $APPICON_DIRS; do
-            cp "$IOS_ICONS_DIR"/*.png "$DIR/"
-            cmp -s "$SRC_ICON" "$DIR/AppIcon-512@2x.png"
+          COUNT=0
+          while IFS= read -r DIR; do
+            [ -n "$DIR" ] || continue
+            cp "$TMP_ICONS_DIR/ios"/*.png "$DIR/"
+            cp "$SRC_ICON" "$DIR/AppIcon-512@2x.png"
+            if ! cmp -s "$SRC_ICON" "$DIR/AppIcon-512@2x.png"; then
+              echo "[-] Error: AppIcon-512@2x.png mismatch in $DIR"
+              exit 1
+            fi
+            COUNT=$((COUNT + 1))
             echo "[+] Verified Pennant iOS AppIcon set in $DIR"
-          done
+          done <<< "$APPICON_DIRS"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "[-] Error: Zero AppIcon.appiconset directories updated"
+            exit 1
+          fi
 
       - name: Build and Package Signed IPA
         working-directory: apps/hoist-desktop
@@ -92,7 +152,103 @@ jobs:
           APPLE_API_KEY_PATH: ${{ env.APPLE_API_KEY_PATH }}
           APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          set -euo pipefail
           npx @tauri-apps/cli ios build --export-method app-store-connect
+
+      - name: Pre-Upload Verification (Fail-Closed)
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_BUILD_NUMBER: ${{ env.IOS_BUILD_NUMBER }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          echo "[*] Running fail-closed pre-upload checks..."
+
+          # 1. Verify AppIcon-512@2x.png is present and byte-identical in every AppIcon.appiconset
+          SRC_ICON="apps/hoist-desktop/src-tauri/icons/ios/AppIcon-512@2x.png"
+          if [ ! -f "$SRC_ICON" ]; then
+            echo "[-] Error: Missing source icon $SRC_ICON"
+            exit 1
+          fi
+          APPICON_DIRS=$(find apps/hoist-desktop/src-tauri/gen/apple -type d -name "AppIcon.appiconset" | sort)
+          if [ -z "$APPICON_DIRS" ]; then
+            echo "[-] Error: No AppIcon.appiconset directories found under apps/hoist-desktop/src-tauri/gen/apple"
+            exit 1
+          fi
+          ICON_SETS_VERIFIED=0
+          while IFS= read -r DIR; do
+            [ -n "$DIR" ] || continue
+            TARGET_ICON="$DIR/AppIcon-512@2x.png"
+            if [ ! -f "$TARGET_ICON" ]; then
+              echo "[-] Error: Missing AppIcon-512@2x.png in $DIR"
+              exit 1
+            fi
+            if ! cmp -s "$SRC_ICON" "$TARGET_ICON"; then
+              echo "[-] Error: AppIcon-512@2x.png in $DIR does not match $SRC_ICON"
+              exit 1
+            fi
+            ICON_SETS_VERIFIED=$((ICON_SETS_VERIFIED + 1))
+            echo "[+] Confirmed AppIcon-512@2x.png matches in $DIR"
+          done <<< "$APPICON_DIRS"
+          if [ "$ICON_SETS_VERIFIED" -eq 0 ]; then
+            echo "[-] Error: Verified zero AppIcon.appiconset directories"
+            exit 1
+          fi
+
+          # 2. Verify CFBundleVersion uses monotonic github.run_number
+          if ! printf '%s' "$EXPECTED_BUILD_NUMBER" | grep -Eq '^[1-9][0-9]*$'; then
+            echo "[-] Error: Invalid IOS_BUILD_NUMBER='$EXPECTED_BUILD_NUMBER'"
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && { [ "$REF_NAME" = "v0.4.0" ] || [ "$REF_NAME" = "main" ]; }; then
+            if [ "$EXPECTED_BUILD_NUMBER" != "$RUN_NUMBER" ]; then
+              echo "[-] Error: Dispatched on $REF_NAME requires CFBundleVersion=$RUN_NUMBER, got $EXPECTED_BUILD_NUMBER"
+              exit 1
+            fi
+          fi
+          PLISTS=$(find apps/hoist-desktop/src-tauri/gen/apple -name "Info.plist" -not -path "*/Pods/*" -not -path "*/build/*" | sort)
+          if [ -z "$PLISTS" ]; then
+            echo "[-] Error: No Info.plist found under apps/hoist-desktop/src-tauri/gen/apple"
+            exit 1
+          fi
+          while IFS= read -r PLIST; do
+            [ -n "$PLIST" ] || continue
+            ACTUAL_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" 2>/dev/null || true)
+            if [ "$ACTUAL_BUILD" != "$EXPECTED_BUILD_NUMBER" ]; then
+              echo "[-] Error: $PLIST has CFBundleVersion='$ACTUAL_BUILD', expected '$EXPECTED_BUILD_NUMBER'"
+              exit 1
+            fi
+            echo "[+] Confirmed CFBundleVersion=$ACTUAL_BUILD in $PLIST"
+          done <<< "$PLISTS"
+
+          # 3. Verify built IPA exists and embedded Info.plist matches monotonic CFBundleVersion
+          IPA_PATH=$(find apps/hoist-desktop/src-tauri/gen/apple/build -name "*.ipa" | head -n 1)
+          if [ -z "$IPA_PATH" ] || [ ! -f "$IPA_PATH" ]; then
+            echo "[-] Error: Could not locate built .ipa file in apps/hoist-desktop/src-tauri/gen/apple/build"
+            find apps/hoist-desktop/src-tauri/gen/apple -name "*.ipa"
+            exit 1
+          fi
+          IPA_PLIST_ENTRY=$(unzip -Z1 "$IPA_PATH" | grep -E '^Payload/[^/]+\.app/Info\.plist$' | head -n 1)
+          if [ -z "$IPA_PLIST_ENTRY" ]; then
+            echo "[-] Error: Could not locate Payload/*.app/Info.plist inside $IPA_PATH"
+            exit 1
+          fi
+          IPA_BUILD_VERSION=$(unzip -p "$IPA_PATH" "$IPA_PLIST_ENTRY" | plutil -extract CFBundleVersion raw -)
+          if [ "$IPA_BUILD_VERSION" != "$EXPECTED_BUILD_NUMBER" ]; then
+            echo "[-] Error: IPA $IPA_PLIST_ENTRY has CFBundleVersion='$IPA_BUILD_VERSION', expected '$EXPECTED_BUILD_NUMBER'"
+            exit 1
+          fi
+          echo "[+] Confirmed packaged IPA CFBundleVersion=$IPA_BUILD_VERSION ($IPA_PATH)"
+
+          # 4. Verify App Store Connect credentials exist before invoking altool
+          if [ -z "$APPLE_API_KEY_ID" ] || [ -z "$APPLE_API_ISSUER" ]; then
+            echo "[-] Error: APPLE_API_KEY_ID and APPLE_API_ISSUER secrets must be set."
+            exit 1
+          fi
+          echo "[+] All fail-closed pre-upload checks passed."
 
       - name: Upload IPA to TestFlight
         working-directory: apps/hoist-desktop
@@ -100,6 +256,7 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
+          set -euo pipefail
           IPA_PATH=$(find src-tauri/gen/apple/build -name "*.ipa" | head -n 1)
           if [ -z "$IPA_PATH" ]; then
             echo "[-] Error: Could not locate built .ipa file in src-tauri/gen/apple/build"
