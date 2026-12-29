@@ -38,9 +38,12 @@
   export let availableProfiles: Array<{ id: string; name: string; protocols: string[] }> = [];
   export let initialTargets: TargetProfile[] = [];
   export let stageMediaFn: ((file: File) => Promise<PreStagedMedia>) | null = null;
+  export let licenseTier = 'free';
+  export let licenseActive = true;
+  export let hostedRelayError = '';
 
   const dispatch = createEventDispatcher<{
-    broadcast: { payloads: any[]; scheduledFor?: string; sync_to_edge?: boolean };
+    broadcast: { payloads: any[]; scheduledFor?: string; sync_to_edge?: boolean; hosted_relay?: boolean; tier?: string | null };
     cancel: void;
     qrsync: DeviceSnapshot;
   }>();
@@ -86,6 +89,8 @@
           { profileId: 'default', protocol: 'matrix' },
         ],
     appendAttributionBadge: storedAttributionBadge(),
+    licenseTier,
+    licenseActive,
   });
 
   let snapshot: ComposerSnapshot = composer.getSnapshot();
@@ -93,9 +98,13 @@
     snapshot = snap;
   });
 
+  $: composer.setLicenseState(licenseTier, licenseActive);
+
   let baseInput = '';
   let showDrawer = false;
   let syncToEdge = true;
+  let hostedRelayWhenOffline = false;
+  let hostedRelayInlineError = '';
   let activeOverrideTarget: TargetProfile | null = null;
   let overrideText = '';
   let isDragging = false;
@@ -436,13 +445,35 @@
     composer.dismissAttribution();
   }
 
+  function handleHostedRelayToggle() {
+    hostedRelayInlineError = '';
+    composer.setHostedRelayWhenOffline(hostedRelayWhenOffline);
+    hostedRelayWhenOffline = composer.getHostedRelayWhenOffline();
+    if (hostedRelayWhenOffline === false && snapshot.hostedRelayAllowed === false) {
+      hostedRelayInlineError = 'Hosted relay requires Studio, Agency, Full Mast, or Fleet relay auth.';
+    }
+  }
+
   function handleBroadcast() {
     if (!snapshot.isSubmittable) return;
+    hostedRelayInlineError = '';
+    if (hostedRelayWhenOffline) {
+      if (!snapshot.hostedRelayAllowed) {
+        hostedRelayInlineError = 'Hosted relay requires Studio, Agency, Full Mast, or Fleet relay auth.';
+        return;
+      }
+      if (!snapshot.scheduledFor) {
+        hostedRelayInlineError = 'Hosted relay needs a scheduled dispatch time.';
+        return;
+      }
+    }
     const payloads = composer.getBroadcastPayloads();
     dispatch('broadcast', {
       payloads,
       scheduledFor: snapshot.scheduledFor,
       sync_to_edge: syncToEdge && Boolean(snapshot.scheduledFor),
+      hosted_relay: snapshot.hostedRelayWhenOffline && Boolean(snapshot.scheduledFor),
+      tier: snapshot.hostedRelayTier,
     });
   }
 
@@ -560,6 +591,22 @@
             <span>Unattended Edge Sync: Cloudflare Relay keeps future jobs queued while this laptop sleeps</span>
           </label>
         </div>
+
+        {#if snapshot.hostedRelayAllowed}
+          <div class="drawer-field toggle-field" id="hosted-relay-gate">
+            <label class="toggle-label hosted-relay-toggle">
+              <input
+                type="checkbox"
+                bind:checked={hostedRelayWhenOffline}
+                on:change={handleHostedRelayToggle}
+              />
+              <span>Send via hosted relay when offline</span>
+            </label>
+          </div>
+        {/if}
+        {#if hostedRelayInlineError || hostedRelayError}
+          <p class="hosted-relay-error" id="hosted-relay-error" role="alert">{hostedRelayInlineError || hostedRelayError}</p>
+        {/if}
 
         <div class="drawer-field toggle-field">
           <label class="toggle-label">
@@ -916,8 +963,18 @@
     align-items: center;
     gap: 8px;
     font-size: 12px;
-    color: #cbd5e1;
+    color: var(--text-main, #cbd5e1);
     cursor: pointer;
+  }
+
+  .hosted-relay-toggle input {
+    accent-color: var(--signal-green, #2cee88);
+  }
+
+  .hosted-relay-error {
+    margin: 0;
+    font-size: 12px;
+    color: var(--accent-orange, #e0562d);
   }
 
   .override-panel {

@@ -1019,6 +1019,9 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
     .schedule-mode-toggle { display: flex; background: #090a0d; border: 1px solid #222733; border-radius: 2px; padding: 2px; gap: 2px; }
     .schedule-mode-btn { background: transparent; border: none; color: var(--text-muted); font-family: var(--font-col-header); font-size: 9.5px; font-weight: 700; padding: 3px 8px; border-radius: 2px; cursor: pointer; }
     .schedule-mode-btn.active { background: #202633; color: var(--text-header-pop); }
+    .hosted-relay-label { display: flex; align-items: center; gap: 6px; font-family: var(--font-col-header); font-size: 10px; color: var(--text-main); cursor: pointer; }
+    .hosted-relay-label input { cursor: pointer; accent-color: var(--signal-green); }
+    .hosted-relay-error { font-family: var(--font-col-header); font-size: 11px; color: var(--accent-orange); }
 
     .telemetry-row { display: flex; justify-content: space-between; align-items: center; font-family: var(--font-col-header); font-size: 10.5px; }
     .counters-tray { display: flex; gap: 6px; }
@@ -2451,6 +2454,12 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
                 <span>Edge Relay Sync (24/7 autonomous dispatch)</span>
               </label>
             </div>
+
+            <label class="hosted-relay-label" id="hosted-relay-gate" hidden>
+              <input type="checkbox" id="toggle-hosted-relay" />
+              <span>Send via hosted relay when offline</span>
+            </label>
+            <div id="hosted-relay-error" class="hosted-relay-error" role="alert" hidden></div>
 
             <!-- Schedule Timing Drawer (hidden in Now mode) -->
             <div id="sched-picker-tray" style="display: none; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px dashed #1e2634;">
@@ -3991,6 +4000,11 @@ function pennantQrSvg(payload) {
     if (previewFilename) previewFilename.innerText = '';
     const previewFilesize = document.getElementById('media-preview-filesize');
     if (previewFilesize) previewFilesize.innerText = '';
+    const hostedError = document.getElementById('hosted-relay-error');
+    if (hostedError) {
+      hostedError.hidden = true;
+      hostedError.textContent = '';
+    }
   };
 
   window.openComposer = function() {
@@ -4066,8 +4080,15 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
 
       const schedInput = document.getElementById('composer-schedule-time');
       const edgeToggle = document.getElementById('toggle-edge-sync');
+      const hostedToggle = document.getElementById('toggle-hosted-relay');
+      const hostedError = document.getElementById('hosted-relay-error');
       const schedVal = schedInput ? schedInput.value : '';
       const isEdgeSync = edgeToggle ? edgeToggle.checked : false;
+      const wantsHostedRelay = Boolean(hostedToggle && hostedToggle.checked);
+      if (hostedError) {
+        hostedError.hidden = true;
+        hostedError.textContent = '';
+      }
 
       const payload = {
           account: pennantSelectedAccountId(),
@@ -4085,6 +4106,27 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
 
       if (schedVal && isEdgeSync) {
         payload.sync_to_edge = true;
+      }
+
+      if (wantsHostedRelay) {
+        const gate = window.pennantHostedRelayGate ? window.pennantHostedRelayGate() : { allowed: false, reason: 'Hosted relay auth is missing. Studio, Agency, Full Mast, or Fleet relay auth is required.' };
+        if (!gate.allowed) {
+          if (hostedError) {
+            hostedError.hidden = false;
+            hostedError.textContent = gate.reason;
+          }
+          return;
+        }
+        if (!schedVal) {
+          if (hostedError) {
+            hostedError.hidden = false;
+            hostedError.textContent = 'Hosted relay needs a scheduled dispatch time.';
+          }
+          return;
+        }
+        payload.hosted_relay = true;
+        payload.tier = gate.tier;
+        payload.relayExpiresAt = gate.expiresAt || '';
       }
 
       const includeAttribution = loadAppendAttributionBadge() && !window.pennantAttributionDismissed;
@@ -4114,11 +4156,23 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
               window.hydrateAllDeckStreams();
             }
           } else {
-            const err = await res.json();
-            alert('Failed to enqueue transmission: ' + (err.error || res.statusText));
+            const err = await res.json().catch(() => ({ error: res.statusText }));
+            const message = err.error || res.statusText || 'Hosted relay schedule failed.';
+            if (wantsHostedRelay && hostedError) {
+              hostedError.hidden = false;
+              hostedError.textContent = message;
+            } else {
+              alert('Failed to enqueue transmission: ' + message);
+            }
           }
         } catch (e) {
-          alert('Transmission error: ' + e.message);
+          const message = wantsHostedRelay ? 'Hosted relay is unreachable.' : ('Transmission error: ' + e.message);
+          if (wantsHostedRelay && hostedError) {
+            hostedError.hidden = false;
+            hostedError.textContent = message;
+          } else {
+            alert(message);
+          }
         }
       });
 
@@ -4293,13 +4347,17 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
 
     var blob = text.toLowerCase();
     var tier = 'free';
+    var fleetAt = blob.indexOf('pennant-fleet');
+    var fullMastAt = blob.indexOf('pennant-full-mast');
     var agencyAt = blob.indexOf('pennant-agency');
     var studioAt = blob.indexOf('pennant-studio');
     var baselineAt = blob.indexOf('baseline');
-    if (agencyAt >= 0) tier = 'pennant-agency';
+    if (fleetAt >= 0) tier = 'pennant-fleet';
+    else if (fullMastAt >= 0) tier = 'pennant-full-mast';
+    else if (agencyAt >= 0) tier = 'pennant-agency';
     else if (studioAt >= 0) tier = 'pennant-studio';
 
-    var recognized = tier === 'pennant-studio' || tier === 'pennant-agency' || baselineAt >= 0;
+    var recognized = tier === 'pennant-studio' || tier === 'pennant-agency' || tier === 'pennant-full-mast' || tier === 'pennant-fleet' || baselineAt >= 0;
     if (!recognized) {
       return {
         ok: false,
@@ -4315,6 +4373,8 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
     var tierLabel = 'Free';
     if (tier === 'pennant-studio') tierLabel = 'Studio';
     if (tier === 'pennant-agency') tierLabel = 'Agency 5-Seat';
+    if (tier === 'pennant-full-mast') tierLabel = 'Full Mast';
+    if (tier === 'pennant-fleet') tierLabel = 'Fleet';
 
     var stamp = '';
     var withMillis = text.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\d\d\dZ/);
@@ -4348,6 +4408,50 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
     };
   }
   /* pennant-license-end */
+
+  function pennantHostedRelayTier(tier) {
+    var raw = String(tier || '').trim().toLowerCase();
+    if (raw === 'studio' || raw === 'pennant-studio') return 'pennant-studio';
+    if (raw === 'agency' || raw === 'pennant-agency') return 'pennant-agency';
+    if (raw === 'full-mast' || raw === 'full mast' || raw === 'pennant-full-mast') return 'pennant-full-mast';
+    if (raw === 'fleet' || raw === 'pennant-fleet') return 'pennant-fleet';
+    return '';
+  }
+
+  window.pennantHostedRelayGate = function() {
+    var tier = '';
+    var expiresAt = '';
+    try {
+      tier = (localStorage.getItem('pennant_license_tier') || '').trim().toLowerCase();
+      expiresAt = localStorage.getItem('pennant_license_expires') || '';
+    } catch (storageError) {
+      return { allowed: false, tier: '', expiresAt: '', reason: 'Hosted relay auth is missing. Studio, Agency, Full Mast, or Fleet relay auth is required.' };
+    }
+    var canonical = pennantHostedRelayTier(tier);
+    if (!canonical) {
+      return { allowed: false, tier: '', expiresAt: expiresAt, reason: 'Hosted relay requires Studio, Agency, Full Mast, or Fleet relay auth.' };
+    }
+    if (expiresAt) {
+      var expiryMs = Date.parse(expiresAt.length === 10 ? expiresAt + 'T23:59:59.000Z' : expiresAt);
+      if (!Number.isFinite(expiryMs) || expiryMs <= Date.now()) {
+        return { allowed: false, tier: canonical, expiresAt: expiresAt, reason: 'Hosted relay auth is expired.' };
+      }
+    }
+    return { allowed: true, tier: canonical, expiresAt: expiresAt, reason: '' };
+  };
+
+  window.refreshHostedRelayGate = function() {
+    var gateEl = document.getElementById('hosted-relay-gate');
+    var toggle = document.getElementById('toggle-hosted-relay');
+    var errorEl = document.getElementById('hosted-relay-error');
+    var gate = window.pennantHostedRelayGate();
+    if (gateEl) gateEl.hidden = !gate.allowed;
+    if (toggle && !gate.allowed) toggle.checked = false;
+    if (errorEl && gate.allowed) {
+      errorEl.hidden = true;
+      errorEl.textContent = '';
+    }
+  };
 
   var quickStartMemoryDismissed = false;
 
@@ -4408,18 +4512,20 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
         note.textContent = '';
       }
     }
-    if (!persist || !view.ok) return;
-    try {
-      var stored = String(raw || '').trim();
-      localStorage.setItem('pennant_license_key', stored);
-      localStorage.setItem('pennant_license_tier', view.tier);
-      localStorage.setItem('pennant_license_expires', view.expiresAt || '');
-    } catch (storageError) {
-      if (note) {
-        note.style.display = 'block';
-        note.textContent = 'This browser blocked local storage. The badge above is for this view only.';
+    if (persist && view.ok) {
+      try {
+        var stored = String(raw || '').trim();
+        localStorage.setItem('pennant_license_key', stored);
+        localStorage.setItem('pennant_license_tier', view.tier);
+        localStorage.setItem('pennant_license_expires', view.expiresAt || '');
+      } catch (storageError) {
+        if (note) {
+          note.style.display = 'block';
+          note.textContent = 'This browser blocked local storage. The badge above is for this view only.';
+        }
       }
     }
+    if (typeof window.refreshHostedRelayGate === 'function') window.refreshHostedRelayGate();
   }
 
   function renderAccounts() {

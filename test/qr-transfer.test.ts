@@ -191,9 +191,15 @@ async function run(): Promise<void> {
   assert.strictEqual(imported.profiles.length, 1);
   assert.strictEqual(target.hasProfile('keep-me'), false);
   assert.strictEqual(target.getInternalCredentials('brand-alpha')?.mastodon?.token, 'secret-masto-token-alpha');
+  assert.strictEqual(target.getInternalCredentials('brand-alpha')?.mastodon?.instance, 'https://mastodon.social');
   assert.strictEqual(target.getInternalCredentials('brand-alpha')?.atproto?.password, 'secret-app-password');
   assert.strictEqual(target.getInternalCredentials('brand-alpha')?.nostr?.nsec?.startsWith('nsec1'), true);
   assert.strictEqual(target.getInternalCredentials('brand-alpha')?.matrix?.token, 'secret-matrix-token');
+  assert.strictEqual(target.getInternalCredentials('brand-alpha')?.matrix?.homeserver, 'https://matrix.org');
+  assert.strictEqual(target.getInternalCredentials('brand-alpha')?.matrix?.roomId, '!room:matrix.org');
+  assert.strictEqual(packed.includes('https://mastodon.social'), false);
+  assert.strictEqual(packed.includes('!room:matrix.org'), false);
+  assert.strictEqual(packed.includes('secret-matrix-token'), false);
   assert.deepStrictEqual(target.getColumnLayout().map((column) => column.id), ['bsky_pub', 'nostr_relay']);
   assert.strictEqual(target.getDeploymentMode(), 'local');
   assert.strictEqual(JSON.stringify(target.listPublicProfiles()).includes('secret-masto-token-alpha'), false);
@@ -204,8 +210,15 @@ async function run(): Promise<void> {
   const composer = fs.readFileSync(path.join(ROOT, 'apps/hoist-web/src/components/composer/Composer.svelte'), 'utf8');
   const pkg = fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8');
   assert.ok(pkg.includes('node test/qr-transfer.test.ts'));
+  assert.strictEqual(transferSource.includes('console.log'), false);
+  assert.strictEqual(transferSource.includes('console.info'), false);
+  assert.strictEqual(transferSource.includes('console.debug'), false);
   for (const html of [hoist, dist]) {
     const modal = sliceBetween(html, '<!-- qr-sync-start -->', '<!-- qr-sync-end -->');
+    const qrBuild = sliceBetween(html, 'function qrProfilesFromDeck()', 'function qrCurrentSnapshot()');
+    assert.ok(qrBuild.includes('acct.instanceUrl'));
+    assert.ok(qrBuild.includes('acct.roomId'));
+    assert.strictEqual(qrBuild.includes('console.log'), false);
     assert.ok(modal.includes('Sync Device via QR'));
     assert.ok(modal.includes(QR_TRANSFER_ALG));
     assert.ok(modal.includes(QR_TRANSFER_KDF));
@@ -236,6 +249,13 @@ async function run(): Promise<void> {
   assert.ok(svg.includes('M4 18h7v1h-7z'));
   assert.strictEqual(svg.includes('http'), false);
   assert.strictEqual(svg.includes('PENNANT'), false);
+  const sealedSvg = renderPairingQrSvg(packed);
+  assert.strictEqual(sealedSvg.includes('secret-masto-token-alpha'), false);
+  assert.strictEqual(sealedSvg.includes('secret-app-password'), false);
+  assert.strictEqual(sealedSvg.includes('secret-matrix-token'), false);
+  assert.strictEqual(sealedSvg.includes('nsec1example'), false);
+  assert.strictEqual(sealedSvg.includes('https://mastodon.social'), false);
+  assert.strictEqual(sealedSvg.includes('!room:matrix.org'), false);
   assert.throws(() => renderPairingQrSvg(''), (err: unknown) => {
     assert.ok(err instanceof QrTransferError);
     return true;

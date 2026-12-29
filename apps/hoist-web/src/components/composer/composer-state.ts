@@ -28,6 +28,27 @@ import { countGraphemes } from '../../../../../packages/core/src/text/grapheme.t
 
 export { countGraphemes };
 
+const HOSTED_RELAY_TIER_ALIASES: Record<string, string> = {
+  studio: 'pennant-studio',
+  'pennant-studio': 'pennant-studio',
+  agency: 'pennant-agency',
+  'pennant-agency': 'pennant-agency',
+  'full-mast': 'pennant-full-mast',
+  'full mast': 'pennant-full-mast',
+  'pennant-full-mast': 'pennant-full-mast',
+  fleet: 'pennant-fleet',
+  'pennant-fleet': 'pennant-fleet',
+};
+
+export function canonicalHostedRelayTier(tier: string | undefined | null): string | null {
+  const raw = String(tier || '').trim().toLowerCase();
+  return HOSTED_RELAY_TIER_ALIASES[raw] || null;
+}
+
+export function hostedRelayTierAllowed(tier: string | undefined | null): boolean {
+  return canonicalHostedRelayTier(tier) !== null;
+}
+
 export type TargetProtocol = 'bluesky' | 'mastodon' | 'nostr' | 'matrix' | 'x';
 
 export interface TargetProfile {
@@ -107,6 +128,9 @@ export interface ComposerSnapshot {
   contentWarning: string;
   scheduledFor?: string;
   syncToEdge: boolean;
+  hostedRelayWhenOffline: boolean;
+  hostedRelayAllowed: boolean;
+  hostedRelayTier: string | null;
   validations: TargetValidation[];
   isSubmittable: boolean;
   appendAttributionBadge: boolean;
@@ -338,6 +362,9 @@ export class ComposerStateMachine {
   private contentWarning = '';
   private scheduledFor?: string;
   private syncToEdge = true;
+  private hostedRelayWhenOffline = false;
+  private licenseTier = 'free';
+  private licenseActive = true;
   private appendAttributionBadge = true;
   private attributionDismissed = false;
   private listeners: Array<(snapshot: ComposerSnapshot) => void> = [];
@@ -347,11 +374,15 @@ export class ComposerStateMachine {
     media?: PreStagedMedia[];
     targets?: TargetProfile[];
     appendAttributionBadge?: boolean;
+    licenseTier?: string;
+    licenseActive?: boolean;
   }) {
     if (initial?.baseText) this.baseText = initial.baseText;
     if (initial?.media) this.media = [...initial.media];
     if (initial?.targets) this.targets = [...initial.targets];
     if (initial?.appendAttributionBadge === false) this.appendAttributionBadge = false;
+    if (initial?.licenseTier) this.licenseTier = initial.licenseTier;
+    if (initial?.licenseActive === false) this.licenseActive = false;
   }
 
   public subscribe(listener: (snapshot: ComposerSnapshot) => void): () => void {
@@ -481,6 +512,26 @@ export class ComposerStateMachine {
     return this.syncToEdge;
   }
 
+  public setLicenseState(tier: string, active = true): void {
+    this.licenseTier = String(tier || 'free').trim().toLowerCase() || 'free';
+    this.licenseActive = active !== false;
+    if (!this.isHostedRelayAllowed()) this.hostedRelayWhenOffline = false;
+    this.notify();
+  }
+
+  public isHostedRelayAllowed(): boolean {
+    return this.licenseActive && hostedRelayTierAllowed(this.licenseTier);
+  }
+
+  public setHostedRelayWhenOffline(enabled: boolean): void {
+    this.hostedRelayWhenOffline = Boolean(enabled) && this.isHostedRelayAllowed();
+    this.notify();
+  }
+
+  public getHostedRelayWhenOffline(): boolean {
+    return this.hostedRelayWhenOffline && this.isHostedRelayAllowed();
+  }
+
   public isAppendAttributionBadgeEnabled(): boolean {
     return this.appendAttributionBadge;
   }
@@ -569,6 +620,9 @@ export class ComposerStateMachine {
     posts: ThreadPost[];
     media: PreStagedMedia[];
     scheduledFor?: string;
+    sync_to_edge: boolean;
+    hosted_relay: boolean;
+    tier: string | null;
   }> {
     const payloads = [];
 
@@ -601,6 +655,8 @@ export class ComposerStateMachine {
         media: this.media,
         scheduledFor: this.scheduledFor,
         sync_to_edge: this.syncToEdge && Boolean(this.scheduledFor),
+        hosted_relay: this.getHostedRelayWhenOffline() && Boolean(this.scheduledFor),
+        tier: canonicalHostedRelayTier(this.licenseTier),
       });
     }
 
@@ -621,6 +677,9 @@ export class ComposerStateMachine {
       contentWarning: this.contentWarning,
       scheduledFor: this.scheduledFor,
       syncToEdge: this.syncToEdge,
+      hostedRelayWhenOffline: this.getHostedRelayWhenOffline(),
+      hostedRelayAllowed: this.isHostedRelayAllowed(),
+      hostedRelayTier: canonicalHostedRelayTier(this.licenseTier),
       validations,
       isSubmittable,
       appendAttributionBadge: this.appendAttributionBadge,

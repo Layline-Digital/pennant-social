@@ -35,9 +35,11 @@ import {
 } from './packages/core/src/fleet/fleet-command.ts';
 import {
   syncJobToEdge,
+  syncJobToHostedRelay,
   reconcileEdgeJob,
   ensureBroadcastQueueEdgeSchema,
   DEFAULT_RELAY_URL,
+  HostedRelayError,
 } from './packages/core/src/scheduler/edge-bridge.ts';
 
 
@@ -1087,6 +1089,7 @@ const server = http.createServer((req, res) => {
       });
       req.on('end', () => {
         if (bodyTooLarge) return;
+        void (async () => {
         try {
           const payload = JSON.parse(body);
           const entries = Array.isArray(payload) ? payload : [payload];
@@ -1096,6 +1099,7 @@ const server = http.createServer((req, res) => {
           `);
 
           let count = 0;
+          const hostedJobs = [];
           for (const item of entries) {
             if (!item.message) continue;
               const submittedAccount = typeof item.account === 'string' ? item.account.trim() : '';
@@ -1118,21 +1122,52 @@ const server = http.createServer((req, res) => {
               );
             count++;
 
+            const queueId = Number(info.lastInsertRowid);
+            if (item.hosted_relay || item.hostedRelay || item.sendViaHostedRelay) {
+              hostedJobs.push({ id: queueId, item });
+              continue;
+            }
+
             const relayUrl = process.env.PENNANT_RELAY_URL || (process.env.RELAY_AUTH_SECRET ? DEFAULT_RELAY_URL : undefined);
             const authSecret = process.env.RELAY_AUTH_SECRET;
             const isFuture = new Date(item.scheduled_at).getTime() > Date.now();
 
             if ((item.sync_to_edge || item.syncToEdge) && isFuture && relayUrl && authSecret) {
-              syncJobToEdge(Number(info.lastInsertRowid), {
+              syncJobToEdge(queueId, {
                 db,
                 sessionVault: globalSessionVault,
                 relayUrl,
                 authSecret,
               }).then((edgeId) => {
-                console.log(`[EDGE RELAY] Post #${info.lastInsertRowid} synced immediately to edge (ID: ${edgeId})`);
+                console.log(`[EDGE RELAY] Post #${queueId} synced immediately to edge (ID: ${edgeId})`);
               }).catch((e) => {
-                console.warn(`[EDGE RELAY] Immediate edge sync failed for post #${info.lastInsertRowid}:`, e.message);
+                console.warn(`[EDGE RELAY] Immediate edge sync failed for post #${queueId}:`, e.message);
               });
+            }
+          }
+
+          for (const job of hostedJobs) {
+            try {
+              await syncJobToHostedRelay(job.id, {
+                db,
+                sessionVault: globalSessionVault,
+                tier: job.item.tier,
+                expiresAt: job.item.relayExpiresAt || job.item.expiresAt,
+                authSecret: process.env.RELAY_AUTH_SECRET || process.env.PENNANT_HOSTED_SESSION,
+              });
+            } catch (hostedErr) {
+              const message = hostedErr instanceof Error ? hostedErr.message : 'Hosted relay schedule failed.';
+              const marked = applyQueueStatus(job.id, 'pending', 'failed', ', last_error = ?', [message]);
+              if (!marked.ok) {
+                try {
+                  db.prepare("UPDATE broadcast_queue SET status = 'failed', last_error = ? WHERE id = ?").run(message, job.id);
+                } catch {}
+              }
+              const code = hostedErr instanceof HostedRelayError ? hostedErr.code : 'rejected';
+              const status = code === 'auth-missing' || code === 'auth-expired' ? 401 : code === 'tier-denied' ? 403 : code === 'unreachable' ? 502 : 400;
+              res.writeHead(status, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: message, status: 'FAILED' }));
+              return;
             }
           }
 
@@ -1142,6 +1177,7 @@ const server = http.createServer((req, res) => {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: e.message }));
         }
+        })();
       });
       return;
     }
