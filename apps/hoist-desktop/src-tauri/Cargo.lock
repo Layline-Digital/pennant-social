@@ -151,7 +151,7 @@ dependencies = [
 [[package]]
 name = "bosun-core"
 version = "0.1.0"
-source = "git+https://github.com/Bosun-PKM-Tools/marlinspike.git?rev=6d0059ee54c65880879286b1bc14d9caa33ad6a9#6d0059ee54c65880879286b1bc14d9caa33ad6a9"
+source = "git+https://github.com/Bosun-PKM-Tools/marlinspike.git?rev=e230a58b9c4d1c048f5ccd0ec1e65654cd572037#e230a58b9c4d1c048f5ccd0ec1e65654cd572037"
 dependencies = [
  "ed25519-dalek",
  "serde",
