@@ -36,7 +36,7 @@ function Get-PennantAttributionLine {
     param([string]$Protocol)
     switch ($Protocol) {
         "bluesky" { return "via @pennant.laylinedigital.com by Alan Woodyard" }
-        "mastodon" { return "via @pennant@social.pennant.laylinedigital.com by Alan Woodyard" }
+        "mastodon" { return "via @pennant@pennant-social.laylinedigital.com by Alan Woodyard" }
         "nostr" { return "via nostr:npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m by Alan Woodyard" }
         "matrix" { return "via @pennant:laylinedigital.com by Alan Woodyard" }
         default { return "via @Pennant by Alan Woodyard" }
@@ -52,9 +52,10 @@ function Test-IsPennantAccount {
 function Add-PennantAttribution {
     param(
         [string]$Body,
-        [string]$Protocol
+        [string]$Protocol,
+        [string]$AccountName = $Account
     )
-    if (-not (Test-IsPennantAccount -AccountName $Account)) { return $Body }
+    if (-not (Test-IsPennantAccount -AccountName $AccountName)) { return $Body }
     $line = Get-PennantAttributionLine -Protocol $Protocol
     if (-not $Body) { return $line }
     if ($Body.EndsWith($line)) { return $Body }
@@ -218,7 +219,9 @@ if ($targetList.Contains("mastodon")) {
         if ($Url -and (-not $fullStatus.Contains($Url))) {
             $fullStatus = "$fullStatus`n`n$Url"
         }
-        $fullStatus = Add-PennantAttribution -Body $fullStatus -Protocol "mastodon"
+        if ($Account.Trim().ToLower() -eq "pennant") {
+            $fullStatus = Add-PennantAttribution -Body $fullStatus -Protocol "mastodon" -AccountName $Account
+        }
         if ($DryRun) {
             Write-Host "    [DRY-RUN] Target: $instance/api/v1/statuses" -ForegroundColor Gray
             Write-Host "    [DRY-RUN] Status: $fullStatus" -ForegroundColor Gray
@@ -264,7 +267,10 @@ if ($targetList.Contains("bluesky")) {
         Write-Warning "[-] Missing BSKY_PASS_$uAcct in .env.broadcaster. Skipping Bluesky."
     } else {
         $pdsUrl = "https://bsky.social"
-        $bskyText = Add-PennantAttribution -Body $Message -Protocol "bluesky"
+        $bskyText = $Message
+        if ($Account.Trim().ToLower() -eq "pennant") {
+            $bskyText = Add-PennantAttribution -Body $Message -Protocol "bluesky" -AccountName $Account
+        }
         if ($DryRun) {
             Write-Host "    [DRY-RUN] Handle: $bskyHandle" -ForegroundColor Gray
             Write-Host "    [DRY-RUN] Record Text: $bskyText" -ForegroundColor Gray
@@ -319,7 +325,7 @@ if ($targetList.Contains("nostr")) {
             if ($Url) {
                 $nodeArgs += @("--url", $Url)
             }
-            if (-not (Test-IsPennantAccount -AccountName $Account)) {
+            if ($Account.Trim().ToLower() -ne "pennant") {
                 $nodeArgs += "--no-attribution"
             }
             if ($DryRun) {
@@ -361,7 +367,9 @@ if ($targetList.Contains("matrix")) {
     if ($Url -and (-not $statusMsg.Contains($Url))) {
         $statusMsg = "$statusMsg`n`n$Url"
     }
-    $statusMsg = Add-PennantAttribution -Body $statusMsg -Protocol "matrix"
+    if ($Account.Trim().ToLower() -eq "pennant") {
+        $statusMsg = Add-PennantAttribution -Body $statusMsg -Protocol "matrix" -AccountName $Account
+    }
     $formattedBody = ConvertTo-MatrixAttributionHtml -Text $statusMsg
 
     if ($DryRun) {
