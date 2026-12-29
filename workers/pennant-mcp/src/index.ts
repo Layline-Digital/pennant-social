@@ -18,7 +18,7 @@ import {
   type McpPlan,
 } from './guardrails.ts';
 import { verifySupporterToken } from './ed25519.ts';
-import { renderLlmsTxt, renderMcpJson, renderShowpiece } from './html-showpiece.ts';
+import { formatMonthlyUsageCard, renderLlmsTxt, renderMcpJson, renderShowpiece } from './html-showpiece.ts';
 import { sanitizeCachedStartHereBody, toolsForHandle } from './tenant-zero-tools.ts';
 import { billingFromStripe, executeReap, verifyStripeSignature, type BillingRecord } from './reaper.ts';
 
@@ -28,6 +28,7 @@ export interface EdgeKv {
   get(key: string): Promise<string | null>;
   put(key: string, value: string): Promise<void>;
   delete?(key: string): Promise<void>;
+  list?(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<{ keys: { name: string }[] }>;
 }
 
 export interface EdgeCache {
@@ -65,6 +66,7 @@ export interface McpEnv {
   MACAROON_SECRET?: string;
   TURNSTILE_SECRET?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  UNSUBSCRIBE_SECRET?: string;
   CLOUDFLARE_API_TOKEN?: string;
   CLOUDFLARE_ZONE_ID?: string;
   RESEND_API_KEY?: string;
@@ -235,8 +237,50 @@ async function authed(request: Request, env: McpEnv, handle: string): Promise<bo
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const WELCOME_EMAIL_SUBJECT = 'Your Pennant MCP node is ready';
+const DAY3_EMAIL_SUBJECT = 'Connect your first source and test a live query';
+const DAY8_EMAIL_SUBJECT = 'Flat pricing with zero per-query token bills';
+const DAY3_MS = 72 * 60 * 60 * 1000;
+const DAY8_MS = 192 * 60 * 60 * 1000;
+const DRIP_BATCH_LIMIT = 20;
+const DRIP_INDEX_KEY = 'drips:index';
+const ACTIVE_TENANTS_KEY = 'tenants:active';
 
-function welcomeEmailText(): string {
+export interface DripRecord {
+  email: string;
+  subscribedAt: string;
+  day3SentAt: string | null;
+  day8SentAt: string | null;
+  unsubscribed: boolean;
+}
+
+export function dripKeyFor(email: string): string {
+  const digest = crypto.createHash('sha256').update(email.trim().toLowerCase(), 'utf8').digest('hex');
+  return `drip:${digest}`;
+}
+
+function unsubscribeSecret(env: McpEnv): string {
+  return env.UNSUBSCRIBE_SECRET || env.MACAROON_SECRET || env.INGEST_BEARER || '';
+}
+
+export function signUnsubscribe(email: string, secret: string): string {
+  return crypto.createHmac('sha256', secret).update(email.trim().toLowerCase(), 'utf8').digest('hex');
+}
+
+export function verifyUnsubscribe(email: string, sig: string, secret: string): boolean {
+  if (!secret || !sig || !/^[0-9a-f]{64}$/i.test(sig)) return false;
+  const expected = signUnsubscribe(email, secret);
+  return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sig.toLowerCase(), 'hex'));
+}
+
+export function unsubscribeUrl(origin: string, email: string, secret: string): string {
+  const normalized = email.trim().toLowerCase();
+  const base = origin.replace(/\/+$/, '');
+  if (!secret) return `${base}/api/unsubscribe?email=${encodeURIComponent(normalized)}`;
+  const sig = signUnsubscribe(normalized, secret);
+  return `${base}/api/unsubscribe?email=${encodeURIComponent(normalized)}&sig=${sig}`;
+}
+
+function welcomeEmailText(unsubLink: string): string {
   return [
     'Your Pennant MCP node is ready.',
     '',
@@ -248,14 +292,45 @@ function welcomeEmailText(): string {
     '',
     'Step 3: Copy your read-only endpoint URL into Claude, Cursor, or any MCP-compatible client.',
     '',
-    'Author: Alan Woodyard',
+    `Unsubscribe: ${unsubLink}`,
+    'Layline Digital',
   ].join('\n');
 }
 
-async function sendWelcomeEmail(env: McpEnv, email: string): Promise<boolean> {
+function day3EmailText(unsubLink: string): string {
+  return [
+    'Connect a public source or Pennant Hoist and test a live query on your Pennant MCP node.',
+    '',
+    'Open https://pennant.laylinedigital.com/mcp/#onboard and add a public source such as RSS, Substack, Bluesky, Mastodon, Nostr, GitHub, or Markdown. If you already use Pennant Hoist on your workstation, push notes straight to your node with your ingest token.',
+    '',
+    'After syncing, run start_here and search in the tool tester to check returned excerpts and offsets in real time.',
+    '',
+    `Unsubscribe: ${unsubLink}`,
+    'Layline Digital',
+  ].join('\n');
+}
+
+function day8EmailText(unsubLink: string): string {
+  return [
+    'Pennant MCP uses flat pricing with zero per-query token bills.',
+    '',
+    'Search, teasers, and ingestion run on SQLite FTS5 with zero server-side LLM calls. Plans are predictable every month:',
+    '- Solo $9/mo',
+    '- Network $24/mo',
+    '- Full Mast $12/mo',
+    '- Fleet $29/mo',
+    '',
+    'Pick a plan at https://pennant.laylinedigital.com/mcp/#pricing',
+    '',
+    `Unsubscribe: ${unsubLink}`,
+    'Layline Digital',
+  ].join('\n');
+}
+
+async function sendResendEmail(env: McpEnv, email: string, subject: string, text: string, label: string): Promise<boolean> {
   const apiKey = env.RESEND_API_KEY;
   if (!apiKey) {
-    console.log('[waitlist] RESEND_API_KEY unset; welcome email skipped');
+    console.log(`[${label}] RESEND_API_KEY unset; email skipped`);
     return false;
   }
 
@@ -270,19 +345,66 @@ async function sendWelcomeEmail(env: McpEnv, email: string): Promise<boolean> {
       body: JSON.stringify({
         from: env.WELCOME_EMAIL_FROM || 'Pennant MCP <hello@laylinedigital.com>',
         to: [email],
-        subject: WELCOME_EMAIL_SUBJECT,
-        text: welcomeEmailText(),
+        subject,
+        text,
       }),
     });
     if (!response.ok) {
-      console.log(`[waitlist] Resend welcome email failed with status ${response.status}`);
+      console.log(`[${label}] Resend email failed with status ${response.status}`);
       return false;
     }
     return true;
   } catch {
-    console.log('[waitlist] Resend welcome email failed');
+    console.log(`[${label}] Resend email failed`);
     return false;
   }
+}
+
+async function sendWelcomeEmail(env: McpEnv, email: string, origin = 'https://mcp.laylinedigital.com'): Promise<boolean> {
+  const unsubLink = unsubscribeUrl(origin, email, unsubscribeSecret(env));
+  return sendResendEmail(env, email, WELCOME_EMAIL_SUBJECT, welcomeEmailText(unsubLink), 'waitlist');
+}
+
+async function rememberDripKey(env: McpEnv, key: string): Promise<void> {
+  const raw = await env.MCP_EDGE_QUOTA.get(DRIP_INDEX_KEY);
+  const list = raw ? JSON.parse(raw) as string[] : [];
+  if (!list.includes(key)) {
+    list.push(key);
+    await env.MCP_EDGE_QUOTA.put(DRIP_INDEX_KEY, JSON.stringify(list.slice(-5000)));
+  }
+}
+
+async function listDripKeys(env: McpEnv): Promise<string[]> {
+  if (typeof env.MCP_EDGE_QUOTA.list === 'function') {
+    const listed = await env.MCP_EDGE_QUOTA.list({ prefix: 'drip:', limit: DRIP_BATCH_LIMIT });
+    return (listed.keys || []).map((item) => item.name).slice(0, DRIP_BATCH_LIMIT);
+  }
+  const raw = await env.MCP_EDGE_QUOTA.get(DRIP_INDEX_KEY);
+  const list = raw ? JSON.parse(raw) as string[] : [];
+  return list.slice(0, DRIP_BATCH_LIMIT);
+}
+
+function unsubscribeConfirmationHtml(email: string): string {
+  const safeEmail = email
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Unsubscribed from Pennant MCP</title>
+</head>
+<body>
+  <main>
+    <h1>You are unsubscribed</h1>
+    <p>${safeEmail} will not receive further drip emails from Pennant MCP.</p>
+    <p>Layline Digital</p>
+  </main>
+</body>
+</html>`;
 }
 
 function corsFor(request: Request): Headers {
@@ -316,7 +438,7 @@ async function issuedIngestToken(env: McpEnv, handle: string, presented: string 
   return timingToken(presented, stored || undefined);
 }
 
-async function waitlist(request: Request, env: McpEnv, handle: string): Promise<Response> {
+async function waitlist(request: Request, env: McpEnv, handle: string, origin = 'https://mcp.laylinedigital.com'): Promise<Response> {
   let body: Record<string, unknown>;
   try {
     const parsed = await request.json();
@@ -338,20 +460,102 @@ async function waitlist(request: Request, env: McpEnv, handle: string): Promise<
     return json({ ok: false, error: 'invalid_email' }, 400);
   }
   const storageKey = `waitlist:${handle}:${email}`;
+  const subscribedAt = new Date(nowMs(env)).toISOString();
   try {
     const existing = await env.MCP_EDGE_QUOTA.get(storageKey);
     if (existing) return json({ ok: true, email, alreadySubscribed: true });
     await env.MCP_EDGE_QUOTA.put(storageKey, JSON.stringify({
       email,
       handle,
-      subscribedAt: new Date(nowMs(env)).toISOString(),
+      subscribedAt,
       source: 'pennant-mcp',
     }));
+    const dKey = dripKeyFor(email);
+    const dripRecord: DripRecord = {
+      email,
+      subscribedAt,
+      day3SentAt: null,
+      day8SentAt: null,
+      unsubscribed: false,
+    };
+    await env.MCP_EDGE_QUOTA.put(dKey, JSON.stringify(dripRecord));
+    await rememberDripKey(env, dKey);
   } catch {
     return json({ ok: false, error: 'kv_write_failed', message: 'Waitlist storage could not save this address.' }, 503);
   }
-  const emailSent = await sendWelcomeEmail(env, email);
+  const emailSent = await sendWelcomeEmail(env, email, origin);
   return json({ ok: true, email, email_sent: emailSent });
+}
+
+async function handleUnsubscribe(request: Request, env: McpEnv): Promise<Response> {
+  const url = new URL(request.url);
+  const email = (url.searchParams.get('email') || '').trim().toLowerCase();
+  const sig = (url.searchParams.get('sig') || '').trim();
+  if (!EMAIL_PATTERN.test(email) || email.length > 254 || email.includes('..')) {
+    return json({ ok: false, error: 'invalid_email' }, 400);
+  }
+  if (!verifyUnsubscribe(email, sig, unsubscribeSecret(env))) {
+    return json({ ok: false, error: 'invalid_signature' }, 400);
+  }
+  const key = dripKeyFor(email);
+  const existingRaw = await env.MCP_EDGE_QUOTA.get(key);
+  let record: DripRecord;
+  if (existingRaw) {
+    try {
+      const parsed = JSON.parse(existingRaw) as Partial<DripRecord>;
+      record = {
+        email,
+        subscribedAt: typeof parsed.subscribedAt === 'string' ? parsed.subscribedAt : new Date(nowMs(env)).toISOString(),
+        day3SentAt: typeof parsed.day3SentAt === 'string' ? parsed.day3SentAt : null,
+        day8SentAt: typeof parsed.day8SentAt === 'string' ? parsed.day8SentAt : null,
+        unsubscribed: true,
+      };
+    } catch {
+      record = {
+        email,
+        subscribedAt: new Date(nowMs(env)).toISOString(),
+        day3SentAt: null,
+        day8SentAt: null,
+        unsubscribed: true,
+      };
+    }
+  } else {
+    record = {
+      email,
+      subscribedAt: new Date(nowMs(env)).toISOString(),
+      day3SentAt: null,
+      day8SentAt: null,
+      unsubscribed: true,
+    };
+  }
+  await env.MCP_EDGE_QUOTA.put(key, JSON.stringify(record));
+  const headers = new Headers({
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  return new Response(unsubscribeConfirmationHtml(email), { status: 200, headers });
+}
+
+async function handleStatus(env: McpEnv, handle: string): Promise<Response> {
+  const month = utcMonth(nowMs(env));
+  const queriesThisMonth = Number(await env.MCP_EDGE_QUOTA.get(`unauth:${handle}:${month}`) || '0');
+  const safeQueries = Number.isFinite(queriesThisMonth) && queriesThisMonth >= 0 ? Math.floor(queriesThisMonth) : 0;
+  let sources: Array<{ id: string; last_sync_at: string; paused: boolean; failures: number; status: 'ok' | 'unchanged' | 'paused' }> = [];
+  const doResp = await forward(env, handle, internalRequest(handle, '/internal/status', 'GET'));
+  if (doResp.ok) {
+    const payload = await doResp.json() as { sources?: typeof sources };
+    if (Array.isArray(payload.sources)) sources = payload.sources;
+  }
+  return json({
+    ok: true,
+    handle,
+    month,
+    queries_this_month: safeQueries,
+    token_bill_usd: 0,
+    usage_card: formatMonthlyUsageCard(safeQueries),
+    sources,
+  });
 }
 
 function forwardedIngestHeaders(request: Request, ingestBearer: string): Headers {
@@ -435,6 +639,13 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     if (handle === 'alanwoodyard') return json({ error: 'not found' }, 404);
     return ogCard(request, env, 'og-image.png');
   }
+  if (request.method === 'GET' && pathname === '/api/unsubscribe') {
+    return handleUnsubscribe(request, env);
+  }
+  if (request.method === 'GET' && pathname === '/api/status') {
+    return finish(request, await handleStatus(env, handle));
+  }
+
   const discoveryGet = request.method === 'GET' && (pathname === '/' || pathname === '/mcp' || isWellKnownMcp(pathname) || pathname === '/llms.txt');
   const documentHead = request.method === 'HEAD' && (pathname === '/' || pathname === '/mcp' || isWellKnownMcp(pathname));
   if (discoveryGet || documentHead) {
@@ -444,7 +655,10 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
       const hit = await cache.match(cacheKey);
       if (hit) return hit;
     }
-    const response = discovery(pathname, kind, origin, handle);
+    const monthlyQueries = kind === 'html'
+      ? Number(await env.MCP_EDGE_QUOTA.get(`unauth:${handle}:${utcMonth(nowMs(env))}`) || '0')
+      : 0;
+    const response = discovery(pathname, kind, origin, handle, Number.isFinite(monthlyQueries) ? monthlyQueries : 0);
     if (request.method === 'HEAD') {
       return new Response(null, { status: response.status, headers: response.headers });
     }
@@ -455,7 +669,7 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
   if (request.method === 'POST' && pathname === '/api/waitlist') {
     const blocked = await postShield(request, env, cache, handle);
     if (blocked) return finish(request, blocked);
-    return finish(request, await waitlist(request, env, handle));
+    return finish(request, await waitlist(request, env, handle, origin));
   }
 
   if (request.method === 'POST' && pathname === '/api/onboard') {
@@ -579,7 +793,7 @@ async function ogBytes(request: Request, env: McpEnv, filename: string): Promise
   }
 }
 
-function discovery(pathname: string, kind: string, origin: string, handle: string): Response {
+function discovery(pathname: string, kind: string, origin: string, handle: string, monthlyQueries = 0): Response {
   const headers = new Headers();
   headers.set('cache-control', cacheControl());
   headers.set('x-content-type-options', 'nosniff');
@@ -593,7 +807,7 @@ function discovery(pathname: string, kind: string, origin: string, handle: strin
   }
   if (kind === 'html') {
     headers.set('content-type', 'text/html; charset=utf-8');
-    return new Response(renderShowpiece(origin, handle), { headers });
+    return new Response(renderShowpiece(origin, handle, monthlyQueries), { headers });
   }
   headers.set('content-type', 'application/json; charset=utf-8');
   return new Response(JSON.stringify({ service: 'pennant-mcp', mcp: `${origin}/mcp`, llms: `${origin}/llms.txt`, vendor: 'Layline Digital' }), { headers });
@@ -632,11 +846,13 @@ async function forward(env: McpEnv, handle: string, request: Request): Promise<R
 }
 
 async function rememberTenant(env: McpEnv, handle: string): Promise<void> {
-  const raw = await env.MCP_EDGE_QUOTA.get('tenants:index');
-  const list = raw ? JSON.parse(raw) as string[] : [];
-  if (!list.includes(handle)) {
-    list.push(handle);
-    await env.MCP_EDGE_QUOTA.put('tenants:index', JSON.stringify(list.slice(0, 5000)));
+  for (const key of [ACTIVE_TENANTS_KEY, 'tenants:index']) {
+    const raw = await env.MCP_EDGE_QUOTA.get(key);
+    const list = raw ? JSON.parse(raw) as string[] : [];
+    if (!list.includes(handle)) {
+      list.push(handle);
+      await env.MCP_EDGE_QUOTA.put(key, JSON.stringify(list.slice(0, 5000)));
+    }
   }
 }
 
@@ -685,9 +901,50 @@ async function stripeWebhook(request: Request, env: McpEnv): Promise<Response> {
   return json({ ok: true, ...result });
 }
 
-export async function handleScheduled(env: McpEnv): Promise<{ ran: number }> {
-  const raw = await env.MCP_EDGE_QUOTA.get('tenants:index');
-  const handles = raw ? JSON.parse(raw) as string[] : [];
+async function processPendingDrips(env: McpEnv): Promise<number> {
+  const keys = await listDripKeys(env);
+  const now = nowMs(env);
+  const secret = unsubscribeSecret(env);
+  let sent = 0;
+  for (const key of keys) {
+    const raw = await env.MCP_EDGE_QUOTA.get(key);
+    if (!raw) continue;
+    let record: DripRecord;
+    try {
+      record = JSON.parse(raw) as DripRecord;
+    } catch {
+      continue;
+    }
+    if (!record || !record.email || record.unsubscribed) continue;
+    const subscribedMs = Date.parse(record.subscribedAt);
+    if (Number.isNaN(subscribedMs)) continue;
+    const elapsed = now - subscribedMs;
+    const unsubLink = unsubscribeUrl('https://mcp.laylinedigital.com', record.email, secret);
+    if (!record.day3SentAt && elapsed >= DAY3_MS) {
+      const ok = await sendResendEmail(env, record.email, DAY3_EMAIL_SUBJECT, day3EmailText(unsubLink), 'drip-day3');
+      if (ok) {
+        record.day3SentAt = new Date(now).toISOString();
+        await env.MCP_EDGE_QUOTA.put(key, JSON.stringify(record));
+        sent += 1;
+      }
+    } else if (!record.day8SentAt && elapsed >= DAY8_MS) {
+      const ok = await sendResendEmail(env, record.email, DAY8_EMAIL_SUBJECT, day8EmailText(unsubLink), 'drip-day8');
+      if (ok) {
+        record.day8SentAt = new Date(now).toISOString();
+        await env.MCP_EDGE_QUOTA.put(key, JSON.stringify(record));
+        sent += 1;
+      }
+    }
+  }
+  return sent;
+}
+
+export async function handleScheduled(env: McpEnv): Promise<{ ran: number; dripsSent: number }> {
+  const activeRaw = await env.MCP_EDGE_QUOTA.get(ACTIVE_TENANTS_KEY);
+  const indexRaw = await env.MCP_EDGE_QUOTA.get('tenants:index');
+  const activeList = activeRaw ? JSON.parse(activeRaw) as string[] : [];
+  const indexList = indexRaw ? JSON.parse(indexRaw) as string[] : [];
+  const handles = Array.from(new Set([...activeList, ...indexList]));
   let ran = 0;
   for (const handle of handles.slice(0, 20)) {
     const billingRaw = await env.MCP_EDGE_QUOTA.get(`billing:${handle}`);
@@ -712,14 +969,15 @@ export async function handleScheduled(env: McpEnv): Promise<{ ran: number }> {
     }
     ran += 1;
   }
-  return { ran };
+  const dripsSent = await processPendingDrips(env);
+  return { ran, dripsSent };
 }
 
 const worker = {
   fetch(request: Request, env: McpEnv): Promise<Response> {
     return handleFetch(request, env);
   },
-  scheduled(_event: { cron: string; scheduledTime: number }, env: McpEnv): Promise<{ ran: number }> {
+  scheduled(_event: { cron: string; scheduledTime: number }, env: McpEnv): Promise<{ ran: number; dripsSent: number }> {
     return handleScheduled(env);
   },
 };

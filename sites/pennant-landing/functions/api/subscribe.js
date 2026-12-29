@@ -67,6 +67,13 @@ function normalizeEmail(value) {
   return value.trim().toLowerCase();
 }
 
+async function dripKeyFor(email) {
+  const data = new TextEncoder().encode(email);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `drip:${hex}`;
+}
+
 const WELCOME_EMAIL_SUBJECT = 'Pennant Social release notes';
 
 function welcomeEmailText() {
@@ -162,6 +169,13 @@ export async function onRequestPost(context) {
     source: 'pennant-landing',
   };
   const storageKey = `subscriber:${email}`;
+  const dripRecord = {
+    email,
+    subscribedAt: record.subscribedAt,
+    day3SentAt: null,
+    day8SentAt: null,
+    unsubscribed: false,
+  };
 
   if (typeof kv.get === 'function') {
     let existing;
@@ -181,6 +195,8 @@ export async function onRequestPost(context) {
 
   try {
     await kv.put(storageKey, JSON.stringify(record));
+    const dripKey = await dripKeyFor(email);
+    await kv.put(dripKey, JSON.stringify(dripRecord));
   } catch (writeError) {
     return json(503, {
       ok: false,

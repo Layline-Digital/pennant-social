@@ -252,8 +252,15 @@ async function main(): Promise<void> {
   assert.strictEqual(repeatBody.ok, true);
   assert.strictEqual(repeatBody.email, 'repeat@example.com');
   assert.strictEqual(repeatBody.alreadySubscribed, true);
-  assert.strictEqual(again.store.size, 1);
+  assert.strictEqual(again.store.size, 2);
   assert.strictEqual(again.store.get('subscriber:repeat@example.com'), firstRecord);
+  const repeatDripEntry = [...again.store.entries()].find(([key]) => key.startsWith('drip:'));
+  assert.ok(repeatDripEntry, 'expected drip record in KV');
+  const repeatDrip = JSON.parse(repeatDripEntry[1]);
+  assert.strictEqual(repeatDrip.email, 'repeat@example.com');
+  assert.strictEqual(repeatDrip.day3SentAt, null);
+  assert.strictEqual(repeatDrip.day8SentAt, null);
+  assert.strictEqual(repeatDrip.unsubscribed, false);
   assertStoredHeaders(repeatSignup);
 
   const tooLongKv = memoryKv();

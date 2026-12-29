@@ -55,7 +55,8 @@ import {
   verifyEd25519WebCrypto,
   type SupporterClaims,
 } from '../workers/pennant-mcp/src/ed25519.ts';
-import { handleFetch, type EdgeCache, type EdgeKv, type McpEnv } from '../workers/pennant-mcp/src/index.ts';
+import { dripKeyFor, handleFetch, handleScheduled, signUnsubscribe, type EdgeCache, type EdgeKv, type McpEnv } from '../workers/pennant-mcp/src/index.ts';
+import { formatMonthlyUsageCard, renderShowpiece } from '../workers/pennant-mcp/src/html-showpiece.ts';
 import { buildSqliteBackup } from '../workers/pennant-mcp/src/reaper.ts';
 
 const NOW = Date.parse('2026-12-13T15:00:00.000Z');
@@ -600,6 +601,158 @@ async function main(): Promise<void> {
     assert.strictEqual(text.includes('\u2014'), false, rel);
     assert.strictEqual(text.includes(['M', 'eridian'].join('')), false, rel);
     assert.strictEqual(text.includes(['pages', '.dev'].join('')), false, rel);
+  }
+
+  // Day 3 / Day 8 drips, idempotency, and unsubscribe opt-out
+  const dripEmails: Array<{ to: string[]; from: string; subject: string; text: string }> = [];
+  let fakeNow = NOW;
+  const dripHarness = harness({
+    RESEND_API_KEY: 're_test_key',
+    UNSUBSCRIBE_SECRET: 'unsub-secret-test',
+    now: () => fakeNow,
+    fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://api.resend.com/emails') {
+        const body = JSON.parse(String(init?.body || '{}')) as { to: string[]; from: string; subject: string; text: string };
+        dripEmails.push(body);
+        return new Response(JSON.stringify({ id: `em_${dripEmails.length}` }), { status: 200 });
+      }
+      if (url === 'https://cdn.example/active-feed.xml') {
+        return new Response('<rss><channel><item><title>Updated</title><description>Fresh note body</description></item></channel></rss>', {
+          status: 200,
+          headers: { etag: 'W/"v1"', 'content-type': 'application/rss+xml' },
+        });
+      }
+      if (url === 'https://cdn.example/unchanged-feed.xml') {
+        return new Response(null, { status: 304, headers: { etag: 'W/"u1"' } });
+      }
+      if (url === 'https://cdn.example/failing-feed.xml') {
+        return new Response('nope', { status: 200, headers: { 'content-type': 'video/mp4' } });
+      }
+      return new Response('{}', { status: 200 });
+    },
+  });
+
+  const signupRes = await send(dripHarness.env, 'https://mcp.laylinedigital.com/api/waitlist', {
+    method: 'POST',
+    headers: { host: 'mcp.laylinedigital.com', 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.90' },
+    body: JSON.stringify({ email: 'drip@example.com' }),
+  });
+  assert.strictEqual(signupRes.status, 200, signupRes.text);
+  assert.strictEqual(dripEmails.length, 1);
+  assert.strictEqual(dripEmails[0].from, 'Pennant MCP <hello@laylinedigital.com>');
+  assert.ok(dripEmails[0].text.includes('/api/unsubscribe?email=drip%40example.com&sig='));
+
+  const dripKey = dripKeyFor('drip@example.com');
+  const savedDrip = JSON.parse(await dripHarness.kv.get(dripKey) || '{}') as {
+    email: string;
+    subscribedAt: string;
+    day3SentAt: string | null;
+    day8SentAt: string | null;
+    unsubscribed: boolean;
+  };
+  assert.strictEqual(savedDrip.email, 'drip@example.com');
+  assert.strictEqual(savedDrip.day3SentAt, null);
+  assert.strictEqual(savedDrip.day8SentAt, null);
+  assert.strictEqual(savedDrip.unsubscribed, false);
+
+  // Before 72h: no Day 3 sent
+  fakeNow = NOW + 71 * 60 * 60 * 1000;
+  const earlyTick = await handleScheduled(dripHarness.env);
+  assert.strictEqual(earlyTick.dripsSent, 0);
+  assert.strictEqual(dripEmails.length, 1);
+
+  // At 72h: Day 3 sent once, idempotent on repeat
+  fakeNow = NOW + 72 * 60 * 60 * 1000;
+  const day3Tick = await handleScheduled(dripHarness.env);
+  assert.strictEqual(day3Tick.dripsSent, 1);
+  assert.strictEqual(dripEmails.length, 2);
+  assert.ok(dripEmails[1].text.includes('Pennant Hoist'));
+  assert.ok(dripEmails[1].text.includes('/api/unsubscribe?'));
+  const day3Repeat = await handleScheduled(dripHarness.env);
+  assert.strictEqual(day3Repeat.dripsSent, 0);
+  assert.strictEqual(dripEmails.length, 2);
+
+  // At 192h: Day 8 sent once, idempotent on repeat
+  fakeNow = NOW + 192 * 60 * 60 * 1000;
+  const day8Tick = await handleScheduled(dripHarness.env);
+  assert.strictEqual(day8Tick.dripsSent, 1);
+  assert.strictEqual(dripEmails.length, 3);
+  assert.ok(dripEmails[2].text.includes('Solo $9/mo'));
+  assert.ok(dripEmails[2].text.includes('Network $24/mo'));
+  assert.ok(dripEmails[2].text.includes('Full Mast $12/mo'));
+  assert.ok(dripEmails[2].text.includes('Fleet $29/mo'));
+  assert.ok(dripEmails[2].text.includes('zero per-query token bills'));
+  const day8Repeat = await handleScheduled(dripHarness.env);
+  assert.strictEqual(day8Repeat.dripsSent, 0);
+  assert.strictEqual(dripEmails.length, 3);
+
+  // Unsubscribe opt-out flow
+  await send(dripHarness.env, 'https://mcp.laylinedigital.com/api/waitlist', {
+    method: 'POST',
+    headers: { host: 'mcp.laylinedigital.com', 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.91' },
+    body: JSON.stringify({ email: 'optout@example.com' }),
+  });
+  const badUnsub = await send(dripHarness.env, 'https://mcp.laylinedigital.com/api/unsubscribe?email=optout@example.com&sig=' + '0'.repeat(64), {
+    headers: { host: 'mcp.laylinedigital.com' },
+  });
+  assert.strictEqual(badUnsub.status, 400);
+  const validSig = signUnsubscribe('optout@example.com', 'unsub-secret-test');
+  const okUnsub = await send(dripHarness.env, `https://mcp.laylinedigital.com/api/unsubscribe?email=optout@example.com&sig=${validSig}`, {
+    headers: { host: 'mcp.laylinedigital.com' },
+  });
+  assert.strictEqual(okUnsub.status, 200);
+  assert.ok(okUnsub.text.includes('You are unsubscribed'));
+  const optoutRecord = JSON.parse(await dripHarness.kv.get(dripKeyFor('optout@example.com')) || '{}') as { unsubscribed: boolean };
+  assert.strictEqual(optoutRecord.unsubscribed, true);
+  fakeNow = NOW + 400 * 60 * 60 * 1000;
+  const countBeforeOptoutTick = dripEmails.length;
+  const afterOptoutTick = await handleScheduled(dripHarness.env);
+  assert.strictEqual(afterOptoutTick.dripsSent, 0);
+  assert.strictEqual(dripEmails.length, countBeforeOptoutTick);
+
+  // Scheduled auto-reindex + GET /api/status + monthly usage card
+  await dripHarness.kv.put('tenants:active', JSON.stringify(['ada']));
+  await dripHarness.kv.put(`unauth:ada:${utcMonth(fakeNow)}`, '42');
+  await dripHarness.kv.put('sources:ada', JSON.stringify([
+    { id: 'feed-ok', kind: 'rss', url: 'https://cdn.example/active-feed.xml', etag: null, failures: 0, paused: false },
+    { id: 'feed-unchanged', kind: 'rss', url: 'https://cdn.example/unchanged-feed.xml', etag: 'W/"u1"', failures: 0, paused: false },
+    { id: 'feed-paused', kind: 'rss', url: 'https://cdn.example/failing-feed.xml', etag: null, failures: 2, paused: false },
+  ]));
+  const syncTick = await handleScheduled(dripHarness.env);
+  assert.strictEqual(syncTick.ran, 1);
+
+  const statusRes = await send(dripHarness.env, 'https://ada.pennant.laylinedigital.com/api/status', {
+    headers: { host: 'ada.pennant.laylinedigital.com' },
+  });
+  assert.strictEqual(statusRes.status, 200, statusRes.text);
+  const statusJson = statusRes.json as {
+    queries_this_month: number;
+    token_bill_usd: number;
+    usage_card: string;
+    sources: Array<{ id: string; last_sync_at: string; paused: boolean; failures: number; status: string }>;
+  };
+  assert.strictEqual(statusJson.queries_this_month, 42);
+  assert.strictEqual(statusJson.token_bill_usd, 0);
+  assert.strictEqual(statusJson.usage_card, '42 queries served this month, $0 token bill');
+  const byId = new Map(statusJson.sources.map((item) => [item.id, item]));
+  assert.strictEqual(byId.get('feed-ok')?.status, 'ok');
+  assert.ok(byId.get('feed-ok')?.last_sync_at);
+  assert.strictEqual(byId.get('feed-unchanged')?.status, 'unchanged');
+  assert.strictEqual(byId.get('feed-paused')?.status, 'paused');
+  assert.strictEqual(byId.get('feed-paused')?.paused, true);
+  assert.strictEqual(byId.get('feed-paused')?.failures, 3);
+
+  assert.strictEqual(formatMonthlyUsageCard(42), '42 queries served this month, $0 token bill');
+  assert.ok(renderShowpiece('https://ada.pennant.laylinedigital.com', 'ada', 42).includes('42 queries served this month, $0 token bill'));
+  assert.ok(renderShowpiece('https://mcp.alanwoodyard.com', 'alanwoodyard', 7).includes('7 queries served this month, $0 token bill'));
+
+  // Starter template markers on mcp/index.html and dist/mcp/index.html
+  const mcpHtml = fs.readFileSync(path.join(root, 'sites/pennant-landing/mcp/index.html'), 'utf8');
+  const mcpDistHtml = fs.readFileSync(path.join(root, 'sites/pennant-landing/dist/mcp/index.html'), 'utf8');
+  assert.strictEqual(mcpHtml, mcpDistHtml);
+  for (const label of ['Club Rulebook Node', 'Podcast Transcript Node', 'Creator Press Kit Node']) {
+    assert.ok(mcpHtml.includes(label), label);
   }
 
   console.log('[+] Pennant MCP guardrails passed');
