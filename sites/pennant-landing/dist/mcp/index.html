@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Pennant MCP: Hosted tenant nodes</title>
-  <meta name="description" content="Hosted MCP nodes from Layline Digital. Solo, Network, and bundles. Hoist Free, Studio, and Agency stay on their own plans." />
+  <meta name="description" content="Hosted MCP nodes from Layline Digital. Solo, Network, and bundles. Pennant Social desktop and web plans live on their own page." />
   <meta name="author" content="Layline Digital" />
   <meta property="og:title" content="Pennant MCP: Hosted tenant nodes" />
   <meta property="og:description" content="Hosted MCP nodes from Layline Digital. No free hosted node." />
@@ -69,6 +69,7 @@
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 24px; display: flex; flex-direction: column; gap: 10px; }
     .card-title { font-family: var(--mono); font-size: 14px; font-weight: 700; color: #fff; }
     .card-p { font-size: 13.5px; color: var(--text-sub); }
+    .card-p a { color: var(--green); text-underline-offset: 3px; }
     .price { font-family: var(--mono); color: #fff; font-size: 18px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
     .cta-group { display: flex; gap: 14px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
@@ -91,42 +92,22 @@
 </head>
 <body>
   <header>
-    <a href="/" class="brand">
+    <a href="/mcp/" class="brand">
       <div class="flag"></div>
-      <div class="brand-title">PENNANT SOCIAL</div>
-      <span class="badge">MCP</span>
+      <div class="brand-title">PENNANT MCP</div>
+      <span class="badge">HOSTED</span>
     </a>
     <div class="nav-links">
-      <a href="/" class="nav-link">Deck</a>
       <a href="https://mcp.laylinedigital.com" class="nav-link">OPEN mcp.laylinedigital.com</a>
     </div>
   </header>
   <section class="hero">
     <h1>Hosted MCP, priced per node.</h1>
-    <p class="subtitle">Layline Digital runs the hosted nodes. There is no free hosted node. Hoist on your own machine keeps the plans you already have: Free $0, Studio $49/yr, Agency $149/yr.</p>
+    <p class="subtitle">Pennant MCP is Layline Digital's hosted node service for giving AI clients a searchable, supporter-gated corpus. There is no free hosted node.</p>
     <div class="cta-group">
       <a class="btn-primary" href="https://mcp.laylinedigital.com">OPEN mcp.laylinedigital.com</a>
       <a class="btn-secondary" href="#onboard">Start a node</a>
     </div>
-  </section>
-
-  <div class="section-label">HOIST STANDALONE</div>
-  <section class="grid">
-    <article class="card">
-      <div class="card-title">// HOIST FREE</div>
-      <div class="price">$0</div>
-      <p class="card-p">Local posting on this workstation. Not a hosted MCP node.</p>
-    </article>
-    <article class="card">
-      <div class="card-title">// STUDIO</div>
-      <div class="price">$49/yr</div>
-      <p class="card-p">Hoist Studio annual seat. The root page still sells Studio ($49/yr).</p>
-    </article>
-    <article class="card">
-      <div class="card-title">// AGENCY</div>
-      <div class="price">$149/yr</div>
-      <p class="card-p">Hoist Agency annual seat for 5 people. The root page still sells Agency ($149/yr).</p>
-    </article>
   </section>
 
   <div class="section-label" id="pricing">HOSTED MCP</div>
@@ -176,6 +157,14 @@
         <a class="btn-secondary" data-unlock-tier="pennant-fleet" href="#onboard">Unlock</a>
       </div>
     </article>
+  </section>
+
+  <div class="section-label">SEPARATE PRODUCT</div>
+  <section class="panel">
+    <div class="card">
+      <div class="card-title">// PENNANT SOCIAL</div>
+      <p class="card-p">Pennant Social is the local broadcast deck and scheduler (Free $0, Studio $49/yr, Agency $149/yr). It is a separate product from hosted MCP nodes unless you pick a bundle above. <a href="/">Go to Pennant Social</a></p>
+    </div>
   </section>
 
   <div class="section-label">STARTER TEMPLATES</div>

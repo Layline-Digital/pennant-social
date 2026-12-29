@@ -544,7 +544,12 @@ async function main(): Promise<void> {
     assert.ok(page.includes('https://mcp.laylinedigital.com'));
     assert.ok(page.includes('OPEN mcp.laylinedigital.com'));
     assert.ok(page.includes('no free hosted node'));
-    assert.ok(page.includes('HOIST FREE'));
+    assert.strictEqual(page.includes('HOIST STANDALONE'), false);
+    assert.strictEqual(page.includes('app.pennant.laylinedigital.com'), false);
+    assert.ok(page.includes('SEPARATE PRODUCT'));
+    assert.ok(page.indexOf('id="pricing">HOSTED MCP') < page.indexOf('SEPARATE PRODUCT'));
+    assert.strictEqual((page.match(/href="\/"/g) || []).length, 1, 'mcp page must have a single cross-link to /');
+    assert.ok(page.includes('Pennant Social is the local broadcast deck and scheduler'));
     assert.ok(page.includes('$0'));
     assert.ok(page.includes('$49/yr'));
     assert.ok(page.includes('$149/yr'));
@@ -633,6 +638,26 @@ async function main(): Promise<void> {
   assert.ok(distLanding.includes('href="/buy?tier=pennant-agency"'));
   assert.strictEqual(landing.includes('href="/mcp/#pricing"'), false);
   assert.strictEqual(distLanding.includes('href="/mcp/#pricing"'), false);
+
+  const landingRoot = path.join(root, 'sites/pennant-landing');
+  const textExts = new Set(['.html', '.js', '.mjs', '.cjs', '.ts', '.css', '.json', '.md', '.txt', '.xml', '.toml']);
+  function walkLandingFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkLandingFiles(full));
+      else if (entry.isFile() && textExts.has(path.extname(entry.name).toLowerCase())) out.push(full);
+    }
+    return out;
+  }
+  for (const file of walkLandingFiles(landingRoot)) {
+    const content = fs.readFileSync(file, 'utf8');
+    assert.strictEqual(
+      content.toLowerCase().includes('root page still sells'),
+      false,
+      `stale copy found in ${path.relative(root, file)}`,
+    );
+  }
 
   const bust = cachedTenantEnv();
   const startHereBody = JSON.stringify({
