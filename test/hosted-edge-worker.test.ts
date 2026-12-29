@@ -759,6 +759,10 @@ async function main(): Promise<void> {
   const composer = fs.readFileSync(path.join(root, 'apps', 'hoist-web', 'src', 'components', 'composer', 'Composer.svelte'), 'utf8');
   const composerState = fs.readFileSync(path.join(root, 'apps', 'hoist-web', 'src', 'components', 'composer', 'composer-state.ts'), 'utf8');
   const bridge = fs.readFileSync(path.join(root, 'packages', 'core', 'src', 'scheduler', 'edge-bridge.ts'), 'utf8');
+  const launcher = fs.readFileSync(path.join(root, 'pennant-launcher.js'), 'utf8');
+  assert.ok(launcher.includes('syncJobToHostedRelay'));
+  assert.ok(launcher.includes("applyQueueStatus(job.id, 'pending', 'failed'"));
+  assert.ok(launcher.includes("status: 'FAILED'"));
   for (const html of [hoist, hoistDist]) {
     assert.ok(html.includes('Send via hosted relay when offline'));
     assert.ok(html.includes('id="toggle-hosted-relay"'));

@@ -1157,9 +1157,12 @@ const server = http.createServer((req, res) => {
               });
             } catch (hostedErr) {
               const message = hostedErr instanceof Error ? hostedErr.message : 'Hosted relay schedule failed.';
-              try {
-                db.prepare('UPDATE broadcast_queue SET last_error = ? WHERE id = ?').run(message, job.id);
-              } catch {}
+              const marked = applyQueueStatus(job.id, 'pending', 'failed', ', last_error = ?', [message]);
+              if (!marked.ok) {
+                try {
+                  db.prepare("UPDATE broadcast_queue SET status = 'failed', last_error = ? WHERE id = ?").run(message, job.id);
+                } catch {}
+              }
               const code = hostedErr instanceof HostedRelayError ? hostedErr.code : 'rejected';
               const status = code === 'auth-missing' || code === 'auth-expired' ? 401 : code === 'tier-denied' ? 403 : code === 'unreachable' ? 502 : 400;
               res.writeHead(status, { 'Content-Type': 'application/json' });
