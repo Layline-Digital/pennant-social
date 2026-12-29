@@ -507,6 +507,7 @@ async function main(): Promise<void> {
   const sitemap = read('sites/pennant-landing/dist/sitemap.xml');
   const security = read('sites/pennant-landing/dist/.well-known/security.txt');
   const landingHeaders = read('sites/pennant-landing/dist/_headers');
+  const sourceHeaders = read('sites/pennant-landing/_headers');
   const landingRedirects = read('sites/pennant-landing/_redirects');
   const distRedirects = read('sites/pennant-landing/dist/_redirects');
   const wellKnownCards = [
@@ -514,6 +515,8 @@ async function main(): Promise<void> {
     read('sites/pennant-landing/dist/.well-known/mcp.json'),
     read('sites/pennant-landing/mcp/.well-known/mcp.json'),
     read('sites/pennant-landing/dist/mcp/.well-known/mcp.json'),
+    read('sites/pennant-landing/mcp.json'),
+    read('sites/pennant-landing/dist/mcp.json'),
   ];
   assert.ok(robots.includes('User-agent: *'));
   assert.ok(robots.includes('Allow: /'));
@@ -522,10 +525,13 @@ async function main(): Promise<void> {
   assert.ok(sitemap.includes('https://pennant.laylinedigital.com/releases'));
   assert.ok(security.includes('Contact: mailto:pennant@laylinedigital.com'));
   assert.ok(security.includes('Canonical: https://pennant.laylinedigital.com/.well-known/security.txt'));
-  assert.ok(landingHeaders.includes('/.well-known/mcp.json'));
-  assert.ok(landingHeaders.includes('/mcp/.well-known/mcp.json'));
-  assert.ok(landingHeaders.includes('Cache-Control: public, max-age=300'));
-  assert.ok(landingHeaders.includes('Content-Type: application/json; charset=utf-8'));
+  for (const headers of [landingHeaders, sourceHeaders]) {
+    assert.ok(headers.includes('/.well-known/mcp.json'));
+    assert.ok(headers.includes('/mcp/.well-known/mcp.json'));
+    assert.ok(headers.includes('/mcp.json'));
+    assert.ok(headers.includes('Cache-Control: public, max-age=300'));
+    assert.ok(headers.includes('Content-Type: application/json; charset=utf-8'));
+  }
   for (const file of [robots, sitemap, security]) {
     assertPlain(file, 'dist metadata');
     assertCredits(file, 'dist metadata');
@@ -579,6 +585,8 @@ async function main(): Promise<void> {
     assert.ok(redirects.includes('/app                     /releases/ 302'));
     assert.ok(redirects.includes('/hoist                   /releases/ 301'));
     assert.ok(redirects.includes('/hoist/                  /releases/ 301'));
+    assert.ok(redirects.includes('/.well-known/mcp.json           /mcp.json  200'));
+    assert.ok(redirects.includes('/mcp/.well-known/mcp.json       /mcp.json  200'));
   }
   const buySource = read('sites/pennant-landing/functions/buy.js');
   assert.ok(buySource.includes('https://pennant.laylinedigital.com/mcp/checkout'));

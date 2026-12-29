@@ -167,6 +167,38 @@ async function main(): Promise<void> {
   assert.ok(sseGet.headers.get('content-type')?.includes('application/json'));
   assert.strictEqual((await sseGet.text()).includes('<title>'), false);
 
+  const mcpGetJson = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+    method: 'GET',
+    headers: { host: 'mcp.alanwoodyard.com', accept: 'application/json' },
+  }), env());
+  const mcpGetJsonText = await mcpGetJson.text();
+  assert.strictEqual(mcpGetJson.status, 200, mcpGetJsonText);
+  assert.ok(mcpGetJson.headers.get('content-type')?.includes('application/json'));
+  assert.strictEqual(mcpGetJsonText.includes('"error":"not found"'), false);
+  assert.ok(mcpGetJsonText.includes('https://mcp.alanwoodyard.com/mcp'));
+
+  const mcpGetHtml = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+    method: 'GET',
+    headers: { host: 'mcp.alanwoodyard.com', accept: 'text/html' },
+  }), env());
+  const mcpGetHtmlText = await mcpGetHtml.text();
+  assert.strictEqual(mcpGetHtml.status, 200, mcpGetHtmlText);
+  assert.strictEqual(mcpGetHtml.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.ok(mcpGetHtmlText.includes(`<title>${TITLE}</title>`));
+
+  const mcpHead = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp/', {
+    method: 'HEAD',
+    headers: { host: 'mcp.alanwoodyard.com', accept: 'text/html' },
+  }), env());
+  assert.strictEqual(mcpHead.status, 200);
+  assert.strictEqual(mcpHead.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.strictEqual(await mcpHead.text(), '');
+
+  const workerPackage = JSON.parse(await readFile(join(dirname(fileURLToPath(import.meta.url)), '../package.json'), 'utf8')) as { version?: string };
+  const registryServer = JSON.parse(await readFile(join(dirname(fileURLToPath(import.meta.url)), '../../../registry/com.laylinedigital.pennant-mcp/server.json'), 'utf8')) as { version?: string };
+  assert.strictEqual(workerPackage.version, '0.3.0');
+  assert.strictEqual(registryServer.version, workerPackage.version);
+
   const ssePost = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
     method: 'POST',
     headers: {
