@@ -1,0 +1,244 @@
+name: Nightly Desktop
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check-changes:
+    name: Check for new commits
+    runs-on: ubuntu-22.04
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'main' || github.sha }}
+          fetch-depth: 0
+
+      - name: Compare main HEAD with the nightly tag
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "workflow_dispatch always builds."
+            exit 0
+          fi
+
+          git fetch origin main --tags --force
+          MAIN_SHA="$(git rev-parse origin/main)"
+          NIGHTLY_SHA=""
+          if git rev-parse --verify --quiet refs/tags/nightly >/dev/null; then
+            NIGHTLY_SHA="$(git rev-parse refs/tags/nightly^{commit})"
+          fi
+
+          echo "main HEAD: ${MAIN_SHA}"
+          echo "nightly tag: ${NIGHTLY_SHA:-missing}"
+
+          if [ -n "$NIGHTLY_SHA" ] && [ "$MAIN_SHA" = "$NIGHTLY_SHA" ]; then
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "No new commits on main since the nightly tag. Skipping builds."
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "New commits exist, or the nightly tag is missing. Building."
+          fi
+
+  prepare-nightly:
+    name: Prepare nightly prerelease
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'main' || github.sha }}
+          fetch-depth: 0
+
+      - name: Create or refresh the nightly prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TARGET_SHA="$(git rev-parse HEAD)"
+          NOTES="Nightly desktop and CLI builds from ${TARGET_SHA}. This prerelease is not /releases/latest."
+
+          if gh release view nightly --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release delete nightly --repo "${{ github.repository }}" --yes
+          fi
+
+          git tag -f nightly "$TARGET_SHA"
+          git push origin refs/tags/nightly --force
+
+          gh release create nightly \
+            --repo "${{ github.repository }}" \
+            --title "Pennant nightly" \
+            --notes "$NOTES" \
+            --prerelease \
+            --latest=false \
+            --target "$TARGET_SHA"
+
+  build-desktop:
+    name: Build desktop nightly
+    needs: prepare-nightly
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: 'macos-latest'
+            args: '--target universal-apple-darwin'
+          - platform: 'ubuntu-22.04'
+            args: ''
+          - platform: 'windows-latest'
+            args: ''
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'main' || github.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Rust Stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Install Linux System Dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libssl-dev
+
+      - name: Install Root & App Dependencies
+        run: |
+          npm ci
+          cd apps/hoist-web && npm ci
+
+      - name: Build Web Production Distribution
+        run: |
+          cd apps/hoist-web && npm run build
+
+      - name: Build Tauri Desktop Package
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: 'apps/hoist-desktop'
+          tagName: nightly
+          releaseName: 'Pennant nightly'
+          releaseBody: 'Nightly desktop and CLI builds. This prerelease is not /releases/latest.'
+          releaseDraft: false
+          prerelease: true
+          args: ${{ matrix.args }}
+
+  package-cli-assets:
+    name: Package CLI nightly assets
+    needs: build-desktop
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'main' || github.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Pack npm tarball and portable CLI zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: nightly
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          OUT="cli-release-assets"
+          rm -rf "$OUT"
+          mkdir -p "$OUT"
+          npm pack --pack-destination "$OUT"
+          TGZ="${OUT}/pennant-social-${VERSION}.tgz"
+          if [[ ! -f "$TGZ" ]]; then
+            echo "npm pack did not produce ${TGZ}"
+            exit 1
+          fi
+          export CLI_VERSION="$VERSION"
+          export CLI_OUT="$OUT"
+          python3 - <<'PY'
+          import os
+          import shutil
+          import zipfile
+          from pathlib import Path
+
+          version = os.environ["CLI_VERSION"]
+          out = Path(os.environ["CLI_OUT"])
+          root = Path(".").resolve()
+          stage = Path(os.environ["RUNNER_TEMP"]) / "pennant-cli-stage"
+          if stage.exists():
+              shutil.rmtree(stage)
+          (stage / "apps").mkdir(parents=True)
+          (stage / "packages").mkdir(parents=True)
+
+          def ignore(dir_path, names):
+              skipped = set()
+              for name in names:
+                  if name in {"node_modules", ".git"} or name.endswith((".tgz", ".zip", ".db")):
+                      skipped.add(name)
+              return skipped
+
+          shutil.copy2(root / "package.json", stage / "package.json")
+          shutil.copy2(root / "pennant-launcher.js", stage / "pennant-launcher.js")
+          shutil.copytree(root / "apps" / "hoist-cli", stage / "apps" / "hoist-cli", ignore=ignore)
+          shutil.copytree(root / "packages" / "core", stage / "packages" / "core", ignore=ignore)
+          shutil.copytree(root / "packages" / "enterprise", stage / "packages" / "enterprise", ignore=ignore)
+          shim = '@echo off\r\nnode "%~dp0pennant-launcher.js" %*\r\n'
+          (stage / "pennant.cmd").write_bytes(shim.encode("ascii"))
+
+          zip_path = out / f"pennant-cli-v{version}-portable.zip"
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(stage.rglob("*")):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(stage).as_posix())
+              names = set(archive.namelist())
+
+          required = ("package.json", "pennant-launcher.js", "pennant.cmd")
+          for name in required:
+              if name not in names:
+                  raise SystemExit(f"Portable zip missing {name}")
+          for prefix in ("apps/hoist-cli/", "packages/core/", "packages/enterprise/"):
+              if not any(item.startswith(prefix) for item in names):
+                  raise SystemExit(f"Portable zip missing {prefix}")
+          print(f"Wrote {zip_path}")
+          PY
+          ZIP="${OUT}/pennant-cli-v${VERSION}-portable.zip"
+          gh release upload "$RELEASE_TAG" "$TGZ" "$ZIP" --repo "${{ github.repository }}" --clobber
+
+      - name: Keep nightly as a prerelease and leave latest unchanged
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release edit nightly \
+            --repo "${{ github.repository }}" \
+            --prerelease \
+            --latest=false \
+            --title "Pennant nightly"
