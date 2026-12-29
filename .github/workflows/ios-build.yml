@@ -9,7 +9,7 @@ on:
 jobs:
   build-and-upload-testflight:
     name: Build & Upload to TestFlight
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -367,5 +367,6 @@ jobs:
           name: pennant-testflight-ipa
           path: apps/hoist-desktop/src-tauri/gen/apple/build/**/*.ipa
           if-no-files-found: warn
+
 
 
