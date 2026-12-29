@@ -2,12 +2,13 @@
  * Pennant Hoist - Cloud Edge Relay Scheduler Bridge
  *
  * Integrates local SQLite outbox queue (pennant.db) with unattended Cloudflare Workers
- * edge relay (pennant-relay-worker).
+ * edge relay (pennant-relay-worker) and the hosted relay at pennant-hosted-relay.
  *
  * Security Model:
  * 1. Nostr: Zero-Custody. Signs Kind 1 NIP-01 notes locally using local nsec BEFORE transit.
  * 2. Bluesky: Scoped app-passwords encrypted locally using AES-256-GCM WebCrypto with RELAY_ENCRYPTION_KEY.
  * 3. Mastodon: Handled natively via Publish-FleetBroadcast.ps1 with instance-side scheduling.
+ * 4. Hosted relay: Studio, Agency, Full Mast, or Fleet auth only. Missing, expired, or unreachable auth fails closed.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  */
@@ -21,6 +22,7 @@ import { schnorr } from '@noble/curves/secp256k1.js';
 import { SessionVault, globalSessionVault, nsecToHex } from '../crypto/session-vault.ts';
 
 export const DEFAULT_RELAY_URL = 'https://pennant-relay-worker.aewoodyard.workers.dev';
+export const HOSTED_RELAY_URL = 'https://pennant-hosted-relay.aewoodyard.workers.dev';
 export const DEFAULT_NOSTR_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol'];
 export const DEFAULT_V4V_LIGHTNING_ADDRESS = 'pennant@laylinedigital.com';
 export const V4V_ZAP_RELAY = 'wss://relay.damus.io';
@@ -104,6 +106,23 @@ export interface EdgeBridgeSyncOptions {
   authSecret?: string;
   encryptionKey?: string;
   fetchImpl?: typeof fetch;
+}
+
+export type HostedRelayFailure = 'auth-missing' | 'auth-expired' | 'unreachable' | 'tier-denied' | 'rejected';
+
+export class HostedRelayError extends Error {
+  readonly code: HostedRelayFailure;
+
+  constructor(code: HostedRelayFailure, message: string) {
+    super(message);
+    this.name = 'HostedRelayError';
+    this.code = code;
+  }
+}
+
+export interface HostedRelaySyncOptions extends EdgeBridgeSyncOptions {
+  tier?: string;
+  expiresAt?: string | null;
 }
 
 // -----------------------------------------------------------------------------
@@ -845,6 +864,273 @@ export async function pollAndReconcileAllEdgeJobs(
     }
 
     return { audited: jobs.length, dispatched, failed };
+  } finally {
+    if (ownDb) {
+      try { db.close(); } catch {}
+    }
+  }
+}
+
+const HOSTED_RELAY_TIER_ALIASES: Record<string, string> = {
+  studio: 'pennant-studio',
+  'pennant-studio': 'pennant-studio',
+  agency: 'pennant-agency',
+  'pennant-agency': 'pennant-agency',
+  'full-mast': 'pennant-full-mast',
+  'full mast': 'pennant-full-mast',
+  'pennant-full-mast': 'pennant-full-mast',
+  fleet: 'pennant-fleet',
+  'pennant-fleet': 'pennant-fleet',
+};
+
+export function canonicalHostedRelayTier(tier: string | undefined | null): string | null {
+  const raw = String(tier || '').trim().toLowerCase();
+  return HOSTED_RELAY_TIER_ALIASES[raw] || null;
+}
+
+export function hostedRelayTierAllowed(tier: string | undefined | null): boolean {
+  return canonicalHostedRelayTier(tier) !== null;
+}
+
+export function resolveHostedRelayAuth(authSecret?: string | null): string {
+  const presented = String(authSecret ?? '').trim();
+  if (presented) return presented;
+  const fromEnv = String(process.env.RELAY_AUTH_SECRET || process.env.PENNANT_HOSTED_SESSION || '').trim();
+  if (fromEnv) return fromEnv;
+  throw new HostedRelayError(
+    'auth-missing',
+    'Hosted relay auth is missing. Studio, Agency, Full Mast, or Fleet relay auth is required.',
+  );
+}
+
+export function assertHostedRelayFresh(expiresAt?: string | null): void {
+  if (!expiresAt) return;
+  const expiresMs = Date.parse(String(expiresAt));
+  if (!Number.isFinite(expiresMs)) {
+    throw new HostedRelayError('auth-expired', 'Hosted relay auth is expired.');
+  }
+  if (expiresMs <= Date.now()) {
+    throw new HostedRelayError('auth-expired', 'Hosted relay auth is expired.');
+  }
+}
+
+function hostedRelayHttpError(status: number, body: string): HostedRelayError {
+  if (status === 401) {
+    return new HostedRelayError(
+      'auth-expired',
+      'Hosted relay auth is missing, expired, or rejected.',
+    );
+  }
+  if (status === 403) {
+    return new HostedRelayError('tier-denied', 'Paid hosted tier required');
+  }
+  const detail = body.trim() ? ` ${body.trim()}` : '';
+  return new HostedRelayError('rejected', `Hosted relay schedule failed (HTTP ${status}).${detail}`);
+}
+
+/**
+ * Submit a queued Bluesky or Nostr job to the hosted relay.
+ * Mastodon cloud fire is not on this relay. Auth, tier, and network failures
+ * throw before the local row is marked scheduled on the relay.
+ */
+export async function syncJobToHostedRelay(jobId: number, options?: HostedRelaySyncOptions): Promise<string> {
+  const ownDb = !options?.db;
+  const db = options?.db || new Database(resolveDatabasePath());
+
+  try {
+    ensureBroadcastQueueEdgeSchema(db);
+
+    const job = db.prepare('SELECT * FROM broadcast_queue WHERE id = ?').get(jobId) as any;
+    if (!job) {
+      throw new HostedRelayError('rejected', `Job #${jobId} not found in broadcast_queue`);
+    }
+
+    if (!options?.force) {
+      if (job.status === 'synced_edge' && job.edge_job_id) {
+        return job.edge_job_id;
+      }
+      if (job.status === 'dispatched' || job.status === 'published') {
+        throw new HostedRelayError('rejected', `Job #${jobId} is already dispatched`);
+      }
+    }
+
+    const tier = canonicalHostedRelayTier(options?.tier);
+    if (!tier) {
+      throw new HostedRelayError(
+        'tier-denied',
+        'Hosted relay requires Studio, Agency, Full Mast, or Fleet relay auth.',
+      );
+    }
+
+    const authSecret = resolveHostedRelayAuth(options?.authSecret);
+    assertHostedRelayFresh(options?.expiresAt);
+
+    const vault = options?.sessionVault || globalSessionVault;
+    if (vault.getProfileCount() === 0) {
+      const broadcasterEnvPath = [
+        path.resolve('.env.broadcaster'),
+        path.resolve(process.cwd(), '.env.broadcaster'),
+        path.resolve(__dirname, '../../../.env.broadcaster'),
+        path.resolve(__dirname, '../../../../.env.broadcaster'),
+      ].find((p) => fs.existsSync(p));
+
+      if (broadcasterEnvPath) {
+        vault.loadFromEnv(broadcasterEnvPath);
+      }
+    }
+
+    let scheduledAt = job.scheduled_for || job.scheduled_at;
+    let message = job.message || '';
+    let account = job.account || 'default';
+    let targets: string[] = [];
+
+    if (job.payload_json) {
+      try {
+        const payload = JSON.parse(job.payload_json);
+        if (!scheduledAt && payload.scheduledFor) scheduledAt = payload.scheduledFor;
+        if (!scheduledAt && payload.scheduled_at) scheduledAt = payload.scheduled_at;
+        if (Array.isArray(payload.targets)) {
+          for (const t of payload.targets) {
+            if (typeof t === 'string') targets.push(t.toLowerCase());
+            else if (t && t.protocol) targets.push(String(t.protocol).toLowerCase());
+            if (!message && t && t.text) message = t.text;
+            if ((!account || account === 'default') && t && t.profileId) account = t.profileId;
+          }
+        } else if (typeof payload.targets === 'string') {
+          targets = payload.targets.split(',').map((t: string) => t.trim().toLowerCase()).filter(Boolean);
+        }
+        if (!message && payload.message) message = payload.message;
+      } catch {
+        throw new HostedRelayError('rejected', `Job #${jobId} payload is unreadable`);
+      }
+    }
+
+    if (targets.length === 0 && job.targets) {
+      targets = String(job.targets)
+        .split(',')
+        .map((t) => t.trim().toLowerCase())
+        .filter(Boolean);
+    }
+
+    const hasNostr = targets.includes('nostr');
+    const hasBluesky = targets.includes('bluesky') || targets.includes('atproto') || targets.includes('bsky');
+    const hasMastodon = targets.includes('mastodon') || targets.includes('activitypub');
+
+    if (!hasNostr && !hasBluesky) {
+      const reason = hasMastodon
+        ? 'Hosted relay accepts Bluesky and Nostr jobs. Mastodon stays on this workstation.'
+        : `Job #${jobId} targets [${targets.join(', ')}] do not include hosted-relay targets (nostr, bluesky)`;
+      throw new HostedRelayError('rejected', reason);
+    }
+
+    if (!scheduledAt) {
+      scheduledAt = new Date().toISOString();
+    } else {
+      scheduledAt = new Date(scheduledAt).toISOString();
+    }
+
+    const cleanAccount = (account || 'default').trim().toLowerCase();
+    const creds = vault.getInternalCredentials(cleanAccount) ||
+      vault.getInternalCredentials('pennant') ||
+      vault.getInternalCredentials('default');
+
+    const relayPayload: EdgeScheduledPayload & { tier: string } = {
+      tenantId: cleanAccount,
+      scheduledAt,
+      targets: [],
+      tier,
+    };
+
+    if (hasNostr) {
+      const nsec =
+        creds?.nostr?.nsec ||
+        creds?.nostr?.hexPrivateKey ||
+        process.env[`NOSTR_NSEC_${cleanAccount.toUpperCase()}`] ||
+        process.env.NOSTR_NSEC ||
+        process.env.NOSTR_NSEC_PENNANT;
+
+      if (!nsec) {
+        throw new HostedRelayError('rejected', `Missing Nostr credentials for account [${cleanAccount}]`);
+      }
+
+      const preSigned = preSignNostrNote(message, nsec, scheduledAt, DEFAULT_NOSTR_RELAYS);
+      relayPayload.nostr = {
+        signedEventJson: preSigned.signedEventJson,
+        relays: preSigned.relays,
+      };
+      relayPayload.targets!.push('nostr');
+    }
+
+    if (hasBluesky) {
+      const encryptionKey =
+        options?.encryptionKey ||
+        process.env.RELAY_ENCRYPTION_KEY ||
+        DEFAULT_DEV_ENCRYPTION_KEY;
+
+      const bskyPass =
+        creds?.atproto?.password ||
+        process.env[`BSKY_PASS_${cleanAccount.toUpperCase()}`] ||
+        process.env.BSKY_PASS ||
+        process.env.BSKY_PASS_PENNANT ||
+        process.env.BLUESKY_APP_PASSWORD;
+
+      const bskyHandle =
+        creds?.atproto?.handle ||
+        process.env[`BSKY_HANDLE_${cleanAccount.toUpperCase()}`] ||
+        process.env.BSKY_HANDLE ||
+        process.env.BSKY_HANDLE_PENNANT ||
+        process.env.BLUESKY_IDENTIFIER ||
+        `${cleanAccount}.laylinedigital.com`;
+
+      if (!bskyPass) {
+        throw new HostedRelayError('rejected', `Missing Bluesky app password for account [${cleanAccount}]`);
+      }
+
+      const appPasswordEncrypted = await encryptAppPassword(bskyPass, encryptionKey);
+      relayPayload.bsky = {
+        identifier: bskyHandle,
+        appPasswordEncrypted,
+        text: message,
+      };
+      relayPayload.targets!.push('bsky');
+    }
+
+    const relayUrl = (options?.relayUrl || process.env.PENNANT_HOSTED_RELAY_URL || HOSTED_RELAY_URL).replace(/\/+$/, '');
+    const fetchImpl = options?.fetchImpl || globalThis.fetch;
+
+    let res: Response;
+    try {
+      res = await fetchImpl(`${relayUrl}/api/v1/schedule`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authSecret}`,
+        },
+        body: JSON.stringify(relayPayload),
+      });
+    } catch {
+      throw new HostedRelayError('unreachable', 'Hosted relay is unreachable.');
+    }
+
+    if (!res.ok) {
+      const errBody = await res.text();
+      throw hostedRelayHttpError(res.status, errBody);
+    }
+
+    const data: any = await res.json();
+    const edgeJobId = data.jobId;
+    if (!edgeJobId) {
+      throw new HostedRelayError('rejected', 'Hosted relay did not return a jobId');
+    }
+
+    db.prepare(`
+      UPDATE broadcast_queue
+      SET status = 'synced_edge',
+          edge_job_id = ?
+      WHERE id = ?
+    `).run(edgeJobId, jobId);
+
+    return edgeJobId;
   } finally {
     if (ownDb) {
       try { db.close(); } catch {}

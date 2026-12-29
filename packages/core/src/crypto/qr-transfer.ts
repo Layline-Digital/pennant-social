@@ -5,6 +5,9 @@
  * AES-256-GCM with PBKDF2-SHA256, a 6 digit PIN, a random 96-bit IV,
  * and a 60 second expiresAt. The sealed payload can be drawn as a local
  * SVG QR code. No image host is contacted.
+ * Saved Mastodon instance URLs and Matrix room IDs travel inside the
+ * sealed snapshot. Tokens, passwords, and nsec values stay out of logs
+ * and out of plain URLs.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  * Licensed under the MIT License.

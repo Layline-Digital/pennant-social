@@ -15,10 +15,16 @@ import {
   DEFAULT_DEV_AUTH_SECRET,
   DEFAULT_DEV_ENCRYPTION_KEY,
   DEFAULT_NOSTR_RELAYS,
+  HOSTED_RELAY_URL,
+  HostedRelayError,
   decryptAppPassword,
   encryptAppPassword,
+  hostedRelayTierAllowed,
   preSignNostrNote,
+  syncJobToHostedRelay,
 } from '../packages/core/src/scheduler/edge-bridge.ts';
+import { SessionVault } from '../packages/core/src/crypto/session-vault.ts';
+import Database from 'better-sqlite3';
 import worker, { MAX_BODY_BYTES } from '../workers/hosted-relay/src/index.ts';
 import type { HostedKv, HostedRelayBindings } from '../workers/hosted-relay/src/index.ts';
 
@@ -747,6 +753,205 @@ async function main(): Promise<void> {
   });
   assert.strictEqual(studioQueued.status, 201);
   assert.strictEqual(studioQueued.body?.tier, 'pennant-studio');
+
+  const hoist = fs.readFileSync(path.join(root, 'apps', 'hoist-web', 'index.html'), 'utf8');
+  const hoistDist = fs.readFileSync(path.join(root, 'apps', 'hoist-web', 'dist', 'index.html'), 'utf8');
+  const composer = fs.readFileSync(path.join(root, 'apps', 'hoist-web', 'src', 'components', 'composer', 'Composer.svelte'), 'utf8');
+  const composerState = fs.readFileSync(path.join(root, 'apps', 'hoist-web', 'src', 'components', 'composer', 'composer-state.ts'), 'utf8');
+  const bridge = fs.readFileSync(path.join(root, 'packages', 'core', 'src', 'scheduler', 'edge-bridge.ts'), 'utf8');
+  for (const html of [hoist, hoistDist]) {
+    assert.ok(html.includes('Send via hosted relay when offline'));
+    assert.ok(html.includes('id="toggle-hosted-relay"'));
+    assert.ok(html.includes('id="hosted-relay-gate"'));
+    assert.ok(html.includes('id="hosted-relay-error"'));
+    assert.ok(html.includes('pennantHostedRelayGate'));
+    assert.ok(html.includes('--signal-green'));
+    assert.ok(html.includes('--accent-orange'));
+    assert.ok(html.includes('hosted_relay'));
+  }
+  assert.ok(composer.includes('Send via hosted relay when offline'));
+  assert.ok(composer.includes('hostedRelayWhenOffline'));
+  assert.ok(composerState.includes('hostedRelayWhenOffline'));
+  assert.ok(composerState.includes('pennant-full-mast'));
+  assert.ok(composerState.includes('pennant-fleet'));
+  assert.ok(bridge.includes(HOSTED_RELAY_URL));
+  assert.ok(bridge.includes('/api/v1/schedule'));
+  assert.strictEqual(hostedRelayTierAllowed('pennant-studio'), true);
+  assert.strictEqual(hostedRelayTierAllowed('pennant-agency'), true);
+  assert.strictEqual(hostedRelayTierAllowed('pennant-full-mast'), true);
+  assert.strictEqual(hostedRelayTierAllowed('pennant-fleet'), true);
+  assert.strictEqual(hostedRelayTierAllowed('baseline'), false);
+  assert.strictEqual(hostedRelayTierAllowed('free'), false);
+
+  const hostedDb = new Database(':memory:');
+  hostedDb.exec(`
+    CREATE TABLE broadcast_queue (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      status TEXT NOT NULL CHECK(status IN ('pending', 'staging', 'dispatched', 'partial', 'failed')),
+      scheduled_for TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      account TEXT,
+      targets TEXT,
+      message TEXT,
+      scheduled_at TEXT
+    );
+  `);
+  const hostedVault = new SessionVault();
+  hostedVault.registerProfile({
+    profileId: 'brand-alpha',
+    name: 'Brand Alpha',
+    atproto: { handle: 'brand-alpha.bsky.social', password: PLAIN_PASS },
+    nostr: { nsec: NSEC },
+  });
+  const hostedWhen = new Date(Date.now() + 3_600_000).toISOString();
+  const hostedInsert = hostedDb.prepare(`
+    INSERT INTO broadcast_queue (status, scheduled_for, scheduled_at, payload_json, account, targets, message)
+    VALUES ('pending', ?, ?, ?, 'brand-alpha', 'bluesky,nostr', ?)
+  `).run(
+    hostedWhen,
+    hostedWhen,
+    JSON.stringify({
+      scheduledFor: hostedWhen,
+      message: 'Hosted relay envelope',
+      targets: ['bluesky', 'nostr'],
+    }),
+    'Hosted relay envelope',
+  );
+  const hostedJobId = Number(hostedInsert.lastInsertRowid);
+
+  await assert.rejects(
+    () => syncJobToHostedRelay(hostedJobId, {
+      db: hostedDb,
+      sessionVault: hostedVault,
+      tier: 'baseline',
+      authSecret: DEFAULT_DEV_AUTH_SECRET,
+      encryptionKey: DEFAULT_DEV_ENCRYPTION_KEY,
+    }),
+    (err: unknown) => {
+      assert.ok(err instanceof HostedRelayError);
+      assert.strictEqual(err.code, 'tier-denied');
+      return true;
+    },
+  );
+  assert.strictEqual((hostedDb.prepare('SELECT status FROM broadcast_queue WHERE id = ?').get(hostedJobId) as { status: string }).status, 'pending');
+
+  const savedRelaySecret = process.env.RELAY_AUTH_SECRET;
+  const savedHostedSession = process.env.PENNANT_HOSTED_SESSION;
+  delete process.env.RELAY_AUTH_SECRET;
+  delete process.env.PENNANT_HOSTED_SESSION;
+  try {
+    await assert.rejects(
+      () => syncJobToHostedRelay(hostedJobId, {
+        db: hostedDb,
+        sessionVault: hostedVault,
+        tier: 'pennant-studio',
+        encryptionKey: DEFAULT_DEV_ENCRYPTION_KEY,
+      }),
+      (err: unknown) => {
+        assert.ok(err instanceof HostedRelayError);
+        assert.strictEqual(err.code, 'auth-missing');
+        assert.ok(err.message.includes('Hosted relay auth is missing'));
+        return true;
+      },
+    );
+  } finally {
+    if (savedRelaySecret !== undefined) process.env.RELAY_AUTH_SECRET = savedRelaySecret;
+    if (savedHostedSession !== undefined) process.env.PENNANT_HOSTED_SESSION = savedHostedSession;
+  }
+  assert.strictEqual((hostedDb.prepare('SELECT status FROM broadcast_queue WHERE id = ?').get(hostedJobId) as { status: string }).status, 'pending');
+
+  await assert.rejects(
+    () => syncJobToHostedRelay(hostedJobId, {
+      db: hostedDb,
+      sessionVault: hostedVault,
+      tier: 'pennant-agency',
+      authSecret: DEFAULT_DEV_AUTH_SECRET,
+      expiresAt: '2020-01-01T00:00:00.000Z',
+      encryptionKey: DEFAULT_DEV_ENCRYPTION_KEY,
+    }),
+    (err: unknown) => {
+      assert.ok(err instanceof HostedRelayError);
+      assert.strictEqual(err.code, 'auth-expired');
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    () => syncJobToHostedRelay(hostedJobId, {
+      db: hostedDb,
+      sessionVault: hostedVault,
+      tier: 'pennant-fleet',
+      authSecret: DEFAULT_DEV_AUTH_SECRET,
+      encryptionKey: DEFAULT_DEV_ENCRYPTION_KEY,
+      fetchImpl: (async () => {
+        throw new Error('network down');
+      }) as typeof fetch,
+    }),
+    (err: unknown) => {
+      assert.ok(err instanceof HostedRelayError);
+      assert.strictEqual(err.code, 'unreachable');
+      assert.strictEqual(err.message, 'Hosted relay is unreachable.');
+      return true;
+    },
+  );
+  assert.strictEqual((hostedDb.prepare('SELECT status FROM broadcast_queue WHERE id = ?').get(hostedJobId) as { status: string }).status, 'pending');
+
+  await assert.rejects(
+    () => syncJobToHostedRelay(hostedJobId, {
+      db: hostedDb,
+      sessionVault: hostedVault,
+      tier: 'pennant-full-mast',
+      authSecret: 'not-the-relay-secret',
+      encryptionKey: DEFAULT_DEV_ENCRYPTION_KEY,
+      fetchImpl: (async (input, init) => {
+        const url = String(input);
+        const pathname = new URL(url).pathname;
+        return worker.fetch(new Request(`https://pennant-hosted-relay.test${pathname}`, init), env);
+      }) as typeof fetch,
+    }),
+    (err: unknown) => {
+      assert.ok(err instanceof HostedRelayError);
+      assert.strictEqual(err.code, 'auth-expired');
+      assert.ok(err.message.includes('Hosted relay auth is missing, expired, or rejected.'));
+      return true;
+    },
+  );
+  assert.strictEqual((hostedDb.prepare('SELECT status FROM broadcast_queue WHERE id = ?').get(hostedJobId) as { status: string }).status, 'pending');
+
+  let capturedHostedUrl = '';
+  let capturedHostedBody: Record<string, unknown> | null = null;
+  const hostedEdgeId = await syncJobToHostedRelay(hostedJobId, {
+    db: hostedDb,
+    sessionVault: hostedVault,
+    tier: 'pennant-studio',
+    authSecret: DEFAULT_DEV_AUTH_SECRET,
+    encryptionKey: DEFAULT_DEV_ENCRYPTION_KEY,
+    fetchImpl: (async (input, init) => {
+      capturedHostedUrl = String(input);
+      capturedHostedBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      const pathname = new URL(capturedHostedUrl).pathname;
+      return worker.fetch(new Request(`https://pennant-hosted-relay.test${pathname}`, init), env);
+    }) as typeof fetch,
+  });
+  assert.ok(capturedHostedUrl.startsWith(HOSTED_RELAY_URL));
+  assert.ok(capturedHostedUrl.endsWith('/api/v1/schedule'));
+  assert.ok(capturedHostedBody);
+  const hostedBsky = capturedHostedBody?.bsky as { appPasswordEncrypted?: string; identifier?: string };
+  const hostedNostr = capturedHostedBody?.nostr as { signedEventJson?: string };
+  assert.strictEqual(hostedBsky.identifier, 'brand-alpha.bsky.social');
+  assert.notStrictEqual(hostedBsky.appPasswordEncrypted, PLAIN_PASS);
+  assert.strictEqual(await decryptAppPassword(String(hostedBsky.appPasswordEncrypted), DEFAULT_DEV_ENCRYPTION_KEY), PLAIN_PASS);
+  assert.strictEqual(JSON.stringify(capturedHostedBody).includes(PLAIN_PASS), false);
+  assert.strictEqual(JSON.stringify(capturedHostedBody).includes(NSEC), false);
+  assert.ok(hostedNostr.signedEventJson);
+  assert.strictEqual(capturedHostedBody?.tier, 'pennant-studio');
+  const hostedRow = hostedDb.prepare('SELECT status, edge_job_id FROM broadcast_queue WHERE id = ?').get(hostedJobId) as { status: string; edge_job_id: string };
+  assert.strictEqual(hostedRow.status, 'synced_edge');
+  assert.strictEqual(hostedRow.edge_job_id, hostedEdgeId);
+  hostedDb.close();
 
   console.log('[+] PASS: Hosted edge sessions, encrypted jobs, and unauthorized rejection.');
 }
