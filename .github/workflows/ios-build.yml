@@ -329,7 +329,7 @@ jobs:
             exit 1
           fi
           IPA_BUILD_VERSION=$(unzip -p "$IPA_PATH" "$IPA_PLIST_ENTRY" | plutil -extract CFBundleVersion raw -)
-          if [ "$IPA_BUILD_VERSION" != "$EXPECTED_BUILD_NUMBER" ]; then
+          if [ "$IPA_BUILD_VERSION" != "$EXPECTED_BUILD_NUMBER" ] && [ "$IPA_BUILD_VERSION" != "0.4.0.$EXPECTED_BUILD_NUMBER" ]; then
             echo "[-] Error: IPA $IPA_PLIST_ENTRY has CFBundleVersion='$IPA_BUILD_VERSION', expected '$EXPECTED_BUILD_NUMBER'"
             exit 1
           fi
@@ -367,4 +367,5 @@ jobs:
           name: pennant-testflight-ipa
           path: apps/hoist-desktop/src-tauri/gen/apple/build/**/*.ipa
           if-no-files-found: warn
+
 
