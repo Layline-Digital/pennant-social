@@ -15,7 +15,7 @@ export const MCP_CARD = {
   name: 'com.laylinedigital/pennant-mcp',
   title: 'Pennant MCP',
   description: 'Hosted MCP nodes from Layline Digital. Agents call mcp.laylinedigital.com over Streamable HTTP JSON-RPC.',
-  version: '0.3.0',
+  version: '0.3.1',
   websiteUrl: 'https://pennant.laylinedigital.com/mcp/',
   transport: { type: 'streamable-http', url: 'https://mcp.laylinedigital.com/mcp' },
   remotes: [{ type: 'streamable-http', url: 'https://mcp.laylinedigital.com/mcp' }],

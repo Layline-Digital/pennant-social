@@ -531,7 +531,7 @@ export function renderMcpJson(origin: string, handle = ''): string {
     name: profile ? `com.laylinedigital/${profile.serverKey}` : 'com.laylinedigital/pennant',
     title: profile ? profile.title : 'Pennant MCP',
     description: profile ? profile.description : 'Public notes for this tenant, served by Layline Digital.',
-    version: '0.3.0',
+    version: '0.3.1',
     transport: { type: 'streamable-http', url: `${origin}/mcp` },
     remotes: [{ type: 'streamable-http', url: `${origin}/mcp` }],
     capabilities: { tools: true, resources: true },

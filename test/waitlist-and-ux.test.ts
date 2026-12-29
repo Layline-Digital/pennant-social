@@ -538,7 +538,7 @@ async function main(): Promise<void> {
   }
   for (const card of wellKnownCards) {
     const parsed = JSON.parse(card) as { version?: string; remotes?: Array<{ url?: string }>; discovery?: string };
-    assert.strictEqual(parsed.version, '0.3.0');
+    assert.strictEqual(parsed.version, '0.3.1');
     assert.strictEqual(parsed.remotes?.[0]?.url, 'https://mcp.laylinedigital.com/mcp');
     assert.strictEqual(parsed.discovery, 'https://mcp.laylinedigital.com/.well-known/mcp.json');
     assert.strictEqual(card.includes('<html'), false);
@@ -724,7 +724,7 @@ async function main(): Promise<void> {
   assert.strictEqual(checkoutBody.error, 'checkout_unavailable');
   assert.strictEqual((checkoutPost.headers.get('content-type') || '').includes('text/html'), false);
   const registry = JSON.parse(read('registry/com.laylinedigital.pennant-mcp/server.json')) as { version?: string; remotes?: Array<{ url?: string }> };
-  assert.strictEqual(registry.version, '0.3.0');
+  assert.strictEqual(registry.version, '0.3.1');
   assert.strictEqual(registry.remotes?.[0]?.url, 'https://mcp.laylinedigital.com/mcp');
 
   const releasePages = [
