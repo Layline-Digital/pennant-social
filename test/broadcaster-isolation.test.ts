@@ -178,7 +178,10 @@ async function main(): Promise<void> {
   assert.ok(packageJson.includes('node test/broadcaster-isolation.test.ts'));
   assert.ok(launcher.includes("path.join(APP_ROOT, 'Publish-FleetBroadcast.ps1')"));
   assert.ok(launcher.includes('"-File", BROADCAST_SCRIPT'));
-  assert.ok(launcher.includes("os.platform() === 'win32'"));
+  assert.ok(launcher.includes('resolveLauncherBroadcastRunner'));
+  assert.ok(launcher.includes("platform === 'win32'"));
+  assert.ok(launcher.includes('powershell.exe'));
+  assert.strictEqual(launcher.includes('pwsh'), false);
   assertNoBannedCopy(commentText(ps1), 'broadcaster comments');
   assertNoBannedCopy(commentText(testSource), 'test comments');
   assertNoStackedParentheticals(commentText(ps1), 'broadcaster comments');

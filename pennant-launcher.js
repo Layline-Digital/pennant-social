@@ -488,10 +488,6 @@ export function resolveQueuePollOwner(daemonReady) {
 }
 
 export function resolveLauncherBroadcastRunner(platform = os.platform()) {
-  const windowsHost = os.platform() === 'win32';
-  if (windowsHost && platform === 'win32') {
-    return { ok: true, command: 'powershell.exe' };
-  }
   if (platform === 'win32') {
     return { ok: true, command: 'powershell.exe' };
   }

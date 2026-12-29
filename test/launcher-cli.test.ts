@@ -124,6 +124,16 @@ async function runLauncherCliTests() {
   assert.strictEqual(windowsRunner.ok, true, 'Windows hosts should resolve powershell.exe');
   assert.strictEqual(windowsRunner.command, 'powershell.exe', 'Windows runner must use powershell.exe');
 
+  const hostRunner = resolveLauncherBroadcastRunner();
+  if (process.platform === 'win32') {
+    assert.strictEqual(hostRunner.ok, true, 'Default Windows host runner should resolve powershell.exe');
+    assert.strictEqual(hostRunner.command, 'powershell.exe');
+  } else {
+    assert.strictEqual(hostRunner.ok, false, 'Default non-Windows host runner must return a structured error');
+    assert.strictEqual(hostRunner.error?.code, 'BROADCAST_RUNNER_UNAVAILABLE');
+    assert.strictEqual(JSON.stringify(hostRunner).includes('pwsh'), false, 'Default non-Windows runner payload must not mention pwsh');
+  }
+
   for (const platform of ['linux', 'darwin', 'freebsd']) {
     const runner = resolveLauncherBroadcastRunner(platform);
     assert.strictEqual(runner.ok, false, `${platform} must not resolve a PowerShell runner`);
