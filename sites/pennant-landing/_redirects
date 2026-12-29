@@ -2,6 +2,11 @@
 # PENNANT CANONICAL BRANDED EDGE SLUGS (Cloudflare Pages _redirects)
 # =========================================================================
 
+# --- MCP discovery JSON ---
+# Serve the discovery card as JSON. Never fall through to the HTML landing page.
+/.well-known/mcp.json           /mcp.json  200
+/mcp/.well-known/mcp.json       /mcp.json  200
+
 # --- Commercial & Licensing ---
 # Pennant Social annual seats open Stripe Checkout through the /buy Function.
 # Pennant MCP checkout stays on the MCP checkout Function.

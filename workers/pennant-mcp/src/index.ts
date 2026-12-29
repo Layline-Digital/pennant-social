@@ -435,10 +435,10 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     if (handle === 'alanwoodyard') return json({ error: 'not found' }, 404);
     return ogCard(request, env, 'og-image.png');
   }
-  const discoveryGet = request.method === 'GET' && (pathname === '/' || isWellKnownMcp(pathname) || pathname === '/llms.txt');
-  const documentHead = request.method === 'HEAD' && (pathname === '/' || isWellKnownMcp(pathname));
+  const discoveryGet = request.method === 'GET' && (pathname === '/' || pathname === '/mcp' || isWellKnownMcp(pathname) || pathname === '/llms.txt');
+  const documentHead = request.method === 'HEAD' && (pathname === '/' || pathname === '/mcp' || isWellKnownMcp(pathname));
   if (discoveryGet || documentHead) {
-    const kind = pathname === '/' && wantsHtmlLanding(request) ? 'html' : 'json';
+    const kind = (pathname === '/' || pathname === '/mcp') && wantsHtmlLanding(request) ? 'html' : 'json';
     const cacheKey = new Request(`${origin}${pathname}?view=${kind}`);
     if (request.method === 'GET') {
       const hit = await cache.match(cacheKey);
