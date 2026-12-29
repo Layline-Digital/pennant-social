@@ -117,12 +117,12 @@ jobs:
           fi
           while IFS= read -r PROJ_FILE; do
             [ -n "$PROJ_FILE" ] || continue
-            sed -i '' -E "s/(CURRENT_PROJECT_VERSION[[:space:]]*=[[:space:]]*)[0-9]+;/\1${BUILD_NUMBER};/g" "$PROJ_FILE"
+            sed -i '' -E "s/(CURRENT_PROJECT_VERSION[[:space:]]*=[[:space:]]*)[^;]+;/\1${BUILD_NUMBER};/g" "$PROJ_FILE"
             echo "[+] Updated CURRENT_PROJECT_VERSION=$BUILD_NUMBER in $PROJ_FILE"
           done < <(find apps/hoist-desktop/src-tauri/gen/apple -name "project.pbxproj" -not -path "*/Pods/*")
           while IFS= read -r PROJ_YML; do
             [ -n "$PROJ_YML" ] || continue
-            sed -i '' -E "s/(CURRENT_PROJECT_VERSION:[[:space:]]*)[0-9\"']*/\1\"${BUILD_NUMBER}\"/g" "$PROJ_YML"
+            sed -i '' -E "s/(CURRENT_PROJECT_VERSION:[[:space:]]*).*/\1\"${BUILD_NUMBER}\"/g" "$PROJ_YML"
             echo "[+] Updated CURRENT_PROJECT_VERSION=$BUILD_NUMBER in $PROJ_YML"
           done < <(find apps/hoist-desktop/src-tauri/gen/apple -name "project.yml" -not -path "*/Pods/*")
           echo "IOS_BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
@@ -169,9 +169,70 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY_PATH: ${{ env.APPLE_API_KEY_PATH }}
           APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_BUILD_NUMBER: ${{ env.IOS_BUILD_NUMBER }}
         run: |
           set -euo pipefail
-          npx @tauri-apps/cli ios build --export-method app-store-connect
+          npx @tauri-apps/cli ios build --export-method app-store-connect --build-number "$IOS_BUILD_NUMBER"
+
+      - name: Sync Post-Build CFBundleVersion Before Verification
+        env:
+          IOS_BUILD_NUMBER: ${{ env.IOS_BUILD_NUMBER }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$IOS_BUILD_NUMBER" | grep -Eq '^[1-9][0-9]*$'; then
+            echo "[-] Error: Invalid IOS_BUILD_NUMBER='$IOS_BUILD_NUMBER'"
+            exit 1
+          fi
+          echo "[*] Re-applying monotonic CFBundleVersion=$IOS_BUILD_NUMBER post-build before verification..."
+          TARGET_PLIST="apps/hoist-desktop/src-tauri/gen/apple/pennant-social_iOS/Info.plist"
+          if [ ! -f "$TARGET_PLIST" ]; then
+            echo "[-] Error: Expected iOS Info.plist not found at $TARGET_PLIST"
+            exit 1
+          fi
+          PLISTS=$(find apps/hoist-desktop/src-tauri/gen/apple -name "Info.plist" -not -path "*/Pods/*" -not -path "*/build/*" | sort)
+          if [ -z "$PLISTS" ]; then
+            echo "[-] Error: No Info.plist found under apps/hoist-desktop/src-tauri/gen/apple"
+            exit 1
+          fi
+          TARGET_UPDATED=0
+          while IFS= read -r PLIST; do
+            [ -n "$PLIST" ] || continue
+            if /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" >/dev/null 2>&1; then
+              /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $IOS_BUILD_NUMBER" "$PLIST"
+            else
+              /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $IOS_BUILD_NUMBER" "$PLIST"
+            fi
+            ACTUAL_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" 2>/dev/null || true)
+            if [ "$ACTUAL_BUILD" != "$IOS_BUILD_NUMBER" ]; then
+              echo "[-] Error: Failed to sync CFBundleVersion=$IOS_BUILD_NUMBER in $PLIST (got '$ACTUAL_BUILD')"
+              exit 1
+            fi
+            if [ "$PLIST" = "$TARGET_PLIST" ]; then
+              TARGET_UPDATED=1
+            fi
+            echo "[+] Synced post-build CFBundleVersion=$IOS_BUILD_NUMBER in $PLIST"
+          done <<< "$PLISTS"
+          if [ "$TARGET_UPDATED" -ne 1 ]; then
+            echo "[-] Error: $TARGET_PLIST was not included in post-build Info.plist sync pass"
+            exit 1
+          fi
+          while IFS= read -r PROJ_FILE; do
+            [ -n "$PROJ_FILE" ] || continue
+            sed -i '' -E "s/(CURRENT_PROJECT_VERSION[[:space:]]*=[[:space:]]*)[^;]+;/\1${IOS_BUILD_NUMBER};/g" "$PROJ_FILE"
+            echo "[+] Synced post-build CURRENT_PROJECT_VERSION=$IOS_BUILD_NUMBER in $PROJ_FILE"
+          done < <(find apps/hoist-desktop/src-tauri/gen/apple -name "project.pbxproj" -not -path "*/Pods/*")
+          while IFS= read -r PROJ_YML; do
+            [ -n "$PROJ_YML" ] || continue
+            sed -i '' -E "s/(CURRENT_PROJECT_VERSION:[[:space:]]*).*/\1\"${IOS_BUILD_NUMBER}\"/g" "$PROJ_YML"
+            echo "[+] Synced post-build CURRENT_PROJECT_VERSION=$IOS_BUILD_NUMBER in $PROJ_YML"
+          done < <(find apps/hoist-desktop/src-tauri/gen/apple -name "project.yml" -not -path "*/Pods/*")
+          while IFS= read -r ARCHIVE_PLIST; do
+            [ -n "$ARCHIVE_PLIST" ] || continue
+            if /usr/libexec/PlistBuddy -c "Print :ApplicationProperties:CFBundleVersion" "$ARCHIVE_PLIST" >/dev/null 2>&1; then
+              /usr/libexec/PlistBuddy -c "Set :ApplicationProperties:CFBundleVersion $IOS_BUILD_NUMBER" "$ARCHIVE_PLIST"
+              echo "[+] Synced archive metadata CFBundleVersion=$IOS_BUILD_NUMBER in $ARCHIVE_PLIST"
+            fi
+          done < <(find apps/hoist-desktop/src-tauri/gen/apple/build -maxdepth 2 -path "*.xcarchive/Info.plist" 2>/dev/null || true)
 
       - name: Pre-Upload Verification (Fail-Closed)
         env:
