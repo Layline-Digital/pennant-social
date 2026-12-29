@@ -178,6 +178,31 @@
     </article>
   </section>
 
+  <div class="section-label">STARTER TEMPLATES</div>
+  <section class="grid" id="starter-templates">
+    <article class="card">
+      <div class="card-title">// Club Rulebook Node</div>
+      <p class="card-p">Index bylaws from GitHub and announcements from an RSS feed for quick member lookups.</p>
+      <div class="actions">
+        <button class="btn-secondary" type="button" data-template="club-rulebook">Use Club Rulebook Node</button>
+      </div>
+    </article>
+    <article class="card">
+      <div class="card-title">// Podcast Transcript Node</div>
+      <p class="card-p">Pull episode transcripts and show updates from RSS without downloading audio files.</p>
+      <div class="actions">
+        <button class="btn-secondary" type="button" data-template="podcast-transcript">Use Podcast Transcript Node</button>
+      </div>
+    </article>
+    <article class="card">
+      <div class="card-title">// Creator Press Kit Node</div>
+      <p class="card-p">Pair public Bluesky updates with a newsletter feed so reporters can query accurate notes.</p>
+      <div class="actions">
+        <button class="btn-secondary" type="button" data-template="creator-press-kit">Use Creator Press Kit Node</button>
+      </div>
+    </article>
+  </section>
+
   <div class="section-label">SIXTY SECONDS</div>
   <section class="panel" id="onboard">
     <form class="card" id="onboard-form">
@@ -349,6 +374,47 @@
         list.appendChild(li);
       });
     }
+    var STARTER_TEMPLATES = {
+      'club-rulebook': {
+        aKind: 'github',
+        aValue: 'https://github.com/example/club-rulebook',
+        bKind: 'rss',
+        bValue: 'https://example.org/announcements.xml',
+        label: 'Club Rulebook Node'
+      },
+      'podcast-transcript': {
+        aKind: 'podcast',
+        aValue: 'https://example.org/podcast/feed.xml',
+        bKind: 'rss',
+        bValue: 'https://example.org/show-notes.xml',
+        label: 'Podcast Transcript Node'
+      },
+      'creator-press-kit': {
+        aKind: 'bluesky',
+        aValue: '@example.bsky.social',
+        bKind: 'substack',
+        bValue: 'https://example.substack.com/feed',
+        label: 'Creator Press Kit Node'
+      }
+    };
+    document.querySelectorAll('[data-template]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-template') || '';
+        var tpl = STARTER_TEMPLATES[key];
+        if (!tpl) return;
+        var kindA = byId('source-a-kind');
+        var valA = byId('source-a-value');
+        var kindB = byId('source-b-kind');
+        var valB = byId('source-b-value');
+        if (kindA) kindA.value = tpl.aKind;
+        if (valA) valA.value = tpl.aValue;
+        if (kindB) kindB.value = tpl.bKind;
+        if (valB) valB.value = tpl.bValue;
+        setStatus(tpl.label + ' loaded. Enter your handle and Supporter Key, then run two sources.');
+        var handleField = byId('onboard-handle');
+        if (handleField) handleField.focus();
+      });
+    });
     var handleInput = byId('onboard-handle');
     if (handleInput) handleInput.addEventListener('input', paintHost);
     document.querySelectorAll('[data-unlock-tier]').forEach(function (link) {

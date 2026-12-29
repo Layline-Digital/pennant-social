@@ -84,7 +84,12 @@ export function showpieceProfile(origin: string, handle = ''): ShowpieceProfile 
   };
 }
 
-export function renderAlanNodePage(): string {
+export function formatMonthlyUsageCard(queriesThisMonth: number): string {
+  const safeCount = Number.isFinite(queriesThisMonth) && queriesThisMonth >= 0 ? Math.floor(queriesThisMonth) : 0;
+  return `${safeCount} queries served this month, $0 token bill`;
+}
+
+export function renderAlanNodePage(monthlyQueries = 0): string {
   const config = JSON.stringify({
     mcpServers: {
       alanwoodyard: { url: ALAN_NODE_ORIGIN },
@@ -92,6 +97,7 @@ export function renderAlanNodePage(): string {
   }, null, 2);
   const safeConfig = escapeHtml(config);
   const endpoint = escapeHtml(ALAN_NODE_ORIGIN);
+  const usageCard = escapeHtml(formatMonthlyUsageCard(monthlyQueries));
   const image = `${ALAN_NODE_ORIGIN}/og-alan-mcp-1200x630.png`;
   return `<!DOCTYPE html>
 <html lang="en">
@@ -154,6 +160,16 @@ export function renderAlanNodePage(): string {
       font-weight: 600;
     }
     .lede { margin: 16px 0 0; max-width: 62ch; color: var(--paper); }
+    .usage-card {
+      margin-top: 20px;
+      padding: 12px 14px;
+      border: 1px solid var(--slate);
+      border-radius: 4px;
+      background: var(--ground);
+      color: var(--paper);
+      font-family: var(--mono);
+      font-size: 13px;
+    }
     section { margin-top: 32px; }
     h2 {
       margin: 0 0 10px;
@@ -201,6 +217,7 @@ export function renderAlanNodePage(): string {
     <p class="kicker">MCP endpoint</p>
     <h1>${ALAN_NODE_TITLE}</h1>
     <p class="lede">${ALAN_NODE_DESCRIPTION}</p>
+    <div class="usage-card" id="monthly-usage-card">${usageCard}</div>
     <section>
       <h2>Endpoint</h2>
       <input id="endpoint" readonly value="${endpoint}" />
@@ -248,10 +265,11 @@ export function renderAlanNodePage(): string {
 </html>`;
 }
 
-export function renderShowpiece(origin: string, handle = ''): string {
+export function renderShowpiece(origin: string, handle = '', monthlyQueries = 0): string {
   const profile = showpieceProfile(origin, handle);
-  if (!profile) return renderAlanNodePage();
+  if (!profile) return renderAlanNodePage(monthlyQueries);
   const mcp = `${origin}/mcp`;
+  const usageCard = escapeHtml(formatMonthlyUsageCard(monthlyQueries));
   const claude = JSON.stringify({ mcpServers: { [profile.serverKey]: { url: mcp } } }, null, 2);
   const cursor = JSON.stringify({ mcpServers: { [profile.serverKey]: { url: mcp } } }, null, 2);
   const chatgpt = JSON.stringify({ mcp: { url: mcp } }, null, 2);
@@ -324,6 +342,18 @@ export function renderShowpiece(origin: string, handle = ''): string {
     .hero { width: 100%; max-width: 900px; padding: 64px 24px 24px; text-align: center; }
     h1 { font-family: var(--mono); font-size: clamp(32px, 5vw, 48px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
     .subtitle { font-size: 17px; color: var(--text-sub); max-width: 680px; margin: 16px auto 0; }
+    .usage-card {
+      display: inline-block;
+      margin: 18px auto 0;
+      padding: 10px 16px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--green);
+      font-family: var(--plex);
+      font-size: 12px;
+      font-weight: 700;
+    }
     .grid { width: 100%; max-width: 1000px; padding: 24px 24px 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 24px; display: flex; flex-direction: column; gap: 10px; }
     .card-title { font-family: var(--mono); font-size: 14px; font-weight: 700; color: #fff; }
@@ -364,6 +394,7 @@ export function renderShowpiece(origin: string, handle = ''): string {
   <section class="hero">
     <h1>${safeTitle}</h1>
     <p class="subtitle">${safeDescription}</p>
+    <div class="usage-card" id="monthly-usage-card">${usageCard}</div>
   </section>
   <section class="grid">
     <article class="card">

@@ -173,6 +173,10 @@ function migrate(sql: SqlStorage): void {
       paused INTEGER NOT NULL DEFAULT 0,
       last_sync_at TEXT
     )`,
+    `CREATE TABLE IF NOT EXISTS sync_status (
+      source_id TEXT PRIMARY KEY,
+      status TEXT NOT NULL
+    )`,
     `CREATE TABLE IF NOT EXISTS rate_counters (
       bucket TEXT PRIMARY KEY,
       count INTEGER NOT NULL,
@@ -310,7 +314,7 @@ export class TenantNodeDO {
     return found.length ? String(found[0].etag || '') : '';
   }
 
-  private upsertState(sourceId: string, etag: string, extra?: { failures?: number; paused?: number; lastHash?: string; lastSyncAt?: string }): void {
+  private upsertState(sourceId: string, etag: string, extra?: { failures?: number; paused?: number; lastHash?: string; lastSyncAt?: string; status?: 'ok' | 'unchanged' | 'paused' }): void {
     this.sql().exec('DELETE FROM sync_state WHERE source_id = ?', sourceId);
     this.sql().exec(
       'INSERT INTO sync_state (source_id, etag, last_hash, failures, paused, last_sync_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -321,6 +325,46 @@ export class TenantNodeDO {
       extra?.paused || 0,
       extra?.lastSyncAt || '',
     );
+    if (extra?.status) {
+      this.sql().exec('DELETE FROM sync_status WHERE source_id = ?', sourceId);
+      this.sql().exec('INSERT INTO sync_status (source_id, status) VALUES (?, ?)', sourceId, extra.status);
+    }
+  }
+
+  sourceStatuses(): Array<{ id: string; last_sync_at: string; paused: boolean; failures: number; status: 'ok' | 'unchanged' | 'paused' }> {
+    const states = rowsOf(
+      this.sql(),
+      `SELECT source_id, failures, paused, last_sync_at
+       FROM sync_state
+       WHERE source_id NOT IN ('__plan__', '__sync__', '__digest__')
+       ORDER BY source_id ASC
+       LIMIT 20`,
+    );
+    const statuses = rowsOf(
+      this.sql(),
+      'SELECT source_id, status FROM sync_status LIMIT 20',
+    );
+    const statusMap = new Map<string, string>();
+    for (const row of statuses) {
+      statusMap.set(String(row.source_id), String(row.status || ''));
+    }
+    return states.map((row) => {
+      const id = String(row.source_id);
+      const paused = Number(row.paused) === 1;
+      const recorded = statusMap.get(id);
+      const status: 'ok' | 'unchanged' | 'paused' = paused
+        ? 'paused'
+        : recorded === 'unchanged'
+          ? 'unchanged'
+          : 'ok';
+      return {
+        id,
+        last_sync_at: String(row.last_sync_at || ''),
+        paused,
+        failures: Number(row.failures || 0),
+        status,
+      };
+    });
   }
 
   plan(): McpPlan {
@@ -501,6 +545,9 @@ export class TenantNodeDO {
       if (request.method === 'GET' && url.pathname === '/internal/usage') {
         return Response.json({ ...this.usage(), writesToday: this.writesToday(), plan: this.plan(), syncDisabled: this.syncDisabled() });
       }
+      if (request.method === 'GET' && url.pathname === '/internal/status') {
+        return Response.json({ ok: true, sources: this.sourceStatuses() });
+      }
       if (request.method === 'GET' && url.pathname === '/internal/export') {
         const since = url.searchParams.get('since') || new Date(0).toISOString();
         const bytes = JSON.stringify(this.exportSince(since));
@@ -522,11 +569,17 @@ export class TenantNodeDO {
         const reports = [];
         for (const source of sources.slice(0, 20)) {
           const result = await runImport(source, { nowMs: this.now(), fetchImpl: this.env.fetchImpl, handle });
+          const syncStatus: 'ok' | 'unchanged' | 'paused' = result.state.paused
+            ? 'paused'
+            : result.report.status === 'unchanged'
+              ? 'unchanged'
+              : 'ok';
           this.upsertState(result.state.id || source.id, result.state.etag || '', {
             failures: result.state.failures,
             paused: result.state.paused ? 1 : 0,
             lastHash: result.state.contentHash || '',
             lastSyncAt: new Date(this.now()).toISOString(),
+            status: syncStatus,
           });
           next.push(result.state);
           reports.push(result.report);
