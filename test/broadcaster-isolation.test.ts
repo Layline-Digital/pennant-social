@@ -3,6 +3,7 @@
  *
  * Dry-run dispatch for pennant keeps the Pennant footer. Other account
  * prefixes such as alan and accessparalegal keep the original message.
+ * The Hoist daemon HTTP blast path follows the same account gate.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  * Licensed under the MIT License.
@@ -10,9 +11,15 @@
 
 import assert from 'node:assert';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
+import { handleFleetHttp } from '../packages/core/src/fleet/fleet-command.ts';
+import { SessionVault } from '../packages/core/src/crypto/session-vault.ts';
+import { BroadcastDaemon } from '../packages/core/src/queue/broadcast-daemon.ts';
+import { appendAttributionFooter } from '../packages/core/src/attribution/protocol-badge.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = path.join(ROOT, 'Publish-FleetBroadcast.ps1');
@@ -204,12 +211,139 @@ async function main(): Promise<void> {
     assertNoPennantFooter(isolatedPayload, `${account} payload`);
     console.log(`[+] PASS: ${account} dry-run has no Pennant footer`);
   }
+
+  const db = new Database(':memory:');
+  const server = http.createServer((req, res) => {
+    const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+    if (pathname.startsWith('/api/fleet/')) {
+      handleFleetHttp(req, res, db, pathname, { port: 7420 });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const port = (server.address() as { port: number }).port;
+  const base = `http://127.0.0.1:${port}`;
+
+  async function blastDryRun(account: string): Promise<{ status: number; json: any }> {
+    const res = await fetch(`${base}/api/fleet/blast?dryRun=1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        account,
+        message: MESSAGE,
+        targets: ['mastodon', 'bluesky', 'matrix'],
+        appendAttributionBadge: true,
+      }),
+    });
+    return { status: res.status, json: await res.json() };
+  }
+
+  function outboundTexts(json: any): Record<string, string> {
+    const targets = (json.job?.broadcastPayload?.targets || []) as Array<{ protocol: string; text: string }>;
+    return Object.fromEntries(targets.map((target) => [target.protocol, target.text]));
+  }
+
+  const pennantBlast = await blastDryRun('pennant');
+  assert.strictEqual(pennantBlast.status, 200, JSON.stringify(pennantBlast.json));
+  assert.strictEqual(pennantBlast.json.dryRun, true);
+  assert.strictEqual(pennantBlast.json.queueId, null);
+  const pennantTexts = outboundTexts(pennantBlast.json);
+  assert.ok(pennantTexts.mastodon.includes(MASTODON_LINE), `pennant blast mastodon footer missing\n${pennantTexts.mastodon}`);
+  assert.ok(pennantTexts.bluesky.includes(BLUESKY_LINE), `pennant blast bluesky footer missing\n${pennantTexts.bluesky}`);
+  assert.ok(pennantTexts.matrix.includes(MATRIX_LINE), `pennant blast matrix footer missing\n${pennantTexts.matrix}`);
+  console.log('[+] PASS: /api/fleet/blast?dryRun=1 keeps the Pennant footer for account pennant');
+
+  const pennantCase = await blastDryRun('Pennant');
+  assert.strictEqual(pennantCase.status, 200, JSON.stringify(pennantCase.json));
+  assert.ok(outboundTexts(pennantCase.json).mastodon.includes(MASTODON_LINE));
+  console.log('[+] PASS: Hoist blast account match is case-insensitive');
+
+  for (const account of ['alan', 'accessparalegal']) {
+    const isolatedBlast = await blastDryRun(account);
+    assert.strictEqual(isolatedBlast.status, 200, JSON.stringify(isolatedBlast.json));
+    const isolatedTexts = outboundTexts(isolatedBlast.json);
+    assert.strictEqual(isolatedTexts.mastodon, MESSAGE);
+    assert.strictEqual(isolatedTexts.bluesky, MESSAGE);
+    assert.strictEqual(isolatedTexts.matrix, MESSAGE);
+    assertNoPennantFooter(Object.values(isolatedTexts).join('\n'), `${account} blast payload`);
+    console.log(`[+] PASS: /api/fleet/blast?dryRun=1 omits the Pennant footer for account ${account}`);
+  }
+
+  const scheduleAlan = await fetch(`${base}/api/fleet/schedule?dryRun=1`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      account: 'alan',
+      message: MESSAGE,
+      targets: ['mastodon'],
+      scheduledFor: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      appendAttributionBadge: true,
+    }),
+  });
+  const scheduleAlanJson = await scheduleAlan.json() as any;
+  assert.strictEqual(scheduleAlan.status, 200, JSON.stringify(scheduleAlanJson));
+  assert.strictEqual(outboundTexts(scheduleAlanJson).mastodon, MESSAGE);
+  console.log('[+] PASS: /api/fleet/schedule?dryRun=1 omits the Pennant footer for account alan');
+
+  if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+  await new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve()));
+  db.close();
+
+  const daemonDb = new Database(':memory:');
+  const vault = new SessionVault();
+  for (const profileId of ['pennant', 'alan']) {
+    vault.registerProfile({
+      profileId,
+      mastodon: {
+        token: `token-${profileId}`,
+        instance: 'https://pennant-social.laylinedigital.com',
+      },
+    });
+  }
+  const dispatched: Array<{ profileHint: string; status: string }> = [];
+  const daemon = new BroadcastDaemon({
+    db: daemonDb,
+    sessionVault: vault,
+    fetchImpl: async (_input, init) => {
+      const body = JSON.parse(String(init?.body || '{}')) as { status?: string };
+      dispatched.push({ profileHint: String(init?.headers && (init.headers as Record<string, string>).Authorization || ''), status: String(body.status || '') });
+      return new Response(JSON.stringify({ id: '1' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    },
+  });
+
+  const pennantJob = daemon.enqueueBroadcast({
+    targets: [{
+      profileId: 'pennant',
+      protocol: 'mastodon',
+      text: appendAttributionFooter(MESSAGE, 'mastodon'),
+    }],
+    metadata: { account: 'pennant', appendAttributionBadge: true },
+  });
+  await daemon.dispatchJob(pennantJob);
+  assert.ok(dispatched[0].status.includes(MASTODON_LINE), `daemon pennant dispatch dropped footer\n${dispatched[0].status}`);
+
+  const alanJob = daemon.enqueueBroadcast({
+    targets: [{
+      profileId: 'alan',
+      protocol: 'mastodon',
+      text: appendAttributionFooter(MESSAGE, 'mastodon'),
+    }],
+    metadata: { account: 'alan', appendAttributionBadge: true },
+  });
+  await daemon.dispatchJob(alanJob);
+  assert.strictEqual(dispatched[1].status, MESSAGE);
+  assertNoPennantFooter(dispatched[1].status, 'alan daemon dispatch');
+  console.log('[+] PASS: BroadcastDaemon dispatch keeps the Pennant footer only for pennant');
+
+  daemon.close();
+  daemonDb.close();
 }
 
 main().then(() => {
   console.log('[+] PASS: Broadcaster isolation verified.');
-  process.exit(0);
 }).catch((err) => {
   console.error('[-] Broadcaster isolation tests failed:', err);
-  process.exit(1);
+  process.exitCode = 1;
 });

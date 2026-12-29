@@ -13,6 +13,7 @@ import type Database from 'better-sqlite3';
 import {
   appendAttributionFooter,
   blueskyAttributionFacets,
+  isPennantAccount,
   matrixAttributionHtml,
   type AttributionProtocol,
 } from '../attribution/protocol-badge.ts';
@@ -93,6 +94,7 @@ export interface FleetCommandResult {
 
 export interface FleetCommandInput {
   profileId?: unknown;
+  account?: unknown;
   message?: unknown;
   targets?: unknown;
   url?: unknown;
@@ -190,6 +192,16 @@ function badgeRequested(value: unknown): boolean {
   return value === true || value === 'true' || value === 1 || value === '1';
 }
 
+function resolveFleetAccount(input: FleetCommandInput): string {
+  if (typeof input.profileId === 'string' && input.profileId.trim()) return input.profileId.trim();
+  if (typeof input.account === 'string' && input.account.trim()) return input.account.trim();
+  return '';
+}
+
+function attributionEnabled(input: FleetCommandInput, account: string): boolean {
+  return badgeRequested(input.appendAttributionBadge) && isPennantAccount(account);
+}
+
 function textForProtocol(protocol: QuadProtocol, text: string, includeBadge: boolean): string {
   if (!includeBadge) return text;
   return appendAttributionFooter(text, protocol as AttributionProtocol);
@@ -246,9 +258,9 @@ export function validateQuadPayload(action: FleetAction, input: FleetCommandInpu
   };
 } {
   const dryRun = input.dryRun === true || input.dryRun === 'true' || input.dryRun === 1 || input.dryRun === '1';
-  const includeBadge = badgeRequested(input.appendAttributionBadge);
   const errors: FleetFieldError[] = [];
-  const profileId = typeof input.profileId === 'string' ? input.profileId.trim() : '';
+  const profileId = resolveFleetAccount(input);
+  const includeBadge = attributionEnabled(input, profileId);
   const message = typeof input.message === 'string' ? input.message : '';
 
   if (!profileId || !PROFILE_ID_PATTERN.test(profileId)) {
@@ -336,6 +348,8 @@ export function validateQuadPayload(action: FleetAction, input: FleetCommandInpu
       url,
       tags,
       contentWarning,
+      account: profileId,
+      appendAttributionBadge: includeBadge,
     },
   };
 
@@ -444,6 +458,7 @@ export function executeFleetCommand(action: FleetAction, input: FleetCommandInpu
       profileId: validated.profileId,
       scheduledFor: validated.scheduledFor,
       protocols: validated.protocols,
+      job: validated.job as unknown as Record<string, unknown>,
       errors: [],
     };
   }

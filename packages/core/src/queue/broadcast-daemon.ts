@@ -18,6 +18,13 @@ import { MediaAirlock, globalMediaAirlock, type PreStagedMedia } from '../adapte
 import type { FleetIngestPayload } from '../adapters/fleet-ingest.ts';
 import { measureLocalPost, type LocalPostMeasure } from '../text/grapheme.ts';
 import { preSignNostrNote } from '../scheduler/edge-bridge.ts';
+import {
+  appendAttributionFooter,
+  attributionLine,
+  isPennantAccount,
+  stripAttributionFooter,
+  type AttributionProtocol,
+} from '../attribution/protocol-badge.ts';
 
 
 export type QueueStatus = 'pending' | 'staging' | 'dispatched' | 'partial' | 'failed' | 'synced_edge';
@@ -127,6 +134,30 @@ export function normalizeBroadcastTargets(payload: Partial<BroadcastPayload> & R
     });
   }
   return normalized;
+}
+
+function badgeRequested(value: unknown): boolean {
+  return value === true || value === 'true' || value === 1 || value === '1';
+}
+
+export function isolateDispatchAttribution(
+  target: BroadcastTargetPayload,
+  payload: Partial<BroadcastPayload> & Record<string, unknown> = {},
+): BroadcastTargetPayload {
+  const protocol = target.protocol as AttributionProtocol;
+  const account = String(target.profileId || payload.account || payload.metadata?.account || payload.metadata?.profileId || '').trim();
+  if (!isPennantAccount(account)) {
+    const text = stripAttributionFooter(target.text, protocol);
+    const next: BroadcastTargetPayload = { ...target, text };
+    if (text !== target.text && protocol === 'bluesky') next.facets = undefined;
+    return next;
+  }
+
+  const requested = badgeRequested(payload.metadata?.appendAttributionBadge ?? payload.appendAttributionBadge);
+  if (requested && !target.text.endsWith(attributionLine(protocol))) {
+    return { ...target, text: appendAttributionFooter(target.text, protocol) };
+  }
+  return target;
 }
 
 async function defaultPublishNostr(relay: string, event: { id: string }): Promise<NostrPublishReceipt> {
@@ -578,7 +609,7 @@ export class BroadcastDaemon {
     const payload = JSON.parse(job.payload_json) as BroadcastPayload & Record<string, unknown>;
     const endpointResults: EndpointDispatchResult[] = [];
 
-    const targetList = normalizeBroadcastTargets(payload);
+    const targetList = normalizeBroadcastTargets(payload).map((target) => isolateDispatchAttribution(target, payload));
     const tasks = targetList.map(async (target) => {
       const res = await this.dispatchTarget(jobId, target);
       endpointResults.push(res);
@@ -778,7 +809,7 @@ export class BroadcastDaemon {
 
       case 'mastodon': {
         const mastoCreds = creds?.mastodon;
-        const instance = (mastoCreds?.instance || 'https://social.pennant.laylinedigital.com').replace(/\/$/, '');
+        const instance = (mastoCreds?.instance || 'https://pennant-social.laylinedigital.com').replace(/\/$/, '');
         const endpoint = `${instance}/api/v1/statuses`;
 
         if (!mastoCreds?.token) {

@@ -125,7 +125,7 @@ async function main() {
   const matrixMessage = 'Fish & chips <room> "quoted" it\'s ready';
   const matrixUrl = 'https://example.com/q?a=1&b=2';
   const matrixDry = executeFleetCommand('blast', {
-    profileId: 'stax',
+    profileId: 'pennant',
     message: matrixMessage,
     url: matrixUrl,
     targets: ['matrix'],
@@ -139,7 +139,7 @@ async function main() {
   assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM broadcast_queue').get().n, 0);
 
   const matrixPlan = validateQuadPayload('blast', {
-    profileId: 'stax',
+    profileId: 'pennant',
     message: matrixMessage,
     url: matrixUrl,
     targets: ['matrix'],
