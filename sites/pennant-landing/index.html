@@ -445,6 +445,7 @@
         } catch (e) {}
       });
 
+      var pennantCheckoutUrl = 'https://pennant.laylinedigital.com/mcp/checkout';
       function pennantCheckoutRoute(platform, storefront, tier) {
         var code = String(storefront || '').trim().toUpperCase();
         var checkoutLinks = {
@@ -459,6 +460,33 @@
           return { channel: 'web', commissionRate: 0, webLinked: true, url: url };
         }
         return { channel: 'store', commissionRate: null, webLinked: false, url: null };
+      }
+      function startPennantSocialCheckout(link) {
+        var sku = link.getAttribute('data-checkout-tier') || 'pennant-studio';
+        fetch(pennantCheckoutUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'accept': 'application/json' },
+          body: JSON.stringify({
+            sku: sku,
+            success_url: 'https://pennant.laylinedigital.com/releases/?session_id={CHECKOUT_SESSION_ID}',
+            cancel_url: 'https://pennant.laylinedigital.com/'
+          })
+        }).then(function (res) {
+          return res.json().then(function (payload) {
+            return { ok: res.ok, payload: payload };
+          }).catch(function () {
+            return { ok: false, payload: null };
+          });
+        }).then(function (result) {
+          var url = result.payload && typeof result.payload.url === 'string' ? result.payload.url : '';
+          if (result.ok && url.indexOf('https://') === 0) {
+            window.location.assign(url);
+            return;
+          }
+          window.location.assign(link.getAttribute('href') || '/buy?tier=' + sku);
+        }).catch(function () {
+          window.location.assign(link.getAttribute('href') || '/buy?tier=' + sku);
+        });
       }
 
       var checkoutParams = new URLSearchParams(window.location.search);
@@ -476,6 +504,11 @@
         link.setAttribute('data-channel', route.channel);
         link.setAttribute('data-commission', route.commissionRate === null ? '' : String(route.commissionRate));
         if (route.url) link.setAttribute('href', route.url);
+        link.addEventListener('click', function (event) {
+          if (link.getAttribute('data-channel') === 'store') return;
+          event.preventDefault();
+          startPennantSocialCheckout(link);
+        });
       });
     })();
   </script>

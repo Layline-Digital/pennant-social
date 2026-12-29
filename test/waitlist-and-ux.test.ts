@@ -491,6 +491,15 @@ async function main(): Promise<void> {
     assert.ok(page.includes('desktop or CLI release'));
     assert.ok(page.includes('href="/buy?tier=pennant-studio"'));
     assert.ok(page.includes('href="/buy?tier=pennant-agency"'));
+    assert.ok(page.includes('https://pennant.laylinedigital.com/mcp/checkout'));
+    assert.ok(page.includes('data-checkout-tier="pennant-studio"'));
+    assert.ok(page.includes('data-checkout-tier="pennant-agency"'));
+    assert.ok(page.includes('fetch(pennantCheckoutUrl'));
+    assert.ok(page.includes("method: 'POST'"));
+    assert.ok(page.includes('sku: sku'));
+    assert.ok(page.includes("success_url: 'https://pennant.laylinedigital.com/releases/?session_id={CHECKOUT_SESSION_ID}'"));
+    assert.ok(page.includes("cancel_url: 'https://pennant.laylinedigital.com/'"));
+    assert.ok(page.includes('window.location.assign(url)'));
     assert.strictEqual(page.includes('href="/mcp/#pricing"'), false);
   }
 
@@ -571,15 +580,75 @@ async function main(): Promise<void> {
     assert.ok(redirects.includes('/hoist                   /releases/ 301'));
     assert.ok(redirects.includes('/hoist/                  /releases/ 301'));
   }
-  const buyMissing = await onPennantBuy({
+  const buySource = read('sites/pennant-landing/functions/buy.js');
+  assert.ok(buySource.includes('https://pennant.laylinedigital.com/mcp/checkout'));
+  assert.ok(buySource.includes('sku: tier'));
+  assert.ok(buySource.includes('success_url: SUCCESS_URL'));
+  assert.ok(buySource.includes('cancel_url: CANCEL_URL'));
+  assert.ok(buySource.includes('STRIPE_SECRET_KEY'));
+  assertPlain(commentText(buySource), 'buy comments');
+  assertCredits(commentText(buySource), 'buy comments');
+  assert.strictEqual(buySource.includes('\u2014'), false);
+
+  const proxyCalls: Array<{ url: string; body: string; method: string }> = [];
+  const buyProxyStudio = await onPennantBuy({
+    request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-studio'),
+    env: {
+      fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
+        proxyCalls.push({
+          url: String(input),
+          body: String(init?.body || ''),
+          method: String(init?.method || 'GET'),
+        });
+        return new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_proxy_studio' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  });
+  assert.strictEqual(buyProxyStudio.status, 303);
+  assert.strictEqual(buyProxyStudio.headers.get('location'), 'https://checkout.stripe.com/c/pay/cs_proxy_studio');
+  assert.strictEqual(proxyCalls.length, 1);
+  assert.strictEqual(proxyCalls[0].url, 'https://pennant.laylinedigital.com/mcp/checkout');
+  assert.strictEqual(proxyCalls[0].method, 'POST');
+  const proxyStudioBody = JSON.parse(proxyCalls[0].body) as { sku?: string; success_url?: string; cancel_url?: string };
+  assert.strictEqual(proxyStudioBody.sku, 'pennant-studio');
+  assert.strictEqual(proxyStudioBody.success_url, 'https://pennant.laylinedigital.com/releases/?session_id={CHECKOUT_SESSION_ID}');
+  assert.strictEqual(proxyStudioBody.cancel_url, 'https://pennant.laylinedigital.com/');
+  assert.strictEqual(proxyCalls[0].body.includes('mcp-solo'), false);
+
+  const buyProxyAgency = await onPennantBuy({
+    request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-agency'),
+    env: {
+      fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
+        assert.strictEqual(String(input), 'https://pennant.laylinedigital.com/mcp/checkout');
+        const body = JSON.parse(String(init?.body || '')) as { sku?: string };
+        assert.strictEqual(body.sku, 'pennant-agency');
+        return new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_proxy_agency' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  });
+  assert.strictEqual(buyProxyAgency.status, 303);
+  assert.strictEqual(buyProxyAgency.headers.get('location'), 'https://checkout.stripe.com/c/pay/cs_proxy_agency');
+
+  const buyProxyFailed = await onPennantBuy({
     request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-studio', {
       headers: { accept: 'application/json' },
     }),
-    env: {},
+    env: {
+      fetchImpl: async () => new Response(JSON.stringify({ error: 'checkout_unavailable' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    },
   });
-  assert.strictEqual(buyMissing.status, 503);
-  const buyMissingBody = await buyMissing.json() as { error?: string };
-  assert.strictEqual(buyMissingBody.error, 'checkout_unavailable');
+  assert.strictEqual(buyProxyFailed.status, 502);
+  const buyProxyFailedBody = await buyProxyFailed.json() as { error?: string };
+  assert.strictEqual(buyProxyFailedBody.error, 'checkout_unavailable');
 
   const stripeCalls: Array<{ url: string; body: string }> = [];
   const buyStudio = await onPennantBuy({
@@ -683,7 +752,16 @@ async function main(): Promise<void> {
     assert.ok(tip.includes('Agency ($149/yr)'));
     assert.ok(tip.includes('href="/buy?tier=pennant-studio"'));
     assert.ok(tip.includes('href="/buy?tier=pennant-agency"'));
+    assert.ok(tip.includes('data-checkout-tier="pennant-studio"'));
+    assert.ok(tip.includes('data-checkout-tier="pennant-agency"'));
     assert.strictEqual(tip.includes('/mcp/#pricing'), false);
+    assert.ok(page.includes('https://pennant.laylinedigital.com/mcp/checkout'));
+    assert.ok(page.includes('fetch(pennantCheckoutUrl'));
+    assert.ok(page.includes("method: 'POST'"));
+    assert.ok(page.includes('sku: sku'));
+    assert.ok(page.includes("success_url: 'https://pennant.laylinedigital.com/releases/?session_id={CHECKOUT_SESSION_ID}'"));
+    assert.ok(page.includes("cancel_url: 'https://pennant.laylinedigital.com/'"));
+    assert.ok(page.includes('window.location.assign(url)'));
     assert.ok(tip.includes('onCopyV4v'));
     assert.ok(page.includes('--card-bg'));
     assert.ok(page.includes('--font-mono'));

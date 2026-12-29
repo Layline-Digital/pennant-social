@@ -1,10 +1,12 @@
 /**
  * Pennant Social annual seat checkout.
  *
- * GET /buy?tier=pennant-studio and GET /buy?tier=pennant-agency create a
- * Stripe Checkout Session and redirect to the hosted payment page.
- * Secrets stay in Pages environment bindings. This route does not serve
- * Pennant MCP SKUs.
+ * GET /buy?tier=pennant-studio and GET /buy?tier=pennant-agency start
+ * Stripe Checkout. When Pages Stripe secrets are unset, this route
+ * proxies POST https://pennant.laylinedigital.com/mcp/checkout and
+ * redirects to the hosted payment page. Direct Pages Stripe creation
+ * stays available when STRIPE_SECRET_KEY and the matching price env
+ * var are present. This route does not serve Pennant MCP SKUs.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
  * Licensed under the MIT License.
@@ -14,6 +16,7 @@ const STUDIO_TIER = 'pennant-studio';
 const AGENCY_TIER = 'pennant-agency';
 const SUCCESS_URL = 'https://pennant.laylinedigital.com/releases/?session_id={CHECKOUT_SESSION_ID}';
 const CANCEL_URL = 'https://pennant.laylinedigital.com/';
+const MCP_CHECKOUT_URL = 'https://pennant.laylinedigital.com/mcp/checkout';
 
 function json(status, body) {
   return new Response(JSON.stringify(body), {
@@ -77,6 +80,10 @@ function integrationIdentifier(tier) {
   return `${stem}_${suffix}`;
 }
 
+function fetchFrom(env) {
+  return typeof env.fetchImpl === 'function' ? env.fetchImpl : fetch;
+}
+
 async function createCheckoutSession(env, tier, priceId) {
   const secret = String(env.STRIPE_SECRET_KEY || '').trim();
   const params = new URLSearchParams();
@@ -91,14 +98,34 @@ async function createCheckoutSession(env, tier, priceId) {
   params.set('subscription_data[metadata][tier]', tier);
   params.set('subscription_data[metadata][product]', 'pennant-social');
 
-  const fetchImpl = typeof env.fetchImpl === 'function' ? env.fetchImpl : fetch;
-  const response = await fetchImpl('https://api.stripe.com/v1/checkout/sessions', {
+  const response = await fetchFrom(env)('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${secret}`,
       'Content-Type': 'application/x-www-form-urlencoded',
     },
     body: params.toString(),
+  });
+  const payload = await response.json().catch(() => null);
+  const url = payload && typeof payload.url === 'string' ? payload.url : '';
+  if (!response.ok || !url.startsWith('https://')) {
+    return { ok: false, url: '' };
+  }
+  return { ok: true, url };
+}
+
+async function proxyMcpCheckout(env, tier) {
+  const response = await fetchFrom(env)(MCP_CHECKOUT_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      sku: tier,
+      success_url: SUCCESS_URL,
+      cancel_url: CANCEL_URL,
+    }),
   });
   const payload = await response.json().catch(() => null);
   const url = payload && typeof payload.url === 'string' ? payload.url : '';
@@ -133,17 +160,12 @@ export async function onRequest(context) {
   const env = context.env || {};
   const secret = String(env.STRIPE_SECRET_KEY || '').trim();
   const priceId = priceForTier(env, tier);
-  if (!secret || !priceId) {
-    return fail(
-      request,
-      503,
-      'checkout_unavailable',
-      'Pennant Social checkout is not configured on this host.',
-    );
-  }
+  const usePagesStripe = Boolean(secret && priceId);
 
   try {
-    const session = await createCheckoutSession(env, tier, priceId);
+    const session = usePagesStripe
+      ? await createCheckoutSession(env, tier, priceId)
+      : await proxyMcpCheckout(env, tier);
     if (!session.ok) {
       return fail(request, 502, 'checkout_unavailable', 'Stripe Checkout could not start.');
     }

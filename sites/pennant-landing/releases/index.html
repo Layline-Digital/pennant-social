@@ -156,8 +156,8 @@
         <div class="v4v-actions">
           <button type="button" class="v4v-copy" id="btn-copy-v4v" data-copy="pennant@laylinedigital.com">Copy</button>
           <span id="v4v-copy-status" style="font-family:var(--font-mono); font-size:12px; color:var(--muted);"></span>
-          <a class="btn" href="/buy?tier=pennant-studio">Studio ($49/yr)</a>
-          <a class="btn" href="/buy?tier=pennant-agency">Agency ($149/yr)</a>
+          <a class="btn checkout-link" data-checkout-tier="pennant-studio" href="/buy?tier=pennant-studio">Studio ($49/yr)</a>
+          <a class="btn checkout-link" data-checkout-tier="pennant-agency" href="/buy?tier=pennant-agency">Agency ($149/yr)</a>
         </div>
       </div>
     </div>
@@ -211,6 +211,7 @@
 
     <script>
       (function() {
+        var pennantCheckoutUrl = 'https://pennant.laylinedigital.com/mcp/checkout';
         function pennantCheckoutRoute(platform, storefront, tier) {
           var code = String(storefront || '').trim().toUpperCase();
           var checkoutLinks = {
@@ -225,6 +226,33 @@
             return { channel: 'web', commissionRate: 0, webLinked: true, url: url };
           }
           return { channel: 'store', commissionRate: null, webLinked: false, url: null };
+        }
+        function startPennantSocialCheckout(link) {
+          var sku = link.getAttribute('data-checkout-tier') || 'pennant-studio';
+          fetch(pennantCheckoutUrl, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'accept': 'application/json' },
+            body: JSON.stringify({
+              sku: sku,
+              success_url: 'https://pennant.laylinedigital.com/releases/?session_id={CHECKOUT_SESSION_ID}',
+              cancel_url: 'https://pennant.laylinedigital.com/'
+            })
+          }).then(function (res) {
+            return res.json().then(function (payload) {
+              return { ok: res.ok, payload: payload };
+            }).catch(function () {
+              return { ok: false, payload: null };
+            });
+          }).then(function (result) {
+            var url = result.payload && typeof result.payload.url === 'string' ? result.payload.url : '';
+            if (result.ok && url.indexOf('https://') === 0) {
+              window.location.assign(url);
+              return;
+            }
+            window.location.assign(link.getAttribute('href') || '/buy?tier=' + sku);
+          }).catch(function () {
+            window.location.assign(link.getAttribute('href') || '/buy?tier=' + sku);
+          });
         }
         var params = new URLSearchParams(window.location.search);
         var platform = (params.get('platform') || 'web').toLowerCase();
@@ -241,6 +269,11 @@
           link.setAttribute('data-channel', route.channel);
           link.setAttribute('data-commission', route.commissionRate === null ? '' : String(route.commissionRate));
           if (route.url) link.setAttribute('href', route.url);
+          link.addEventListener('click', function (event) {
+            if (link.getAttribute('data-channel') === 'store') return;
+            event.preventDefault();
+            startPennantSocialCheckout(link);
+          });
         });
       })();
     </script>
