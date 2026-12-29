@@ -21,8 +21,8 @@ export const PENNANT_IDENTITY = {
     profileUrl: 'https://bsky.app/profile/pennant.laylinedigital.com',
   },
   mastodon: {
-    acct: '@pennant@social.pennant.laylinedigital.com',
-    profileUrl: 'https://social.pennant.laylinedigital.com/@pennant',
+    acct: '@pennant@pennant-social.laylinedigital.com',
+    profileUrl: 'https://pennant-social.laylinedigital.com/@pennant',
   },
   nostr: {
     npub: 'npub1trdkj868kv87hhdkdf6wpku7lm7tacafvdmcy6y2zhj7k2vdee5qy4s70m',
@@ -95,11 +95,33 @@ export function attributionLine(protocol: AttributionProtocol): string {
   return `via ${nativePennantLabel(protocol)} by ${ATTRIBUTION_AUTHOR}`;
 }
 
+export function isPennantAccount(account: unknown): boolean {
+  return typeof account === 'string' && account.trim().toLowerCase() === 'pennant';
+}
+
 export function appendAttributionFooter(body: string, protocol: AttributionProtocol): string {
   const line = attributionLine(protocol);
   if (!body) return line;
   if (body.endsWith(line)) return body;
   return `${body}\n\n${line}`;
+}
+
+const LEGACY_MASTODON_ATTRIBUTION = 'via @pennant@social.pennant.laylinedigital.com by Alan Woodyard';
+
+function stripKnownFooter(body: string, line: string): string {
+  if (!body) return body;
+  if (body === line) return '';
+  const suffix = `\n\n${line}`;
+  if (body.endsWith(suffix)) return body.slice(0, body.length - suffix.length);
+  return body;
+}
+
+export function stripAttributionFooter(body: string, protocol: AttributionProtocol): string {
+  let text = stripKnownFooter(body, attributionLine(protocol));
+  if (protocol === 'mastodon') {
+    text = stripKnownFooter(text, LEGACY_MASTODON_ATTRIBUTION);
+  }
+  return text;
 }
 
 export function measureProtocolText(protocol: AttributionProtocol, text: string): number {

@@ -64,7 +64,7 @@ async function main() {
 
   console.log('[*] Testing protocol-native Pennant labels...');
   assert.strictEqual(nativePennantLabel('bluesky'), PENNANT_IDENTITY.bluesky.mention);
-  assert.strictEqual(nativePennantLabel('mastodon'), '@pennant@social.pennant.laylinedigital.com');
+  assert.strictEqual(nativePennantLabel('mastodon'), '@pennant@pennant-social.laylinedigital.com');
   assert.strictEqual(nativePennantLabel('nostr'), `nostr:${PENNANT_IDENTITY.nostr.npub}`);
   assert.strictEqual(nativePennantLabel('nostr').startsWith('nostr:npub'), true);
   assert.strictEqual(nativePennantLabel('nostr').includes('@npub'), false);
@@ -124,7 +124,7 @@ async function main() {
   assert.strictEqual(plain.ok, true);
 
   const withBadge = validateQuadPayload('blast', {
-    profileId: 'solo',
+    profileId: 'pennant',
     message: 'A'.repeat(280),
     targets: ['bluesky'],
     appendAttributionBadge: true,
@@ -134,7 +134,7 @@ async function main() {
   assert.ok(withBadge.errors.some((error) => error.code === 'over_limit' && error.protocol === 'bluesky'));
 
   const stamped = validateQuadPayload('blast', {
-    profileId: 'solo',
+    profileId: 'pennant',
     message: 'Hello fleet',
     targets: ['bluesky', 'mastodon', 'nostr', 'matrix'],
     appendAttributionBadge: true,
@@ -145,7 +145,7 @@ async function main() {
   const byProtocol = Object.fromEntries(targets.map((target) => [target.protocol, target]));
   assert.ok(byProtocol.bluesky.text.includes('@pennant.laylinedigital.com'));
   assert.ok(Array.isArray(byProtocol.bluesky.facets) && byProtocol.bluesky.facets.length === 1);
-  assert.ok(byProtocol.mastodon.text.includes('@pennant@social.pennant.laylinedigital.com'));
+  assert.ok(byProtocol.mastodon.text.includes('@pennant@pennant-social.laylinedigital.com'));
   assert.ok(byProtocol.nostr.text.includes(`nostr:${PENNANT_IDENTITY.nostr.npub}`));
   assert.strictEqual(byProtocol.nostr.text.includes('@npub'), false);
   assert.ok(byProtocol.matrix.text.includes('@pennant:laylinedigital.com'));

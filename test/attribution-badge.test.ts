@@ -49,7 +49,7 @@ async function main() {
 
   const byProtocol = Object.fromEntries(snap.validations.map((item) => [item.protocol, item]));
   assert.ok(byProtocol.bluesky.effectiveText.endsWith(attributionLine('bluesky')));
-  assert.ok(byProtocol.mastodon.effectiveText.includes('@pennant@social.pennant.laylinedigital.com'));
+  assert.ok(byProtocol.mastodon.effectiveText.includes('@pennant@pennant-social.laylinedigital.com'));
   assert.ok(byProtocol.nostr.effectiveText.includes(`nostr:${PENNANT_IDENTITY.nostr.npub}`));
   assert.strictEqual(byProtocol.nostr.effectiveText.includes('@npub'), false);
   assert.ok(byProtocol.matrix.effectiveText.includes('@pennant:laylinedigital.com'));
