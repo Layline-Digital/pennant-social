@@ -83,11 +83,17 @@ jobs:
           fi
           BUILD_NUMBER="$RUN_NUMBER"
           echo "[*] Setting monotonic CFBundleVersion=$BUILD_NUMBER (event=$EVENT_NAME, ref=$REF_NAME)"
+          TARGET_PLIST="apps/hoist-desktop/src-tauri/gen/apple/pennant-social_iOS/Info.plist"
+          if [ ! -f "$TARGET_PLIST" ]; then
+            echo "[-] Error: Expected iOS Info.plist not found at $TARGET_PLIST"
+            exit 1
+          fi
           PLISTS=$(find apps/hoist-desktop/src-tauri/gen/apple -name "Info.plist" -not -path "*/Pods/*" -not -path "*/build/*" | sort)
           if [ -z "$PLISTS" ]; then
             echo "[-] Error: No Info.plist found under apps/hoist-desktop/src-tauri/gen/apple"
             exit 1
           fi
+          TARGET_UPDATED=0
           while IFS= read -r PLIST; do
             [ -n "$PLIST" ] || continue
             if /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" >/dev/null 2>&1; then
@@ -95,8 +101,20 @@ jobs:
             else
               /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $BUILD_NUMBER" "$PLIST"
             fi
+            ACTUAL_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" 2>/dev/null || true)
+            if [ "$ACTUAL_BUILD" != "$BUILD_NUMBER" ]; then
+              echo "[-] Error: Failed to set CFBundleVersion=$BUILD_NUMBER in $PLIST (got '$ACTUAL_BUILD')"
+              exit 1
+            fi
+            if [ "$PLIST" = "$TARGET_PLIST" ]; then
+              TARGET_UPDATED=1
+            fi
             echo "[+] Updated CFBundleVersion=$BUILD_NUMBER in $PLIST"
           done <<< "$PLISTS"
+          if [ "$TARGET_UPDATED" -ne 1 ]; then
+            echo "[-] Error: $TARGET_PLIST was not included in Info.plist update pass"
+            exit 1
+          fi
           while IFS= read -r PROJ_FILE; do
             [ -n "$PROJ_FILE" ] || continue
             sed -i '' -E "s/(CURRENT_PROJECT_VERSION[[:space:]]*=[[:space:]]*)[0-9]+;/\1${BUILD_NUMBER};/g" "$PROJ_FILE"
@@ -209,11 +227,17 @@ jobs:
               exit 1
             fi
           fi
+          TARGET_PLIST="apps/hoist-desktop/src-tauri/gen/apple/pennant-social_iOS/Info.plist"
+          if [ ! -f "$TARGET_PLIST" ]; then
+            echo "[-] Error: Expected iOS Info.plist not found at $TARGET_PLIST"
+            exit 1
+          fi
           PLISTS=$(find apps/hoist-desktop/src-tauri/gen/apple -name "Info.plist" -not -path "*/Pods/*" -not -path "*/build/*" | sort)
           if [ -z "$PLISTS" ]; then
             echo "[-] Error: No Info.plist found under apps/hoist-desktop/src-tauri/gen/apple"
             exit 1
           fi
+          TARGET_VERIFIED=0
           while IFS= read -r PLIST; do
             [ -n "$PLIST" ] || continue
             ACTUAL_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" 2>/dev/null || true)
@@ -221,8 +245,15 @@ jobs:
               echo "[-] Error: $PLIST has CFBundleVersion='$ACTUAL_BUILD', expected '$EXPECTED_BUILD_NUMBER'"
               exit 1
             fi
+            if [ "$PLIST" = "$TARGET_PLIST" ]; then
+              TARGET_VERIFIED=1
+            fi
             echo "[+] Confirmed CFBundleVersion=$ACTUAL_BUILD in $PLIST"
           done <<< "$PLISTS"
+          if [ "$TARGET_VERIFIED" -ne 1 ]; then
+            echo "[-] Error: $TARGET_PLIST was not included in Info.plist verification pass"
+            exit 1
+          fi
 
           # 3. Verify built IPA exists and embedded Info.plist matches monotonic CFBundleVersion
           IPA_PATH=$(find apps/hoist-desktop/src-tauri/gen/apple/build -name "*.ipa" | head -n 1)
