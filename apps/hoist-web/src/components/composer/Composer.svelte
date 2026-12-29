@@ -10,6 +10,7 @@
   - Instant background media airlock dropzone with BlurHash zero-CLS pre-allocation
   - Action drawer: Content Warnings, scheduled date/time picker, Split-Thread toggle
   - Per-target custom text overrides
+  Svelte-only: HoistDeck.svelte imports this file. The live deck in apps/hoist-web/index.html and dist/index.html uses the HTML composer drawer.
 -->
 <script lang="ts">
   import { onDestroy, tick, createEventDispatcher } from 'svelte';

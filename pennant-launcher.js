@@ -487,6 +487,25 @@ export function resolveQueuePollOwner(daemonReady) {
   return daemonReady ? 'broadcast-daemon' : 'launcher-scheduler';
 }
 
+export function resolveLauncherBroadcastRunner(platform = os.platform()) {
+  const windowsHost = os.platform() === 'win32';
+  if (windowsHost && platform === 'win32') {
+    return { ok: true, command: 'powershell.exe' };
+  }
+  if (platform === 'win32') {
+    return { ok: true, command: 'powershell.exe' };
+  }
+  return {
+    ok: false,
+    error: {
+      code: 'BROADCAST_RUNNER_UNAVAILABLE',
+      platform,
+      command: null,
+      message: 'Launcher broadcast uses powershell.exe on Windows only. BroadcastDaemon owns queue dispatch on this host.',
+    },
+  };
+}
+
 function applyQueueStatus(id, fromStatus, toStatus, extraSql = '', extraParams = []) {
   const gate = transitionQueueStatus(fromStatus, toStatus);
   if (!gate.ok) return gate;
@@ -523,12 +542,14 @@ async function runSchedulerTick() {
         continue;
       }
 
-      const isWin = os.platform() === 'win32';
-      const cmd = isWin ? "powershell.exe" : "pwsh";
-      if (!isWin) {
-        applyQueueStatus(item.id, workingStatus, 'failed', ', last_error = ?', ['PowerShell broadcast is only wired on Windows. BroadcastDaemon owns queue dispatch on this host.']);
+      const runnerPlan = resolveLauncherBroadcastRunner();
+      if (!runnerPlan.ok) {
+        const structuredError = JSON.stringify(runnerPlan.error);
+        console.error(`[PENNANT SCHEDULER] Post #${item.id} skipped: ${runnerPlan.error.message}`);
+        applyQueueStatus(item.id, workingStatus, 'failed', ', last_error = ?', [structuredError]);
         continue;
       }
+      const cmd = runnerPlan.command;
       const args = [
         "-NoProfile",
         "-ExecutionPolicy", "Bypass",

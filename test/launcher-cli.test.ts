@@ -6,11 +6,12 @@
  */
 
 import assert from 'node:assert';
+import fs from 'node:fs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseLauncherFlags, openDefaultBrowser } from '../pennant-launcher.js';
+import { parseLauncherFlags, openDefaultBrowser, resolveLauncherBroadcastRunner } from '../pennant-launcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -116,6 +117,27 @@ async function runLauncherCliTests() {
   const failedOpen = openDefaultBrowser('http://127.0.0.1:7420/', throwingSpawn as any);
   assert.strictEqual(failedOpen, false, 'openDefaultBrowser should safely return false on failure');
   console.log('[+] PASS: Browser opener command dispatch and safety guards verified.');
+
+  // 6b. Launcher broadcast runner stays on powershell.exe for Windows and never names pwsh
+  console.log('[*] Testing launcher broadcast runner platform fallback...');
+  const windowsRunner = resolveLauncherBroadcastRunner('win32');
+  assert.strictEqual(windowsRunner.ok, true, 'Windows hosts should resolve powershell.exe');
+  assert.strictEqual(windowsRunner.command, 'powershell.exe', 'Windows runner must use powershell.exe');
+
+  for (const platform of ['linux', 'darwin', 'freebsd']) {
+    const runner = resolveLauncherBroadcastRunner(platform);
+    assert.strictEqual(runner.ok, false, `${platform} must not resolve a PowerShell runner`);
+    assert.strictEqual(runner.error?.code, 'BROADCAST_RUNNER_UNAVAILABLE');
+    assert.strictEqual(runner.error?.platform, platform);
+    assert.strictEqual(runner.error?.command, null);
+    assert.ok(String(runner.error?.message || '').includes('powershell.exe'));
+    assert.strictEqual(JSON.stringify(runner).includes('pwsh'), false, `${platform} runner payload must not mention pwsh`);
+  }
+
+  const launcherSource = fs.readFileSync(LAUNCHER_SCRIPT, 'utf8');
+  assert.strictEqual(launcherSource.includes('pwsh'), false, 'pennant-launcher.js must not invoke or name pwsh');
+  assert.ok(launcherSource.includes('resolveLauncherBroadcastRunner()'), 'scheduler must consult the platform runner helper');
+  console.log('[+] PASS: Non-Windows launcher broadcast returns a structured error without pwsh.');
 
   // 7. Subprocess Live Integration Test: Boot with --daemon on Loopback
   console.log('[*] Testing Headless Subprocess Boot in --daemon mode...');
