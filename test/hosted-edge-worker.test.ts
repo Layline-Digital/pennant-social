@@ -6,7 +6,9 @@
  */
 
 import assert from 'node:assert';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appendAttributionFooter, matrixAttributionHtml } from '../packages/core/src/attribution/protocol-badge.ts';
@@ -772,6 +774,21 @@ async function main(): Promise<void> {
     assert.ok(html.includes('--signal-green'));
     assert.ok(html.includes('--accent-orange'));
     assert.ok(html.includes('hosted_relay'));
+    assert.ok(html.includes('if (wantsHostedRelay && hostedError)'));
+    assert.ok(html.includes("hostedError.hidden = false;\n              hostedError.textContent = message;"));
+    assert.ok(html.includes("hostedError.hidden = false;\n            hostedError.textContent = message;"));
+    assert.ok(html.includes("const message = wantsHostedRelay ? 'Hosted relay is unreachable.'"));
+    // Composer close and reset must stay strictly inside the res.ok branch
+    const okBranchStart = html.indexOf('if (res.ok) {');
+    const elseBranchStart = html.indexOf('} else {', okBranchStart);
+    assert.ok(okBranchStart > -1 && elseBranchStart > okBranchStart);
+    const okBranch = html.slice(okBranchStart, elseBranchStart);
+    assert.ok(okBranch.includes("composerDrawer.style.display = 'none'"));
+    assert.ok(okBranch.includes('window.resetComposerState()'));
+    const failBranch = html.slice(elseBranchStart, html.indexOf('// --- Header & Modal Interactivity Hooks ---', elseBranchStart));
+    assert.strictEqual(failBranch.includes("composerDrawer.style.display = 'none'"), false);
+    assert.strictEqual(failBranch.includes('window.resetComposerState()'), false);
+    assert.strictEqual(failBranch.includes("document.getElementById('composer-text').value = ''"), false);
   }
   assert.ok(composer.includes('Send via hosted relay when offline'));
   assert.ok(composer.includes('hostedRelayWhenOffline'));
@@ -956,6 +973,106 @@ async function main(): Promise<void> {
   assert.strictEqual(hostedRow.status, 'synced_edge');
   assert.strictEqual(hostedRow.edge_job_id, hostedEdgeId);
   hostedDb.close();
+
+  // Verify live launcher POST /schedule fails closed on missing auth and denied tier
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pennant-launcher-failclosed-'));
+  const tempDbPath = path.join(tempDir, 'schedule.db');
+  const launcherPort = 7449;
+  const launcherEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    PORT: String(launcherPort),
+    HOST: '127.0.0.1',
+    NO_BROWSER: '1',
+    NODE_ENV: 'test',
+    PENNANT_DB_PATH: tempDbPath,
+  };
+  delete launcherEnv.RELAY_AUTH_SECRET;
+  delete launcherEnv.PENNANT_HOSTED_SESSION;
+
+  const launcherProc = spawn(process.execPath, [path.join(root, 'pennant-launcher.js'), '--daemon'], {
+    cwd: root,
+    env: launcherEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let stdout = '';
+      const timer = setTimeout(() => reject(new Error(`Launcher did not boot in time. Output:\n${stdout}`)), 10_000);
+      launcherProc.stdout.on('data', (chunk) => {
+        stdout += String(chunk);
+        if (stdout.includes(`http://127.0.0.1:${launcherPort}/`)) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      launcherProc.on('exit', (code) => {
+        clearTimeout(timer);
+        reject(new Error(`Launcher exited early with code ${code}. Output:\n${stdout}`));
+      });
+    });
+
+    const missingAuthResp = await fetch(`http://127.0.0.1:${launcherPort}/schedule`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: `http://127.0.0.1:${launcherPort}`,
+      },
+      body: JSON.stringify({
+        account: 'brand-alpha',
+        message: 'Fail closed missing auth',
+        targets: 'bluesky,nostr',
+        scheduled_at: new Date(Date.now() + 3_600_000).toISOString(),
+        hosted_relay: true,
+        tier: 'pennant-studio',
+      }),
+    });
+    assert.strictEqual(missingAuthResp.status, 401);
+    const missingAuthBody = await missingAuthResp.json() as { error?: string; status?: string };
+    assert.strictEqual(missingAuthBody.status, 'FAILED');
+    assert.ok(String(missingAuthBody.error || '').includes('Hosted relay auth is missing'));
+
+    const deniedTierResp = await fetch(`http://127.0.0.1:${launcherPort}/schedule`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: `http://127.0.0.1:${launcherPort}`,
+      },
+      body: JSON.stringify({
+        account: 'brand-alpha',
+        message: 'Fail closed denied tier',
+        targets: 'bluesky,nostr',
+        scheduled_at: new Date(Date.now() + 3_600_000).toISOString(),
+        hosted_relay: true,
+        tier: 'baseline',
+      }),
+    });
+    assert.strictEqual(deniedTierResp.status, 403);
+    const deniedTierBody = await deniedTierResp.json() as { error?: string; status?: string };
+    assert.strictEqual(deniedTierBody.status, 'FAILED');
+    assert.ok(String(deniedTierBody.error || '').length > 0);
+
+    const checkDb = new Database(tempDbPath, { readonly: true });
+    const rows = checkDb.prepare('SELECT message, status, last_error FROM broadcast_queue ORDER BY id ASC').all() as Array<{
+      message: string;
+      status: string;
+      last_error: string | null;
+    }>;
+    checkDb.close();
+    assert.strictEqual(rows.length, 2);
+    for (const row of rows) {
+      assert.strictEqual(row.status, 'failed');
+      assert.ok(typeof row.last_error === 'string' && row.last_error.length > 0);
+    }
+  } finally {
+    launcherProc.kill();
+    await new Promise<void>((resolve) => {
+      if (launcherProc.exitCode !== null || launcherProc.signalCode !== null) return resolve();
+      launcherProc.once('exit', () => resolve());
+      setTimeout(resolve, 2_000);
+    });
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
 
   console.log('[+] PASS: Hosted edge sessions, encrypted jobs, and unauthorized rejection.');
 }
