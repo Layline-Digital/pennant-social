@@ -328,6 +328,16 @@ jobs:
             echo "[-] Error: Could not locate Payload/*.app/Info.plist inside $IPA_PATH"
             exit 1
           fi
+          IPA_ICON_NAME=$(unzip -p "$IPA_PATH" "$IPA_PLIST_ENTRY" | plutil -extract CFBundleIconName raw - 2>/dev/null || true)
+          if [ -n "$IPA_ICON_NAME" ]; then
+            echo "[*] IPA CFBundleIconName: $IPA_ICON_NAME"
+          else
+            echo "[*] IPA CFBundleIconName: (not present)"
+          fi
+          echo "[*] IPA icon and Assets.car entries:"
+          unzip -Z1 "$IPA_PATH" | grep -E '^Payload/[^/]+\.app/(.*Icon.*|Assets\.car)$' || echo "    (none found)"
+          SRC_ICON_SHA256=$(shasum -a 256 "$SRC_ICON" | awk '{print $1}')
+          echo "[*] SRC_ICON SHA-256: $SRC_ICON_SHA256 ($SRC_ICON)"
           IPA_BUILD_VERSION=$(unzip -p "$IPA_PATH" "$IPA_PLIST_ENTRY" | plutil -extract CFBundleVersion raw -)
           if [ "$IPA_BUILD_VERSION" != "$EXPECTED_BUILD_NUMBER" ] && [ "$IPA_BUILD_VERSION" != "0.4.0.$EXPECTED_BUILD_NUMBER" ]; then
             echo "[-] Error: IPA $IPA_PLIST_ENTRY has CFBundleVersion='$IPA_BUILD_VERSION', expected '$EXPECTED_BUILD_NUMBER'"
