@@ -24,6 +24,12 @@ import {
   PRODUCT_TIERS,
   routeUpgradeCheckout,
 } from '../../../../../packages/core/src/licensing/entitlements.ts';
+import {
+  checkMixedBrands,
+  resolveActiveWorkspace,
+  type BrandWorkspace,
+  type MixedBrandCheck,
+} from '../../../../../packages/core/src/onboarding/brand-workspaces.ts';
 import { countGraphemes } from '../../../../../packages/core/src/text/grapheme.ts';
 
 export { countGraphemes };
@@ -140,6 +146,12 @@ export interface ComposerSnapshot {
   attributionAuthor: string;
   attributionHandles: AttributionHandle[];
   checkoutOffers: CheckoutOffer[];
+  activeWorkspaceId: string;
+  activeWorkspaceName: string;
+  mixedBrandCheck: MixedBrandCheck;
+  missingAltTextCount: number;
+  hasMissingAltText: boolean;
+  preSendSummary: string;
 }
 
 const ATTRIBUTION_HANDLE_ORDER = ['bluesky', 'mastodon', 'nostr', 'matrix'] as const;
@@ -367,6 +379,8 @@ export class ComposerStateMachine {
   private licenseActive = true;
   private appendAttributionBadge = true;
   private attributionDismissed = false;
+  private workspaces: BrandWorkspace[] = [];
+  private activeWorkspaceId = 'default';
   private listeners: Array<(snapshot: ComposerSnapshot) => void> = [];
 
   constructor(initial?: {
@@ -663,11 +677,91 @@ export class ComposerStateMachine {
     return payloads;
   }
 
+  public setWorkspaces(workspaces: BrandWorkspace[], activeId?: string): void {
+    this.workspaces = Array.isArray(workspaces) ? [...workspaces] : [];
+    const active = resolveActiveWorkspace({ workspaces: this.workspaces, activeWorkspaceId: activeId || this.activeWorkspaceId });
+    if (active) this.activeWorkspaceId = active.id;
+    this.notify();
+  }
+
+  public getWorkspaces(): BrandWorkspace[] {
+    return [...this.workspaces];
+  }
+
+  public setActiveWorkspace(workspaceId: string, preselectTargets = false): void {
+    const active = resolveActiveWorkspace({ workspaces: this.workspaces, activeWorkspaceId: workspaceId });
+    if (!active) return;
+    this.activeWorkspaceId = active.id;
+    if (preselectTargets && this.targets.length > 0) {
+      const allowed = new Set(active.accountIds.map((id) => id.toLowerCase()));
+      this.targets = this.targets.filter((t) => allowed.has(t.profileId.toLowerCase()));
+    }
+    this.notify();
+  }
+
+  public getActiveWorkspace(): BrandWorkspace | null {
+    return resolveActiveWorkspace({ workspaces: this.workspaces, activeWorkspaceId: this.activeWorkspaceId });
+  }
+
+  public getMixedBrandCheck(): MixedBrandCheck {
+    return checkMixedBrands(
+      this.targets.map((t) => t.profileId),
+      this.workspaces,
+    );
+  }
+
+  public getMissingAltTextCount(): number {
+    return this.media.filter((item) => {
+      const alt = (item as unknown as { altText?: string }).altText;
+      return !alt || !String(alt).trim();
+    }).length;
+  }
+
+  public formatCopyFallbackText(protocol?: TargetProtocol): string {
+    const target = protocol
+      ? this.targets.find((t) => t.protocol === protocol)
+      : this.targets[0];
+    if (target) {
+      return this.resolveOutboundText(target);
+    }
+    return this.baseText;
+  }
+
+  public getPreSendSummary(): string {
+    const active = this.getActiveWorkspace();
+    const brandLabel = active ? active.name : 'Default';
+    const targetCount = this.targets.length;
+    const protocolList = [...new Set(this.targets.map((t) => t.protocol))].join(', ');
+    const mixed = this.getMixedBrandCheck();
+    const validations = this.targets.map((t) => this.getValidationForTarget(t));
+    const countSummary = validations.length > 0
+      ? validations.map((v) => `${v.protocol}: ${v.length}/${v.limit}${v.threadCount > 1 ? ` (${v.threadCount} posts)` : ''}`).join(', ')
+      : `draft: ${countGraphemes(this.baseText)} chars`;
+    const parts = [
+      `Brand: ${brandLabel}`,
+      `${targetCount} target${targetCount === 1 ? '' : 's'}${protocolList ? ` (${protocolList})` : ''}`,
+      countSummary,
+    ];
+    if (mixed.mixed && mixed.warning) parts.push(mixed.warning);
+    const missingAlt = this.getMissingAltTextCount();
+    if (this.media.length === 0) {
+      parts.push('Media: none');
+    } else if (missingAlt > 0) {
+      parts.push(`${missingAlt} image${missingAlt === 1 ? '' : 's'} missing alt text`);
+    } else {
+      parts.push(`Media: ${this.media.length} ready (alt text OK)`);
+    }
+    return parts.join(' | ');
+  }
+
   public getSnapshot(): ComposerSnapshot {
     const validations = this.targets.map((t) => this.getValidationForTarget(t));
     const isSubmittable = this.targets.length > 0 &&
       validations.every((v) => v.isValid) &&
       (this.baseText.trim().length > 0 || this.media.length > 0);
+    const activeWs = this.getActiveWorkspace();
+    const mixedBrandCheck = this.getMixedBrandCheck();
+    const missingAltTextCount = this.getMissingAltTextCount();
 
     return {
       baseText: this.baseText,
@@ -689,6 +783,12 @@ export class ComposerStateMachine {
       attributionAuthor: ATTRIBUTION_AUTHOR,
       attributionHandles: COMPOSER_ATTRIBUTION_HANDLES,
       checkoutOffers: COMPOSER_CHECKOUT_OFFERS,
+      activeWorkspaceId: activeWs?.id || this.activeWorkspaceId,
+      activeWorkspaceName: activeWs?.name || 'Primary Brand',
+      mixedBrandCheck,
+      missingAltTextCount,
+      hasMissingAltText: missingAltTextCount > 0,
+      preSendSummary: this.getPreSendSummary(),
     };
   }
 }

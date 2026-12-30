@@ -18,4 +18,9 @@ export * from './licensing/index.ts';
 export * from './licensing/license-verifier.ts';
 export * from './crypto/hosted-session.ts';
 export * from './crypto/qr-transfer.ts';
+export * from './security/ssrf-guard.ts';
+export * from './security/oauth-pkce.ts';
+export * from './security/encrypted-backup.ts';
+export * from './onboarding/brand-workspaces.ts';
+export * from './onboarding/protocol-onboarding.ts';
 

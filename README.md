@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Layline-Digital/pennant-social/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/release-v0.3.0-blue.svg" alt="Release v0.3.0" /></a>
+  <a href="https://github.com/Layline-Digital/pennant-social/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-blue.svg" alt="Release v0.5.0" /></a>
   <a href="https://github.com/Layline-Digital/pennant-social/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License: MIT" /></a>
   <a href="https://pennant.laylinedigital.com/releases/"><img src="https://img.shields.io/badge/web_deck-local-success" alt="Web Deck" /></a>
   <a href="https://bsky.app/profile/laylinedigital.com"><img src="https://img.shields.io/badge/bluesky-@laylinedigital.com-0285FF" alt="Bluesky" /></a>

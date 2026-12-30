@@ -300,6 +300,8 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .btn-header:hover { color: var(--text-col-pop); border-color: var(--border-bright); }
     .btn-header.active { color: var(--signal-green); border-color: #235c3c; background: #11241a; }
@@ -1129,7 +1131,6 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
     }
   </style>
 
-  <script defer src="/stats/script.js" data-website-id="d69b4ff8-938d-41d0-87dd-090a902bc8a8" data-host-url="/stats" onerror="this.onerror=null;var s=document.createElement('script');s.defer=true;s.src='https://analytics.alanwoodyard.com/script.js';s.setAttribute('data-website-id','d69b4ff8-938d-41d0-87dd-090a902bc8a8');document.head.appendChild(s);"></script>
 <style>
   /* Responsive Mobile Header & Modal Constraints */
   @media (max-width: 768px) {
@@ -1848,15 +1849,144 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
       border-color: #00ffaa44 !important;
       background: #0d121a !important;
       padding: 6px 10px !important;
+      white-space: nowrap !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      flex: 0 0 auto !important;
+      flex-shrink: 0 !important;
+      line-height: 1 !important;
     }
     .btn-shortcuts-hud:hover {
       background: #00ffaa22 !important;
       border-color: #00ffaa !important;
       box-shadow: 0 0 10px rgba(0,255,170,0.3) !important;
     }
+    @media (max-width: 1180px) {
+      header {
+        padding: 0 12px !important;
+        gap: 8px !important;
+      }
+      .header-actions {
+        gap: 6px !important;
+      }
+      .btn-header {
+        padding: 5px 8px !important;
+        font-size: 10px !important;
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+      }
+      .btn-shortcuts-hud {
+        padding: 5px 8px !important;
+        white-space: nowrap !important;
+        flex: 0 0 auto !important;
+      }
+      .btn-action {
+        padding: 7px 10px !important;
+        font-size: 10px !important;
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+      }
+    }
+    /* Safe Media / Hide Sensitive default filter for unauthenticated public columns */
+    .card-media-wrapper {
+      position: relative;
+      margin-top: 8px;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .card-media-wrapper .card-media-deck {
+      margin-top: 0;
+    }
+    body.safe-media-enabled .card-media-wrapper.media-unauth-blur .media-thumb,
+    body.safe-media-enabled .card-media-wrapper.media-sensitive .media-thumb {
+      filter: blur(22px) saturate(0.35);
+      transform: scale(1.04);
+      transition: filter 0.2s ease, transform 0.2s ease;
+    }
+    .card-media-wrapper.media-revealed .media-thumb {
+      filter: none !important;
+      transform: none !important;
+    }
+    .media-safe-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: rgba(11, 15, 23, 0.62);
+      color: #e2e8f0;
+      font-family: var(--font-col-header);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-align: center;
+      padding: 8px;
+    }
+    body:not(.safe-media-enabled) .card-media-wrapper.media-unauth-blur .media-safe-overlay,
+    body:not(.safe-media-enabled) .card-media-wrapper.media-sensitive .media-safe-overlay,
+    .card-media-wrapper.media-revealed .media-safe-overlay {
+      display: none !important;
+    }
+    .btn-reveal-media {
+      background: #0d121a;
+      border: 1px solid #00ffaa88;
+      color: #00ffaa;
+      font-family: var(--font-col-header);
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    .btn-reveal-media:hover {
+      background: #00ffaa22;
+      border-color: #00ffaa;
+    }
+    /* Composer pre-send summary bar positioned above Transmit button */
+    .drawer-footer-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #composer-pre-send-summary {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 7px 10px;
+      border: 1px solid #1e293b;
+      background: #0c1018;
+      border-radius: 3px;
+      font-size: 10.5px;
+      font-family: var(--font-mono);
+      color: #cbd5e1;
+      line-height: 1.45;
+    }
+    .batch-preview-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
+      font-size: 10px;
+      font-family: var(--font-mono);
+    }
+    .batch-preview-table th,
+    .batch-preview-table td {
+      border: 1px solid #1f2937;
+      padding: 4px 6px;
+      text-align: left;
+    }
+    .batch-preview-table th {
+      background: #111827;
+      color: #94a3b8;
+    }
+    .batch-status-new { color: #4ade80; font-weight: 700; }
+    .batch-status-duplicate { color: #fbbf24; font-weight: 700; }
+    .batch-status-invalid { color: #f87171; font-weight: 700; }
 </style>
+  <script defer src="/stats/script.js" data-website-id="d69b4ff8-938d-41d0-87dd-090a902bc8a8" data-host-url="/stats" onerror="this.onerror=null;var s=document.createElement('script');s.defer=true;s.src='https://analytics.alanwoodyard.com/script.js';s.setAttribute('data-website-id','d69b4ff8-938d-41d0-87dd-090a902bc8a8');document.head.appendChild(s);"></script>
 </head>
-<body style="background-color: #131519; margin: 0; padding: 0;">
+<body class="safe-media-enabled" style="background-color: #131519; margin: 0; padding: 0;">
   <header>
     <div class="brand-section">
       <svg class="brand-pennant-svg" viewBox="0 0 32 32" width="22" height="22" style="flex-shrink:0; vertical-align:middle; filter: drop-shadow(0 0 6px rgba(224,86,45,0.45));">
@@ -1873,7 +2003,11 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   </defs>
 </svg>
       <div class="brand-title">PENNANT HOIST</div>
-      <span class="chassis-badge">SERIES 02 // ALPHA</span>
+      <span class="chassis-badge" id="pennant-version-chip">v0.5.0</span>
+      <select id="brand-workspace-select" aria-label="Brand Workspace" style="background:#0d0f13; border:1px solid var(--border); color:#e2e8f0; font-family:var(--font-col-header); font-size:10px; padding:4px 8px; border-radius:2px;">
+        <option value="default">Primary Brand</option>
+      </select>
+      <span class="chassis-badge" id="brand-workspace-badge" style="color:var(--signal-green); border-color:#235c3c;">BRAND: PRIMARY</span>
       <div style="display:flex; align-items:center; gap:8px; font-family:var(--font-masthead); font-size:11px; font-weight:600; color:var(--text-sub); background:var(--socket); border:1px solid var(--border); padding:5px 12px; border-radius:2px;">
         <div style="width:8px; height:8px; border-radius:50%; background:var(--signal-green); box-shadow:0 0 10px var(--signal-green);"></div>
         <span>DAEMON ONLINE [WAL]</span>
@@ -1887,7 +2021,9 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
         <button class="btn-density" data-density="minimal" onclick="setDeckDensity('minimal')">MIN</button>
       </div>
 
+        <button class="btn-header active" id="btn-toggle-safe-media" type="button" aria-pressed="true" title="Hide or blur media on unauthenticated public feeds by default">SAFE MEDIA: ON</button>
         <button class="btn-header btn-shortcuts-hud" id="btn-open-shortcuts" onclick="openKeyboardModal()" title="Command Deck Shortcuts Matrix (?)">[ ? ]</button>
+        <button class="btn-header" id="btn-header-add-account" type="button">+ Add Account</button>
         <button class="btn-header" id="btn-open-col-builder">+ ADD COLUMN</button>
       <button class="btn-header" id="btn-open-settings">&#9881; CONFIG / ABOUT</button>
       <button class="btn-action" id="btn-open-composer">+ NEW BROADCAST</button>
@@ -1958,10 +2094,32 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 
         <!-- Section 0: Authenticated Fleet Identities (Native & Mobile) -->
         <div class="config-section" id="section-account-manager" style="border:1px solid #00ffaa44; background:#0b1117;">
-          <div class="config-title" style="color:#00ffaa; display:flex; justify-content:space-between; align-items:center;">
+          <div class="config-title" style="color:#00ffaa; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
             <span>// AUTHENTICATED FLEET IDENTITIES</span>
-            <button id="btn-toggle-add-acct" style="background:#00ffaa22; border:1px solid #00ffaa; color:#00ffaa; padding:3px 8px; font-size:11px; font-family:var(--font-col-header); cursor:pointer; border-radius:2px;">+ CONNECT ACCOUNT</button>
+            <span style="display:flex; gap:6px;">
+              <button type="button" id="btn-test-all-accounts" style="background:#11241a; border:1px solid #235c3c; color:#4ade80; padding:3px 8px; font-size:10px; font-family:var(--font-col-header); cursor:pointer; border-radius:2px;">TEST ALL</button>
+              <button type="button" id="btn-open-batch-import" style="background:#1e2638; border:1px solid #3b4b6b; color:#cbd5e1; padding:3px 8px; font-size:10px; font-family:var(--font-col-header); cursor:pointer; border-radius:2px;">IMPORT CSV/JSON</button>
+              <button id="btn-toggle-add-acct" style="background:#00ffaa22; border:1px solid #00ffaa; color:#00ffaa; padding:3px 8px; font-size:11px; font-family:var(--font-col-header); cursor:pointer; border-radius:2px;">+ CONNECT ACCOUNT</button>
+            </span>
           </div>
+          <div id="batch-import-tray" style="display:flex; flex-direction:column; gap:8px; margin:8px 0; padding:10px; background:#070a0e; border:1px solid #232832; border-radius:2px;">
+            <div style="font-size:10px; color:#94a3b8; font-family:var(--font-mono);">Batch Import Preview (JSON or CSV upload). Rows are marked new, duplicate, or invalid before save.</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <input type="file" id="batch-import-file" accept=".json,.csv,application/json,text/csv" style="font-size:10px; color:#cbd5e1; font-family:var(--font-mono); max-width:220px;" />
+              <button type="button" id="btn-dl-import-json" class="btn-header" style="font-size:10px; padding:4px 8px;">JSON Template</button>
+              <button type="button" id="btn-dl-import-csv" class="btn-header" style="font-size:10px; padding:4px 8px;">CSV Template</button>
+            </div>
+            <textarea id="batch-import-input" rows="3" placeholder='[{"protocol":"bluesky","handle":"alice.bsky.social"}]' style="background:#111319; border:1px solid #2b313d; color:#f1f5f9; padding:6px; font-size:11px; font-family:var(--font-mono); border-radius:2px;"></textarea>
+            <button type="button" id="btn-preview-batch-import" class="btn-header" style="font-size:10px; padding:5px 10px;">PREVIEW IMPORT</button>
+            <div id="batch-import-preview-table" style="font-size:10px; font-family:var(--font-mono); color:#cbd5e1;"></div>
+          </div>
+          <div id="protocol-helper-links" style="display:flex; flex-direction:column; gap:6px; margin:8px 0; padding:10px; background:#0b111b; border:1px solid #1e293b; border-radius:2px; font-size:10px; font-family:var(--font-mono); color:#cbd5e1; line-height:1.45;">
+            <div style="color:#38bdf8; font-weight:700;">PROTOCOL ONBOARDING HELPERS</div>
+            <div>Bluesky App Passwords: <a href="https://bsky.app/settings/app-passwords" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;">https://bsky.app/settings/app-passwords</a></div>
+            <div>Matrix SSO / Room Picker: SSO accounts can paste an access token or exchange password once for a revocable <code>Pennant Social</code> device token. Encrypted (E2EE) rooms display a picker warning before posting.</div>
+            <div id="nostr-relay-status-note">Nostr Relay Status: WSS-only relay enforcement active (<code>wss://relay.damus.io</code>, <code>wss://nos.lol</code>).</div>
+          </div>
+          <div id="acct-health-summary" style="font-size:10px; font-family:var(--font-mono); color:#94a3b8; margin-top:4px;"></div>
           
           <!-- Add Account Form Tray -->
           <div id="add-acct-tray" style="display:none; flex-direction:column; gap:10px; margin:10px 0; padding:12px; background:#070a0e; border:1px solid #232832; border-radius:2px;">
@@ -1998,7 +2156,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
                 <div style="display:flex; flex-direction:column; gap:4px;">
                   <label id="lbl-acct-secret" style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-family:var(--font-col-header);">App Password</label>
                   <input id="input-acct-secret" type="password" placeholder="xxxx-xxxx-xxxx-xxxx" style="background:#111319; border:1px solid #2b313d; color:#f1f5f9; padding:7px; font-size:12px; font-family:var(--font-mono); border-radius:2px;" />
-                  <span id="help-acct-secret" style="font-size:10px; color:#64748b; font-family:var(--font-mono); line-height:1.4;">Do NOT use your main account password. Generate an App Password in Bluesky Settings &rarr; App Passwords.</span>
+                  <span id="help-acct-secret" style="font-size:10px; color:#64748b; font-family:var(--font-mono); line-height:1.4;">Do NOT use your main account password. Generate an App Password at <a href="https://bsky.app/settings/app-passwords" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;">bsky.app/settings/app-passwords</a>. Mastodon/GoToSocial extracts instance URL from @user@host with loopback PKCE. Nostr supports NIP-07, kind:0, NIP-65, and 1-click new identity; NIP-46 bunker bulk is planned for v0.5.1. Matrix exchanges password for a revocable device token labeled Pennant Social and discards the password.</span>
                 </div>
                 <div style="display:flex; gap:8px; margin-top:4px;">
                   <button id="btn-save-acct" style="flex:1; background:#00ffaa; color:#000; border:none; padding:8px; font-weight:bold; font-family:var(--font-col-header); font-size:11px; cursor:pointer; border-radius:2px;">SAVE IDENTITY &#8599;</button>
@@ -2044,6 +2202,11 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
                 <a href="https://pennant.laylinedigital.com/buy?tier=pennant-agency" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:11px; font-weight:700; color:#e0562d; text-decoration:none;">Agency ($149/yr)</a>
               </span>
               <span id="v4v-copy-status" style="font-family:var(--font-mono); font-size:10px; color:#94a3b8;"></span>
+              <span style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                <button type="button" class="btn-header" id="btn-copy-support-info" style="font-size:10px; padding:4px 8px;">Copy Support Info</button>
+                <a href="https://pennant.laylinedigital.com/releases/" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:10px; color:#38bdf8; text-decoration:none;">Get release notes</a>
+                <a href="https://pennant.laylinedigital.com/latest.json" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:10px; color:#94a3b8; text-decoration:none;">v0.5.0 update feed</a>
+              </span>
               <span style="font-family:var(--font-mono); font-size:10px; color:#64748b;">Author: Alan Woodyard.</span>
             </div>
           </div>
@@ -2489,9 +2652,16 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
         </div>
       </div>
       
-      <div class="drawer-footer">
-        <button class="btn-cancel" id="btn-cancel-composer">CANCEL</button>
-        <button class="btn-action" id="btn-submit-broadcast">TRANSMIT RECORD</button>
+      <div class="drawer-footer drawer-footer-wrap" style="flex-direction:column; align-items:stretch; gap:8px;">
+        <div id="composer-pre-send-summary" aria-live="polite">Brand: Primary Brand | Per-network: ATProto 0/300, Mastodon 0/500 | Media: none</div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <button class="btn-cancel" id="btn-cancel-composer">CANCEL</button>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span id="alt-text-nudge-chip" style="display:none; font-size:10px; font-family:var(--font-mono); color:#fbbf24; border:1px solid #694109; background:#2d1d06; padding:3px 7px; border-radius:2px;">Add alt text</span>
+            <button type="button" class="btn-header" id="btn-copy-formatted-text" style="font-size:10px; padding:6px 10px;">Copy Formatted Text</button>
+            <button class="btn-action" id="btn-submit-broadcast">TRANSMIT RECORD</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -3772,7 +3942,7 @@ function pennantQrSvg(payload) {
     manualModal.addEventListener('click', (e) => { if (e.target === manualModal) closeManual(); });
 
     document.getElementById('btn-open-inapp-manual').addEventListener('click', () => {
-        manualTitle.innerText = '// OPERATIONS MANUAL // PENNANT HOIST v0.3.0';
+        manualTitle.innerText = '// OPERATIONS MANUAL // PENNANT HOIST v0.5.0';
         manualBody.innerHTML = `
           <h2>1. Local Architecture</h2>
           <p>Pennant Hoist is a local-first command deck for Bluesky, Mastodon, Nostr, and Matrix. Signing keys, tokens, and passphrases stay in SessionVault on this workstation. Page view counts use the first-party /stats proxy and do not receive those credentials.</p>
@@ -3800,7 +3970,7 @@ function pennantQrSvg(payload) {
       });
 
     document.getElementById('btn-open-inapp-faq').addEventListener('click', () => {
-        manualTitle.innerText = '// FAQ & TROUBLESHOOTING // PENNANT HOIST v0.3.0';
+        manualTitle.innerText = '// FAQ & TROUBLESHOOTING // PENNANT HOIST v0.5.0';
         manualBody.innerHTML = `
           <h2>Q: Where are my keys and credentials stored?</h2>
           <p>Credentials live in the local <code>.env.broadcaster</code> file and are loaded into SessionVault at startup. They stay on this workstation.</p>
@@ -5051,18 +5221,33 @@ function saveColumnInspector() {
     const authorName = post.authorName || authorHandle;
     const bodyText = post.content || '';
 
-    // Media Deck Generator
+    // Media Deck Generator (Safe Media default blur on unauthenticated public columns & sensitive posts)
     let mediaHtml = '';
     const images = Array.isArray(post.images) ? post.images.filter(Boolean) : [];
     if (images.length > 0) {
+      const colObj = (typeof activeDeckColumns !== 'undefined' && Array.isArray(activeDeckColumns))
+        ? activeDeckColumns.find(c => c.id === colId)
+        : null;
+      const isUnauthPublic = !colObj || !String(colObj.account || '').trim();
+      const isSensitive = Boolean(post.sensitive);
+      const wrapClass = 'card-media-wrapper' + (isSensitive ? ' media-sensitive' : (isUnauthPublic ? ' media-unauth-blur' : ''));
       const gridClass = 'grid-' + Math.min(images.length, 4);
-      mediaHtml = '<div class="card-media-deck ' + gridClass + '">';
+      mediaHtml = '<div class="' + wrapClass + '">';
+      mediaHtml += '<div class="card-media-deck ' + gridClass + '">';
       images.slice(0, 4).forEach(img => {
         const thumbUrl = typeof img === 'string' ? img : (img.thumb || img.url);
         const fullUrl = typeof img === 'string' ? img : (img.fullsize || img.url || img.thumb);
         const altText = (typeof img === 'object' && img.alt) ? img.alt.replace(/"/g, '&quot;') : '';
         mediaHtml += '<img class="media-thumb" src="' + thumbUrl + '" alt="' + altText + '" loading="lazy" onclick="window.open(\'' + fullUrl + '\', \'_blank\')" />';
       });
+      mediaHtml += '</div>';
+      if (isSensitive || isUnauthPublic) {
+        const overlayLabel = isSensitive ? 'SENSITIVE MEDIA HIDDEN' : 'SAFE MEDIA FILTER (PUBLIC STREAM)';
+        mediaHtml += '<div class="media-safe-overlay">' +
+          '<span>' + overlayLabel + '</span>' +
+          '<button type="button" class="btn-reveal-media" onclick="event.stopPropagation(); this.closest(\'.card-media-wrapper\').classList.add(\'media-revealed\');">SHOW MEDIA</button>' +
+          '</div>';
+      }
       mediaHtml += '</div>';
     }
 
@@ -5117,8 +5302,19 @@ function saveColumnInspector() {
       if (!host && saved && saved.instanceUrl) host = pennantHostFromUrl(saved.instanceUrl);
       if (!host && memory && memory.instanceUrl) host = pennantHostFromUrl(memory.instanceUrl);
       if (!host) host = 'fosstodon.org';
+      const nsfwPublicHosts = ['pawoo.net', 'baraag.net', 'mastodon.xxx', 'misskey.io'];
       const headers = {};
       const token = memory && typeof memory.secret === 'string' ? memory.secret : '';
+      if (!token && nsfwPublicHosts.indexOf(host.toLowerCase()) !== -1) {
+        container.innerHTML =
+          '<div class="card" style="border:1px solid #694109; background:#241807;">' +
+            '<div class="card-meta"><span style="color:#fbbf24; font-weight:bold;">SAFE DEFAULT BLOCKED PUBLIC HOST</span></div>' +
+            '<div style="font-size:11.5px; color:#cbd5e1; margin-top:6px; line-height:1.4;">' +
+              'Unauthenticated sampling from <code>' + host + '</code> is skipped by Safe Media defaults. Connect an account or pick a curated tech instance such as <code>fosstodon.org</code>.' +
+            '</div>' +
+          '</div>';
+        return;
+      }
       if (token) headers.Authorization = 'Bearer ' + token;
       const timelinePath = token ? '/api/v1/timelines/home?limit=15' : '/api/v1/timelines/public?limit=15';
       const res = await fetch('https://' + host + timelinePath, { headers: headers });
@@ -5147,6 +5343,7 @@ function saveColumnInspector() {
           authorName: status.account.display_name || status.account.username,
           authorHandle: '@' + status.account.acct,
             content: status.content,
+            sensitive: Boolean(status.sensitive),
             images: (status.media_attachments || []).map(m => m.preview_url || m.url),
             created_at: status.created_at
         });
@@ -6347,6 +6544,310 @@ function saveColumnInspector() {
       </div>
     </div>
   </div>
+
+<script id="pennant-v050-onboarding-ux">
+(function() {
+  function escHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  // 1. Safe Media / Hide Sensitive toggle (default ON)
+  function applySafeMediaState(enabled) {
+    const on = enabled !== false;
+    document.body.classList.toggle('safe-media-enabled', on);
+    const btn = document.getElementById('btn-toggle-safe-media');
+    if (btn) {
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.textContent = on ? 'SAFE MEDIA: ON' : 'SAFE MEDIA: OFF';
+    }
+    try { localStorage.setItem('pennant_safe_media', on ? 'true' : 'false'); } catch (e) {}
+  }
+
+  function initSafeMedia() {
+    let initial = true;
+    try {
+      const saved = localStorage.getItem('pennant_safe_media');
+      if (saved === 'false') initial = false;
+    } catch (e) {}
+    applySafeMediaState(initial);
+    const btn = document.getElementById('btn-toggle-safe-media');
+    if (btn) {
+      btn.addEventListener('click', function() {
+        const next = !document.body.classList.contains('safe-media-enabled');
+        applySafeMediaState(next);
+      });
+    }
+  }
+
+  // 2. Wire top-level + Add Account button to open real onboarding drawer/modal
+  function openAddAccountOnboarding() {
+    const settingsDrawer = document.getElementById('settings-drawer');
+    if (settingsDrawer) settingsDrawer.style.display = 'flex';
+    const addTray = document.getElementById('add-acct-tray');
+    if (addTray) addTray.style.display = 'flex';
+    const batchTray = document.getElementById('batch-import-tray');
+    if (batchTray) batchTray.style.display = 'flex';
+    const section = document.getElementById('section-account-manager');
+    if (section && typeof section.scrollIntoView === 'function') {
+      section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    const handleInput = document.getElementById('input-acct-handle');
+    if (handleInput) setTimeout(function() { handleInput.focus(); }, 60);
+  }
+
+  function initAddAccountButton() {
+    const headerBtn = document.getElementById('btn-header-add-account');
+    if (headerBtn) {
+      headerBtn.addEventListener('click', openAddAccountOnboarding);
+    }
+    window.openAddAccountOnboarding = openAddAccountOnboarding;
+  }
+
+  // 3. Batch Import Preview (JSON/CSV upload + template download + new/duplicate/invalid table)
+  function downloadTextFile(filename, content, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function getExistingHandlesSet() {
+    const set = new Set();
+    try {
+      const accounts = JSON.parse(localStorage.getItem('pennant_accounts') || '[]');
+      if (Array.isArray(accounts)) {
+        accounts.forEach(function(acct) {
+          if (acct && acct.handle) set.add(String(acct.handle).trim().toLowerCase());
+        });
+      }
+    } catch (e) {}
+    return set;
+  }
+
+  function parseCsvRows(text) {
+    const lines = String(text || '').split(/\r?\n/).map(function(l) { return l.trim(); }).filter(Boolean);
+    if (lines.length === 0) return [];
+    const headers = lines[0].split(',').map(function(h) { return h.trim().toLowerCase(); });
+    return lines.slice(1).map(function(line) {
+      const vals = line.split(',').map(function(v) { return v.trim(); });
+      const row = {};
+      headers.forEach(function(h, idx) { row[h] = vals[idx] || ''; });
+      return row;
+    });
+  }
+
+  function localBatchPreview(rawText, format) {
+    const validProtocols = ['bluesky', 'mastodon', 'nostr', 'matrix'];
+    const existing = getExistingHandlesSet();
+    const seen = new Set();
+    let parsed = [];
+    if (format === 'csv') {
+      parsed = parseCsvRows(rawText);
+    } else {
+      const data = JSON.parse(rawText);
+      parsed = Array.isArray(data) ? data : [data];
+    }
+    const counts = { new: 0, duplicate: 0, invalid: 0 };
+    const rows = parsed.map(function(item) {
+      const protocol = String((item && item.protocol) || '').trim().toLowerCase();
+      const handle = String((item && (item.handle || item.userId)) || '').trim();
+      const relay = String((item && item.relay) || '').trim();
+      const lower = handle.toLowerCase();
+      let status = 'new';
+      let reason = 'Ready to import';
+      if (validProtocols.indexOf(protocol) === -1 || !handle) {
+        status = 'invalid';
+        reason = 'Missing valid protocol or handle';
+      } else if (protocol === 'nostr' && relay && !relay.startsWith('wss://')) {
+        status = 'invalid';
+        reason = 'Nostr relays must use wss://';
+      } else if (existing.has(lower) || seen.has(lower)) {
+        status = 'duplicate';
+        reason = 'Already exists in vault or import batch';
+      }
+      if (lower) seen.add(lower);
+      counts[status] += 1;
+      return { status: status, protocol: protocol || '?', handle: handle || '(empty)', reason: reason };
+    });
+    return { ok: true, counts: counts, rows: rows };
+  }
+
+  function renderBatchPreviewTable(preview) {
+    const out = document.getElementById('batch-import-preview-table');
+    if (!out) return;
+    if (!preview || !preview.ok) {
+      out.innerHTML = '<div style="color:#f87171;">Preview failed: ' + escHtml((preview && preview.error) || 'Invalid JSON or CSV input.') + '</div>';
+      return;
+    }
+    const counts = preview.counts || { new: 0, duplicate: 0, invalid: 0 };
+    const rows = Array.isArray(preview.rows) ? preview.rows : [];
+    let html = '<div style="margin-bottom:4px; color:#cbd5e1;">Summary: ' +
+      '<span class="batch-status-new">' + escHtml(counts.new) + ' new</span> | ' +
+      '<span class="batch-status-duplicate">' + escHtml(counts.duplicate) + ' duplicate</span> | ' +
+      '<span class="batch-status-invalid">' + escHtml(counts.invalid) + ' invalid</span></div>';
+    if (rows.length > 0) {
+      html += '<table class="batch-preview-table"><thead><tr><th>Status</th><th>Protocol</th><th>Handle</th><th>Notes</th></tr></thead><tbody>';
+      rows.forEach(function(r) {
+        const st = String(r.status || 'invalid').toLowerCase();
+        const cls = st === 'new' ? 'batch-status-new' : (st === 'duplicate' ? 'batch-status-duplicate' : 'batch-status-invalid');
+        const note = r.reason || (Array.isArray(r.errors) ? r.errors.join('; ') : 'OK');
+        html += '<tr><td class="' + cls + '">' + escHtml(st.toUpperCase()) + '</td><td>' + escHtml(r.protocol) + '</td><td>' + escHtml(r.handle) + '</td><td>' + escHtml(note) + '</td></tr>';
+      });
+      html += '</tbody></table>';
+    }
+    out.innerHTML = html;
+  }
+
+  function initBatchImport() {
+    const toggleBtn = document.getElementById('btn-open-batch-import');
+    const tray = document.getElementById('batch-import-tray');
+    if (toggleBtn && tray) {
+      toggleBtn.addEventListener('click', function() {
+        tray.style.display = tray.style.display === 'none' ? 'flex' : 'none';
+      });
+    }
+    const dlJson = document.getElementById('btn-dl-import-json');
+    if (dlJson) {
+      dlJson.addEventListener('click', function() {
+        const sample = JSON.stringify([
+          { protocol: 'bluesky', handle: 'alice.bsky.social', displayName: 'Alice' },
+          { protocol: 'mastodon', handle: '@alice@fosstodon.org', displayName: 'Alice Mastodon' }
+        ], null, 2);
+        downloadTextFile('pennant-import-template.json', sample, 'application/json');
+      });
+    }
+    const dlCsv = document.getElementById('btn-dl-import-csv');
+    if (dlCsv) {
+      dlCsv.addEventListener('click', function() {
+        const sample = 'protocol,handle,displayName\nbluesky,alice.bsky.social,Alice\nmastodon,@alice@fosstodon.org,Alice Mastodon\n';
+        downloadTextFile('pennant-import-template.csv', sample, 'text/csv');
+      });
+    }
+    const fileInput = document.getElementById('batch-import-file');
+    const textInput = document.getElementById('batch-import-input');
+    if (fileInput && textInput) {
+      fileInput.addEventListener('change', function() {
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function() {
+          textInput.value = String(reader.result || '');
+        };
+        reader.readAsText(file);
+      });
+    }
+    const previewBtn = document.getElementById('btn-preview-batch-import');
+    if (previewBtn && textInput) {
+      previewBtn.addEventListener('click', async function() {
+        const raw = textInput.value.trim();
+        if (!raw) {
+          renderBatchPreviewTable({ ok: false, error: 'Paste JSON/CSV content or upload a file first.' });
+          return;
+        }
+        const isCsv = raw.charAt(0) !== '[' && raw.charAt(0) !== '{';
+        const format = isCsv ? 'csv' : 'json';
+        try {
+          const res = await fetch('/api/onboarding/import/preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ format: format, content: raw })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            renderBatchPreviewTable(data);
+            return;
+          }
+        } catch (e) {}
+        try {
+          renderBatchPreviewTable(localBatchPreview(raw, format));
+        } catch (err) {
+          renderBatchPreviewTable({ ok: false, error: err && err.message ? err.message : 'Parse error' });
+        }
+      });
+    }
+  }
+
+  // 4. Live Composer Pre-Send Summary directly above Transmit button
+  function updateComposerPreSendSummary() {
+    const summaryEl = document.getElementById('composer-pre-send-summary');
+    if (!summaryEl) return;
+    const wsSelect = document.getElementById('brand-workspace-select');
+    const brandName = wsSelect && wsSelect.options && wsSelect.selectedIndex >= 0
+      ? wsSelect.options[wsSelect.selectedIndex].text
+      : 'Primary Brand';
+    const textEl = document.getElementById('composer-text');
+    const len = textEl ? Array.from(textEl.value).length : 0;
+    const extraThreads = Array.isArray(window.threadSegments) ? window.threadSegments.length : 0;
+    const totalPosts = 1 + extraThreads;
+    const bskyPosts = Math.max(totalPosts, len > 300 ? Math.ceil(len / 293) : 1);
+    const mastoPosts = Math.max(totalPosts, len > 500 ? Math.ceil(len / 493) : 1);
+
+    const fileInput = document.getElementById('media-file-input');
+    const previewTray = document.getElementById('media-preview-tray');
+    const altInput = document.getElementById('composer-alt-text');
+    const nudgeChip = document.getElementById('alt-text-nudge-chip');
+    const hasMedia = Boolean(
+      (fileInput && fileInput.files && fileInput.files.length > 0) ||
+      (previewTray && previewTray.style.display && previewTray.style.display !== 'none')
+    );
+    const hasAlt = Boolean(altInput && altInput.value.trim().length > 0);
+    let mediaText = 'Media: none';
+    if (hasMedia) {
+      mediaText = hasAlt ? 'Media: 1 attached (alt text OK)' : 'Media: 1 attached (missing alt text)';
+    }
+    if (nudgeChip) {
+      nudgeChip.style.display = (hasMedia && !hasAlt) ? 'inline-flex' : 'none';
+    }
+
+    summaryEl.textContent =
+      'Brand: ' + brandName +
+      ' | ATProto: ' + len + '/300 (' + bskyPosts + (bskyPosts === 1 ? ' post' : ' posts') + ')' +
+      ', Mastodon: ' + len + '/500 (' + mastoPosts + (mastoPosts === 1 ? ' post' : ' posts') + ')' +
+      ' | ' + mediaText;
+  }
+  window.updateComposerPreSendSummary = updateComposerPreSendSummary;
+
+  function initComposerSummary() {
+    ['composer-text', 'composer-alt-text'].forEach(function(id) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', updateComposerPreSendSummary);
+    });
+    ['media-file-input', 'brand-workspace-select'].forEach(function(id) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', function() { setTimeout(updateComposerPreSendSummary, 20); });
+    });
+    ['btn-discard-media', 'btn-add-thread-segment', 'btn-open-composer'].forEach(function(id) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', function() { setTimeout(updateComposerPreSendSummary, 40); });
+    });
+    updateComposerPreSendSummary();
+  }
+
+  function boot() {
+    initSafeMedia();
+    initAddAccountButton();
+    initBatchImport();
+    initComposerSummary();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
+</script>
 
 </body></html>
 

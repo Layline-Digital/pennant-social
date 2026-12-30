@@ -9,7 +9,15 @@
  * Licensed under the MIT License.
  */
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import {
+  LIST_IDS,
+  buildUnsubscribeUrl,
+  isValidEmail,
+  listDripKey,
+  listUnsubscribeSecret,
+  normalizeEmail,
+} from '../lib/lists.js';
+
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT = 5;
 const HONEYPOT_FIELDS = ['company', 'website', 'honeypot', 'hp'];
@@ -62,22 +70,10 @@ function rateLimited(client, now) {
   return false;
 }
 
-function normalizeEmail(value) {
-  if (typeof value !== 'string' || value.length > 254) return '';
-  return value.trim().toLowerCase();
-}
-
-async function dripKeyFor(email) {
-  const data = new TextEncoder().encode(email);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
-  return `drip:${hex}`;
-}
-
 const WELCOME_EMAIL_SUBJECT = 'Pennant Social release notes';
 
-function welcomeEmailText() {
-  return [
+function welcomeEmailText(unsubLink) {
+  const lines = [
     'You are on the Pennant Social release list.',
     '',
     'Mail from this list is limited to release notes. You will hear when native macOS and Linux builds land, and when new protocol engines deploy.',
@@ -86,16 +82,35 @@ function welcomeEmailText() {
     '',
     'Pennant MCP is a separate product. MCP onboarding mail is sent only from the MCP waitlist.',
     '',
-    'Author: Alan Woodyard',
-    'Layline Digital',
-  ].join('\n');
+  ];
+  if (unsubLink) {
+    lines.push(`Unsubscribe: ${unsubLink}`);
+  }
+  lines.push('Author: Alan Woodyard');
+  lines.push('Layline Digital');
+  return lines.join('\n');
 }
 
-async function sendWelcomeEmail(env, email) {
+async function sendWelcomeEmail(env, email, origin) {
   const apiKey = env && env.RESEND_API_KEY;
   if (!apiKey) {
     console.log('[subscribe] RESEND_API_KEY unset; welcome email skipped');
     return false;
+  }
+
+  const secret = listUnsubscribeSecret(env);
+  const unsubLink = secret ? await buildUnsubscribeUrl(origin, LIST_IDS.SOCIAL, email, secret) : '';
+  const payload = {
+    from: env.WELCOME_EMAIL_FROM || 'Pennant Social <hello@laylinedigital.com>',
+    to: [email],
+    subject: WELCOME_EMAIL_SUBJECT,
+    text: welcomeEmailText(unsubLink),
+  };
+  if (unsubLink) {
+    payload.headers = {
+      'List-Unsubscribe': `<${unsubLink}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    };
   }
 
   try {
@@ -105,12 +120,7 @@ async function sendWelcomeEmail(env, email) {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        from: env.WELCOME_EMAIL_FROM || 'Pennant Social <hello@laylinedigital.com>',
-        to: [email],
-        subject: WELCOME_EMAIL_SUBJECT,
-        text: welcomeEmailText(),
-      }),
+      body: JSON.stringify(payload),
     });
     if (!response.ok) {
       console.log(`[subscribe] Resend welcome email failed with status ${response.status}`);
@@ -149,7 +159,7 @@ export async function onRequestPost(context) {
   }
 
   const email = normalizeEmail(body.email);
-  if (!EMAIL_PATTERN.test(email) || email.length > 254 || email.includes('..')) {
+  if (!isValidEmail(email)) {
     return json(400, { ok: false, error: 'invalid_email' });
   }
 
@@ -171,6 +181,7 @@ export async function onRequestPost(context) {
   const storageKey = `subscriber:${email}`;
   const dripRecord = {
     email,
+    list: LIST_IDS.SOCIAL,
     subscribedAt: record.subscribedAt,
     day3SentAt: null,
     day8SentAt: null,
@@ -195,7 +206,7 @@ export async function onRequestPost(context) {
 
   try {
     await kv.put(storageKey, JSON.stringify(record));
-    const dripKey = await dripKeyFor(email);
+    const dripKey = await listDripKey(LIST_IDS.SOCIAL, email);
     await kv.put(dripKey, JSON.stringify(dripRecord));
   } catch (writeError) {
     return json(503, {
@@ -205,6 +216,12 @@ export async function onRequestPost(context) {
     });
   }
 
-  const emailSent = await sendWelcomeEmail(env, email);
+  let origin = 'https://pennant.laylinedigital.com';
+  try {
+    origin = new URL(request.url).origin;
+  } catch {
+    // Keep canonical landing origin.
+  }
+  const emailSent = await sendWelcomeEmail(env, email, origin);
   return json(200, { ok: true, email, email_sent: emailSent });
 }

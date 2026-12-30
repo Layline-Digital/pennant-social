@@ -25,6 +25,7 @@ import {
   stripAttributionFooter,
   type AttributionProtocol,
 } from '../attribution/protocol-badge.ts';
+import { redactSecrets, validateNostrRelayUrl } from '../security/ssrf-guard.ts';
 
 
 export type QueueStatus = 'pending' | 'staging' | 'dispatched' | 'partial' | 'failed' | 'synced_edge';
@@ -161,6 +162,10 @@ export function isolateDispatchAttribution(
 }
 
 async function defaultPublishNostr(relay: string, event: { id: string }): Promise<NostrPublishReceipt> {
+  const relayCheck = validateNostrRelayUrl(relay);
+  if (!relayCheck.valid) {
+    return { relay, ok: false, message: relayCheck.error || 'Insecure relay rejected.' };
+  }
   if (typeof WebSocket !== 'function') {
     return { relay, ok: false, message: 'WebSocket is not available in this Node runtime.' };
   }
@@ -223,7 +228,45 @@ export interface EndpointDispatchResult {
   endpoint: string;
   statusCode: number;
   responseId?: string;
+  liveUrl?: string;
   error?: string;
+}
+
+export function formatLivePostUrl(
+  protocol: string,
+  endpoint: string,
+  responseId?: string,
+  handle?: string,
+): string | undefined {
+  if (!responseId) return undefined;
+  if (protocol === 'bluesky' && responseId.startsWith('at://')) {
+    const parts = responseId.replace('at://', '').split('/');
+    const repo = handle || parts[0];
+    const rkey = parts[2];
+    if (repo && rkey) return `https://bsky.app/profile/${encodeURIComponent(repo)}/post/${encodeURIComponent(rkey)}`;
+  }
+  if (protocol === 'mastodon' && endpoint) {
+    try {
+      const origin = new URL(endpoint).origin;
+      if (handle) {
+        const user = handle.replace(/^@/, '').split('@')[0];
+        return `${origin}/@${encodeURIComponent(user)}/${encodeURIComponent(responseId)}`;
+      }
+      return `${origin}/statuses/${encodeURIComponent(responseId)}`;
+    } catch {
+      return undefined;
+    }
+  }
+  if (protocol === 'nostr' && /^[0-9a-f]{64}$/i.test(responseId)) {
+    return `https://njump.me/${responseId.toLowerCase()}`;
+  }
+  if (protocol === 'matrix' && endpoint && responseId.startsWith('$')) {
+    const roomMatch = endpoint.match(/\/rooms\/([^/]+)\//);
+    if (roomMatch) {
+      return `https://matrix.to/#/${roomMatch[1]}/${encodeURIComponent(responseId)}`;
+    }
+  }
+  return undefined;
 }
 
 export interface JobDispatchResult {
@@ -612,6 +655,10 @@ export class BroadcastDaemon {
     const targetList = normalizeBroadcastTargets(payload).map((target) => isolateDispatchAttribution(target, payload));
     const tasks = targetList.map(async (target) => {
       const res = await this.dispatchTarget(jobId, target);
+      if (res.error) res.error = redactSecrets(res.error);
+      if (res.statusCode >= 200 && res.statusCode < 300 && res.responseId) {
+        res.liveUrl = formatLivePostUrl(res.protocol, res.endpoint, res.responseId, res.profileId);
+      }
       endpointResults.push(res);
       this.recordLedgerEntry(jobId, res);
     });
@@ -630,11 +677,11 @@ export class BroadcastDaemon {
       finalStatus = 'dispatched';
     } else if (successes.length > 0 && failures.length > 0) {
       finalStatus = 'partial';
-      lastError = failures.map((f) => `[${f.protocol}/${f.profileId}] ${f.error}`).join('; ');
+      lastError = redactSecrets(failures.map((f) => `[${f.protocol}/${f.profileId}] ${f.error}`).join('; '));
     } else {
       // All failed
       const newAttempts = job.attempts + 1;
-      lastError = failures.map((f) => `[${f.protocol}/${f.profileId}] ${f.error}`).join('; ');
+      lastError = redactSecrets(failures.map((f) => `[${f.protocol}/${f.profileId}] ${f.error}`).join('; '));
 
       if (newAttempts < this.maxRetries) {
         finalStatus = 'pending';
@@ -659,6 +706,63 @@ export class BroadcastDaemon {
     };
   }
 
+  /**
+   * Retries only targets that have not yet succeeded in the delivery ledger.
+   * Never resends targets that already returned HTTP 2xx.
+   */
+  public async retryFailedTargets(jobId: number): Promise<JobDispatchResult> {
+    const job = this.getJob(jobId);
+    if (!job) {
+      throw new Error(`Job #${jobId} not found`);
+    }
+
+    const payload = JSON.parse(job.payload_json) as BroadcastPayload & Record<string, unknown>;
+    const allTargets = normalizeBroadcastTargets(payload).map((target) => isolateDispatchAttribution(target, payload));
+    const ledger = this.getLedgerEntries(jobId);
+    const succeededKeys = new Set(
+      ledger
+        .filter((entry) => entry.status_code >= 200 && entry.status_code < 300)
+        .map((entry) => `${String(entry.protocol).toLowerCase()}::${String(entry.profile_id).toLowerCase()}`),
+    );
+
+    const pendingTargets = allTargets.filter(
+      (t) => !succeededKeys.has(`${String(t.protocol).toLowerCase()}::${String(t.profileId).toLowerCase()}`),
+    );
+
+    if (pendingTargets.length === 0) {
+      return { queueId: jobId, finalStatus: 'dispatched', results: [] };
+    }
+
+    const endpointResults: EndpointDispatchResult[] = [];
+    const tasks = pendingTargets.map(async (target) => {
+      const res = await this.dispatchTarget(jobId, target);
+      if (res.error) res.error = redactSecrets(res.error);
+      if (res.statusCode >= 200 && res.statusCode < 300 && res.responseId) {
+        res.liveUrl = formatLivePostUrl(res.protocol, res.endpoint, res.responseId, res.profileId);
+      }
+      endpointResults.push(res);
+      this.recordLedgerEntry(jobId, res);
+    });
+
+    await Promise.allSettled(tasks);
+
+    const failures = endpointResults.filter((r) => r.statusCode >= 400 || r.statusCode === 0);
+    const finalStatus: QueueStatus = failures.length === 0
+      ? 'dispatched'
+      : (succeededKeys.size > 0 || endpointResults.some((r) => r.statusCode >= 200 && r.statusCode < 300) ? 'partial' : 'failed');
+    const lastError = failures.length > 0
+      ? redactSecrets(failures.map((f) => `[${f.protocol}/${f.profileId}] ${f.error}`).join('; '))
+      : null;
+
+    this.db.prepare(`
+      UPDATE broadcast_queue
+      SET status = ?, attempts = attempts + 1, last_error = ?
+      WHERE id = ?
+    `).run(finalStatus, lastError, jobId);
+
+    return { queueId: jobId, finalStatus, results: endpointResults };
+  }
+
   private recordLedgerEntry(queueId: number, res: EndpointDispatchResult): void {
     try {
       this.db.prepare(`
@@ -671,7 +775,7 @@ export class BroadcastDaemon {
         res.endpoint,
         res.statusCode,
         res.responseId || null,
-        res.error || null
+        res.error ? redactSecrets(res.error) : null
       );
     } catch (err: any) {
       console.warn(`[BROADCAST DAEMON] Failed to write ledger for queue #${queueId}:`, err.message);

@@ -18,6 +18,15 @@ import {
   type McpPlan,
 } from './guardrails.ts';
 import { verifySupporterToken } from './ed25519.ts';
+import {
+  LIST_IDS,
+  buildUnsubscribeUrl,
+  listDripIndexKey,
+  listDripKey,
+  listDripPrefix,
+  signListUnsubscribe,
+  verifyListUnsubscribe,
+} from './lists.ts';
 import { formatMonthlyUsageCard, renderLlmsTxt, renderMcpJson, renderShowpiece } from './html-showpiece.ts';
 import { sanitizeCachedStartHereBody, toolsForHandle } from './tenant-zero-tools.ts';
 import { billingFromStripe, executeReap, verifyStripeSignature, type BillingRecord } from './reaper.ts';
@@ -242,11 +251,12 @@ const DAY8_EMAIL_SUBJECT = 'Flat pricing with zero per-query token bills';
 const DAY3_MS = 72 * 60 * 60 * 1000;
 const DAY8_MS = 192 * 60 * 60 * 1000;
 const DRIP_BATCH_LIMIT = 20;
-const DRIP_INDEX_KEY = 'drips:index';
+const DRIP_INDEX_KEY = listDripIndexKey(LIST_IDS.MCP);
 const ACTIVE_TENANTS_KEY = 'tenants:active';
 
 export interface DripRecord {
   email: string;
+  list?: string;
   subscribedAt: string;
   day3SentAt: string | null;
   day8SentAt: string | null;
@@ -254,8 +264,7 @@ export interface DripRecord {
 }
 
 export function dripKeyFor(email: string): string {
-  const digest = crypto.createHash('sha256').update(email.trim().toLowerCase(), 'utf8').digest('hex');
-  return `drip:${digest}`;
+  return listDripKey(LIST_IDS.MCP, email);
 }
 
 function unsubscribeSecret(env: McpEnv): string {
@@ -263,21 +272,15 @@ function unsubscribeSecret(env: McpEnv): string {
 }
 
 export function signUnsubscribe(email: string, secret: string): string {
-  return crypto.createHmac('sha256', secret).update(email.trim().toLowerCase(), 'utf8').digest('hex');
+  return signListUnsubscribe(LIST_IDS.MCP, email, secret);
 }
 
 export function verifyUnsubscribe(email: string, sig: string, secret: string): boolean {
-  if (!secret || !sig || !/^[0-9a-f]{64}$/i.test(sig)) return false;
-  const expected = signUnsubscribe(email, secret);
-  return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sig.toLowerCase(), 'hex'));
+  return verifyListUnsubscribe(LIST_IDS.MCP, email, sig, secret);
 }
 
 export function unsubscribeUrl(origin: string, email: string, secret: string): string {
-  const normalized = email.trim().toLowerCase();
-  const base = origin.replace(/\/+$/, '');
-  if (!secret) return `${base}/api/unsubscribe?email=${encodeURIComponent(normalized)}`;
-  const sig = signUnsubscribe(normalized, secret);
-  return `${base}/api/unsubscribe?email=${encodeURIComponent(normalized)}&sig=${sig}`;
+  return buildUnsubscribeUrl(origin, LIST_IDS.MCP, email, secret);
 }
 
 function welcomeEmailText(unsubLink: string): string {
@@ -327,11 +330,31 @@ function day8EmailText(unsubLink: string): string {
   ].join('\n');
 }
 
-async function sendResendEmail(env: McpEnv, email: string, subject: string, text: string, label: string): Promise<boolean> {
+async function sendResendEmail(
+  env: McpEnv,
+  email: string,
+  subject: string,
+  text: string,
+  label: string,
+  unsubLink = '',
+): Promise<boolean> {
   const apiKey = env.RESEND_API_KEY;
   if (!apiKey) {
     console.log(`[${label}] RESEND_API_KEY unset; email skipped`);
     return false;
+  }
+
+  const payload: Record<string, unknown> = {
+    from: env.WELCOME_EMAIL_FROM || 'Pennant MCP <hello@laylinedigital.com>',
+    to: [email],
+    subject,
+    text,
+  };
+  if (unsubLink && unsubLink.includes('sig=')) {
+    payload.headers = {
+      'List-Unsubscribe': `<${unsubLink}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    };
   }
 
   const fetchFn = env.fetchImpl || fetch;
@@ -342,12 +365,7 @@ async function sendResendEmail(env: McpEnv, email: string, subject: string, text
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        from: env.WELCOME_EMAIL_FROM || 'Pennant MCP <hello@laylinedigital.com>',
-        to: [email],
-        subject,
-        text,
-      }),
+      body: JSON.stringify(payload),
     });
     if (!response.ok) {
       console.log(`[${label}] Resend email failed with status ${response.status}`);
@@ -362,7 +380,7 @@ async function sendResendEmail(env: McpEnv, email: string, subject: string, text
 
 async function sendWelcomeEmail(env: McpEnv, email: string, origin = 'https://mcp.laylinedigital.com'): Promise<boolean> {
   const unsubLink = unsubscribeUrl(origin, email, unsubscribeSecret(env));
-  return sendResendEmail(env, email, WELCOME_EMAIL_SUBJECT, welcomeEmailText(unsubLink), 'waitlist');
+  return sendResendEmail(env, email, WELCOME_EMAIL_SUBJECT, welcomeEmailText(unsubLink), 'waitlist', unsubLink);
 }
 
 async function rememberDripKey(env: McpEnv, key: string): Promise<void> {
@@ -376,7 +394,7 @@ async function rememberDripKey(env: McpEnv, key: string): Promise<void> {
 
 async function listDripKeys(env: McpEnv): Promise<string[]> {
   if (typeof env.MCP_EDGE_QUOTA.list === 'function') {
-    const listed = await env.MCP_EDGE_QUOTA.list({ prefix: 'drip:', limit: DRIP_BATCH_LIMIT });
+    const listed = await env.MCP_EDGE_QUOTA.list({ prefix: listDripPrefix(LIST_IDS.MCP), limit: DRIP_BATCH_LIMIT });
     return (listed.keys || []).map((item) => item.name).slice(0, DRIP_BATCH_LIMIT);
   }
   const raw = await env.MCP_EDGE_QUOTA.get(DRIP_INDEX_KEY);
@@ -473,6 +491,7 @@ async function waitlist(request: Request, env: McpEnv, handle: string, origin = 
     const dKey = dripKeyFor(email);
     const dripRecord: DripRecord = {
       email,
+      list: LIST_IDS.MCP,
       subscribedAt,
       day3SentAt: null,
       day8SentAt: null,
@@ -489,8 +508,33 @@ async function waitlist(request: Request, env: McpEnv, handle: string, origin = 
 
 async function handleUnsubscribe(request: Request, env: McpEnv): Promise<Response> {
   const url = new URL(request.url);
-  const email = (url.searchParams.get('email') || '').trim().toLowerCase();
-  const sig = (url.searchParams.get('sig') || '').trim();
+  let email = (url.searchParams.get('email') || '').trim().toLowerCase();
+  let sig = (url.searchParams.get('sig') || '').trim();
+  let list = (url.searchParams.get('list') || LIST_IDS.MCP).trim();
+  if (request.method === 'POST' && (!email || !sig)) {
+    const contentType = (request.headers.get('content-type') || '').toLowerCase();
+    try {
+      if (contentType.includes('application/json')) {
+        const parsed = await request.json() as Record<string, unknown>;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          if (!email && typeof parsed.email === 'string') email = parsed.email.trim().toLowerCase();
+          if (!sig && typeof parsed.sig === 'string') sig = parsed.sig.trim();
+          if (typeof parsed.list === 'string' && parsed.list.trim()) list = parsed.list.trim();
+        }
+      } else if (contentType.includes('application/x-www-form-urlencoded')) {
+        const form = new URLSearchParams(await request.text());
+        if (!email) email = (form.get('email') || '').trim().toLowerCase();
+        if (!sig) sig = (form.get('sig') || '').trim();
+        const formList = (form.get('list') || '').trim();
+        if (formList) list = formList;
+      }
+    } catch {
+      // Fall through to validation with query parameters.
+    }
+  }
+  if (list !== LIST_IDS.MCP) {
+    return json({ ok: false, error: 'invalid_list' }, 400);
+  }
   if (!EMAIL_PATTERN.test(email) || email.length > 254 || email.includes('..')) {
     return json({ ok: false, error: 'invalid_email' }, 400);
   }
@@ -505,6 +549,7 @@ async function handleUnsubscribe(request: Request, env: McpEnv): Promise<Respons
       const parsed = JSON.parse(existingRaw) as Partial<DripRecord>;
       record = {
         email,
+        list: LIST_IDS.MCP,
         subscribedAt: typeof parsed.subscribedAt === 'string' ? parsed.subscribedAt : new Date(nowMs(env)).toISOString(),
         day3SentAt: typeof parsed.day3SentAt === 'string' ? parsed.day3SentAt : null,
         day8SentAt: typeof parsed.day8SentAt === 'string' ? parsed.day8SentAt : null,
@@ -513,6 +558,7 @@ async function handleUnsubscribe(request: Request, env: McpEnv): Promise<Respons
     } catch {
       record = {
         email,
+        list: LIST_IDS.MCP,
         subscribedAt: new Date(nowMs(env)).toISOString(),
         day3SentAt: null,
         day8SentAt: null,
@@ -522,6 +568,7 @@ async function handleUnsubscribe(request: Request, env: McpEnv): Promise<Respons
   } else {
     record = {
       email,
+      list: LIST_IDS.MCP,
       subscribedAt: new Date(nowMs(env)).toISOString(),
       day3SentAt: null,
       day8SentAt: null,
@@ -529,6 +576,10 @@ async function handleUnsubscribe(request: Request, env: McpEnv): Promise<Respons
     };
   }
   await env.MCP_EDGE_QUOTA.put(key, JSON.stringify(record));
+  const accept = (request.headers.get('accept') || '').toLowerCase();
+  if (request.method === 'POST' || accept.includes('application/json')) {
+    return json({ ok: true, email, list: LIST_IDS.MCP, unsubscribed: true }, 200);
+  }
   const headers = new Headers({
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
@@ -639,7 +690,7 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     if (handle === 'alanwoodyard') return json({ error: 'not found' }, 404);
     return ogCard(request, env, 'og-image.png');
   }
-  if (request.method === 'GET' && pathname === '/api/unsubscribe') {
+  if ((request.method === 'GET' || request.method === 'POST') && pathname === '/api/unsubscribe') {
     return handleUnsubscribe(request, env);
   }
   if (request.method === 'GET' && pathname === '/api/status') {
@@ -921,14 +972,14 @@ async function processPendingDrips(env: McpEnv): Promise<number> {
     const elapsed = now - subscribedMs;
     const unsubLink = unsubscribeUrl('https://mcp.laylinedigital.com', record.email, secret);
     if (!record.day3SentAt && elapsed >= DAY3_MS) {
-      const ok = await sendResendEmail(env, record.email, DAY3_EMAIL_SUBJECT, day3EmailText(unsubLink), 'drip-day3');
+      const ok = await sendResendEmail(env, record.email, DAY3_EMAIL_SUBJECT, day3EmailText(unsubLink), 'drip-day3', unsubLink);
       if (ok) {
         record.day3SentAt = new Date(now).toISOString();
         await env.MCP_EDGE_QUOTA.put(key, JSON.stringify(record));
         sent += 1;
       }
     } else if (!record.day8SentAt && elapsed >= DAY8_MS) {
-      const ok = await sendResendEmail(env, record.email, DAY8_EMAIL_SUBJECT, day8EmailText(unsubLink), 'drip-day8');
+      const ok = await sendResendEmail(env, record.email, DAY8_EMAIL_SUBJECT, day8EmailText(unsubLink), 'drip-day8', unsubLink);
       if (ok) {
         record.day8SentAt = new Date(now).toISOString();
         await env.MCP_EDGE_QUOTA.put(key, JSON.stringify(record));
