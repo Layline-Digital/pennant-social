@@ -207,7 +207,7 @@ async function main(): Promise<void> {
     assert.strictEqual(card.status, 200, cardText);
     assert.ok(card.headers.get('content-type')?.includes('application/json'), row.host);
     assert.ok(cardText.includes(row.title), row.host);
-    assert.ok(cardText.includes('"version": "0.3.1"'), row.host);
+    assert.ok(cardText.includes('"version": "0.4.0"'), row.host);
     assertCopyShape(cardText, `${row.host} mcp.json`);
 
     const nested = await handleFetch(new Request(`https://${row.host}/mcp/.well-known/mcp.json`, {
@@ -258,7 +258,7 @@ async function main(): Promise<void> {
     const initializedText = await initialized.text();
     assert.strictEqual(initialized.status, 200, initializedText);
     assert.ok(initialized.headers.get('content-type')?.includes('application/json'), row.host);
-    assert.ok(initializedText.includes('"version":"0.3.1"'), initializedText);
+    assert.ok(initializedText.includes('"version":"0.4.0"'), initializedText);
 
     const started = await handleFetch(new Request(`https://${row.host}/mcp`, {
       method: 'POST',
