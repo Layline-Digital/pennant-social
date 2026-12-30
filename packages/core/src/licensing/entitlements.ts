@@ -15,18 +15,21 @@ export const OFFLINE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 export const PRODUCT_TIERS = {
   baseline: {
     id: 'baseline',
+    priceUsdPerMonth: 0,
     priceUsdPerYear: 0,
     maxSeats: 1,
     paid: false,
   },
   'pennant-studio': {
     id: 'pennant-studio',
+    priceUsdPerMonth: 5,
     priceUsdPerYear: 49,
     maxSeats: 1,
     paid: true,
   },
   'pennant-agency': {
     id: 'pennant-agency',
+    priceUsdPerMonth: 15,
     priceUsdPerYear: 149,
     maxSeats: 5,
     paid: true,

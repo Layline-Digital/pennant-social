@@ -2198,11 +2198,13 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
                 <a href="https://pennant.laylinedigital.com/buy?tier=pennant-studio" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:11px; font-weight:700; color:#e0562d; text-decoration:none;">Studio ($49/yr)</a>
                 <a href="https://pennant.laylinedigital.com/buy?tier=pennant-agency" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:11px; font-weight:700; color:#e0562d; text-decoration:none;">Agency ($149/yr)</a>
               </span>
+              <span id="monthly-pricing-readiness" style="font-family:var(--font-mono); font-size:10px; color:#94a3b8;">Monthly pricing readiness: Studio $5/mo or $49/yr, Agency $15/mo or $149/yr.</span>
               <span id="v4v-copy-status" style="font-family:var(--font-mono); font-size:10px; color:#94a3b8;"></span>
               <span style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
                 <button type="button" class="btn-header" id="btn-copy-support-info" style="font-size:10px; padding:4px 8px;">Copy Support Info</button>
                 <a href="https://pennant.laylinedigital.com/releases/" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:10px; color:#38bdf8; text-decoration:none;">Get release notes</a>
                 <a href="https://pennant.laylinedigital.com/latest.json" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:10px; color:#94a3b8; text-decoration:none;">v0.5.0 update feed</a>
+                <a id="link-support-feedback" href="https://github.com/Layline-Digital/pennant-social/issues" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:10px; color:#38bdf8; text-decoration:none;">Support &amp; Feedback</a>
               </span>
               <span style="font-family:var(--font-mono); font-size:10px; color:#64748b;">Author: Alan Woodyard.</span>
             </div>
@@ -2236,6 +2238,88 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
           </script>
         </div>
         <!-- v4v-support-end -->
+
+        <div class="config-section" id="section-comms-push">
+          <div class="config-title">Comms &amp; Optional Push Announcements</div>
+          <div id="comms-email-signup" style="border:1px solid #1e293b; background:#0c1018; border-radius:3px; padding:10px; display:flex; flex-direction:column; gap:6px;">
+            <span style="font-family:var(--font-mono); font-size:11px; font-weight:700; color:#f1f5f9;">Release Notes Email Signup</span>
+            <span style="font-family:var(--font-mono); font-size:10px; color:#94a3b8;">Get release notes, 1-click unsubscribe. Pennant Social list isolated from Pennant MCP.</span>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <input id="input-release-notes-email" type="email" placeholder="you@example.com" style="flex:1 1 200px; background:#090a0d; border:1px solid #283347; color:#f1f5f9; padding:6px 8px; font-size:11px; font-family:var(--font-mono); border-radius:2px;" />
+              <button type="button" class="btn-header" id="btn-subscribe-release-notes">Subscribe</button>
+            </div>
+            <span id="release-notes-signup-status" style="font-family:var(--font-mono); font-size:10px; color:#94a3b8;"></span>
+          </div>
+
+          <div id="push-announcements-hub" style="margin-top:10px; border:1px solid #1e293b; background:#0c1018; border-radius:3px; padding:10px; display:flex; flex-direction:column; gap:6px;">
+            <span style="font-family:var(--font-mono); font-size:11px; font-weight:700; color:#f1f5f9;">Optional Push Announcements for Mobile &amp; iOS</span>
+            <span style="font-family:var(--font-mono); font-size:10px; color:#94a3b8;">Opt-in only, zero ad tracking, rate-limited APNs topics. Turning off both removes your device token.</span>
+            <label style="display:flex; justify-content:space-between; align-items:center; font-family:var(--font-mono); font-size:11px; color:#cbd5e1;">
+              <span>Releases &amp; New Features: releases_new_features</span>
+              <input type="checkbox" id="cfg-push-releases" data-category="releases_new_features" style="accent-color:#00ffaa;" />
+            </label>
+            <label style="display:flex; justify-content:space-between; align-items:center; font-family:var(--font-mono); font-size:11px; color:#cbd5e1;">
+              <span>Tester Perks &amp; Feedback: tester_perks_feedback</span>
+              <input type="checkbox" id="cfg-push-tester-perks" data-category="tester_perks_feedback" style="accent-color:#00ffaa;" />
+            </label>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button type="button" class="btn-header" id="btn-push-unsubscribe" style="font-size:10px; padding:4px 8px;">Unsubscribe &amp; Clear Token</button>
+              <span id="push-announcements-status" style="font-family:var(--font-mono); font-size:10px; color:#94a3b8;">Opted out</span>
+            </div>
+          </div>
+          <script>
+            var pushReleasesToggle = document.getElementById('cfg-push-releases');
+            var pushTesterToggle = document.getElementById('cfg-push-tester-perks');
+            var pushUnsubBtn = document.getElementById('btn-push-unsubscribe');
+            var pushStatusEl = document.getElementById('push-announcements-status');
+            function syncPushPreferences() {
+              var payload = {
+                releases_new_features: !!(pushReleasesToggle && pushReleasesToggle.checked),
+                tester_perks_feedback: !!(pushTesterToggle && pushTesterToggle.checked),
+              };
+              fetch('/api/push/preferences', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+              }).then(function(r) { return r.json(); }).then(function(data) {
+                if (!pushStatusEl || !data || !data.preferences) return;
+                var enabled = data.preferences.releases_new_features || data.preferences.tester_perks_feedback;
+                pushStatusEl.textContent = enabled ? 'Subscribed: ' + data.preferences.topics.length + ' topic, zero ad tracking' : 'Opted out, token cleared';
+              }).catch(function() {});
+            }
+            if (pushReleasesToggle) pushReleasesToggle.addEventListener('change', syncPushPreferences);
+            if (pushTesterToggle) pushTesterToggle.addEventListener('change', syncPushPreferences);
+            if (pushUnsubBtn) pushUnsubBtn.addEventListener('click', function() {
+              if (pushReleasesToggle) pushReleasesToggle.checked = false;
+              if (pushTesterToggle) pushTesterToggle.checked = false;
+              fetch('/api/push/unsubscribe', { method: 'POST' }).then(function() {
+                if (pushStatusEl) pushStatusEl.textContent = 'Opted out, token cleared';
+              }).catch(function() {});
+            });
+
+            var releaseSubBtn = document.getElementById('btn-subscribe-release-notes');
+            var releaseEmailInput = document.getElementById('input-release-notes-email');
+            var releaseSubStatus = document.getElementById('release-notes-signup-status');
+            if (releaseSubBtn && releaseEmailInput) {
+              releaseSubBtn.addEventListener('click', function() {
+                var email = (releaseEmailInput.value || '').trim();
+                if (!email) {
+                  if (releaseSubStatus) releaseSubStatus.textContent = 'Enter an email address.';
+                  return;
+                }
+                fetch('https://pennant.laylinedigital.com/api/subscribe', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ email: email, list: 'pennant-social' }),
+                }).then(function() {
+                  if (releaseSubStatus) releaseSubStatus.textContent = 'Subscribed to Pennant Social release notes, 1-click unsubscribe.';
+                }).catch(function() {
+                  if (releaseSubStatus) releaseSubStatus.textContent = 'Signup ready at pennant.laylinedigital.com/releases/';
+                });
+              });
+            }
+          </script>
+        </div>
 
 
         <!-- Section 1: Data Management (Clean Spacing, No Giant File Input) -->
@@ -2328,13 +2412,13 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
             </div>
 
             <!-- Mastodon Fediverse -->
-            <div class="social-card-btn" data-url="https://social.pennant.laylinedigital.com/@pennant">
+            <div class="social-card-btn" data-url="https://pennant-social.laylinedigital.com/@pennant">
               <div class="social-icon-glyph icon-masto">
                 <svg viewBox="0 0 24 24"><path d="M23.268 5.313c-.35-2.578-2.617-4.61-5.304-5.004C16.495.093 14.54 0 12 0c-2.54 0-4.495.093-5.964.31-2.687.394-4.954 2.426-5.304 5.004C.35 8.162 0 12.008 0 12.008s.35 3.846.732 6.695c.29 2.137 1.884 3.948 4.024 4.54 2.213.613 4.707.757 7.244.757 2.052 0 4.14-.112 5.952-.45 1.706-.319 3.23-1.42 3.654-3.136.425-1.716.394-4.043.394-4.043s-2.07.728-4.526.963c-2.457.235-5.088-.046-5.088-.046v-1.636s2.585.127 5.088-.127c2.502-.255 5.518-1.579 5.86-5.04.053-.538.086-1.12.086-1.758 0-2.348-.15-4.413-.15-4.413zm-3.66 8.354h-2.553v-5.46c0-1.205-.515-1.82-1.545-1.82-1.144 0-1.715.738-1.715 2.216v3.138h-2.59V8.603c0-1.478-.57-2.216-1.715-2.216-1.03 0-1.545.615-1.545 1.82v5.46H5.392V8.04c0-1.205.312-2.164.936-2.877.625-.713 1.455-1.077 2.49-1.077 1.2 0 2.115.46 2.744 1.38L12 6.273l.438-.807c.63-.92 1.544-1.38 2.744-1.38 1.035 0 1.865.364 2.49 1.077.624.713.936 1.672.936 2.877v5.627z"/></svg>
               </div>
               <div class="card-text-slot">
                 <div class="card-title-line">Mastodon Fediverse</div>
-                <div class="card-handle-line">@pennant@social.pennant  &bull; &#8599; &#8599;”</div>
+                <div class="card-handle-line">pennant-social.laylinedigital.com/@pennant  &bull; &#8599;</div>
               </div>
             </div>
 
@@ -2545,8 +2629,8 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
             <div id="checkout-offers" data-baseline="free-local" style="display:flex; flex-direction:column; gap:6px; margin-top:8px; padding:8px; border:1px solid #1e293b; background:#0c1018; border-radius:3px;">
               <span style="font-family:var(--font-mono); font-size:11px; color:#94a3b8;">Baseline posting stays free on this workstation.</span>
               <span style="display:flex; flex-wrap:wrap; gap:8px;">
-                <a id="checkout-studio" data-checkout-tier="pennant-studio" href="https://pennant.laylinedigital.com/buy?tier=pennant-studio" target="_blank" rel="noopener noreferrer" style="background:#e0562d; color:#fff; text-decoration:none; font-family:var(--font-mono); font-size:11px; font-weight:700; padding:6px 10px; border-radius:3px;">Studio ($49/yr)</a>
-                <a id="checkout-agency" data-checkout-tier="pennant-agency" href="https://pennant.laylinedigital.com/buy?tier=pennant-agency" target="_blank" rel="noopener noreferrer" style="background:#e0562d; color:#fff; text-decoration:none; font-family:var(--font-mono); font-size:11px; font-weight:700; padding:6px 10px; border-radius:3px;">Agency ($149/yr, 5 seats)</a>
+                <a id="checkout-studio" data-checkout-tier="pennant-studio" href="https://pennant.laylinedigital.com/buy?tier=pennant-studio" target="_blank" rel="noopener noreferrer" style="background:#e0562d; color:#fff; text-decoration:none; font-family:var(--font-mono); font-size:11px; font-weight:700; padding:6px 10px; border-radius:3px;">Studio ($5/mo or $49/yr)</a>
+                <a id="checkout-agency" data-checkout-tier="pennant-agency" href="https://pennant.laylinedigital.com/buy?tier=pennant-agency" target="_blank" rel="noopener noreferrer" style="background:#e0562d; color:#fff; text-decoration:none; font-family:var(--font-mono); font-size:11px; font-weight:700; padding:6px 10px; border-radius:3px;">Agency ($15/mo or $149/yr, 5 seats)</a>
               </span>
             </div>
 
@@ -4742,7 +4826,7 @@ var composerDrawer = window.composerDrawer || document.getElementById('composer-
         const removed = current.splice(index, 1);
         if (removed && removed[0]) {
           window.PennantSessionVault.delete(removed[0].handle);
-          fetch('/api/vault/profiles/' + encodeURIComponent(removed[0].handle), { method: 'DELETE' }).catch(function() {});
+          fetch('/api/vault/profiles/' + encodeURIComponent(removed[0].handle) + '/revoke', { method: 'POST' }).catch(function() {});
         }
         saveAccounts(current);
       });

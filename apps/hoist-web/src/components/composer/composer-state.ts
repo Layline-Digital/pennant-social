@@ -192,7 +192,7 @@ function checkoutLinkText(label: string, priceLabel: string, seats: number): str
 export const COMPOSER_CHECKOUT_OFFERS: CheckoutOffer[] = (['pennant-studio', 'pennant-agency'] as const).map((tier) => {
   const catalog = PRODUCT_TIERS[tier];
   const label = tier === 'pennant-studio' ? 'Studio' : 'Agency';
-  const priceLabel = `$${catalog.priceUsdPerYear}/yr`;
+  const priceLabel = `$${catalog.priceUsdPerMonth}/mo or $${catalog.priceUsdPerYear}/yr`;
   return {
     tier,
     label,

@@ -61,9 +61,15 @@ import {
   fetchUpdateNotice,
   RELEASES_URL,
 } from './packages/core/src/onboarding/protocol-onboarding.ts';
+import {
+  createDefaultPushPreferences,
+  updatePushAnnouncementPreferences,
+  unsubscribePushAnnouncements,
+} from './packages/core/src/notifications/push-announcements.ts';
 
 
 const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
+let pushAnnouncementState = createDefaultPushPreferences();
 
 // Command-line flag parsing
 export function parseLauncherFlags(args = process.argv.slice(2), env = process.env) {
@@ -835,6 +841,73 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // v0.5.0 Optional Push Announcements (Mobile/iOS, zero ad tracking, clean token removal)
+  if (parsedUrl.pathname === '/api/push/preferences') {
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        ok: true,
+        preferences: {
+          ...pushAnnouncementState,
+          deviceToken: pushAnnouncementState.deviceToken ? '[REDACTED]' : null,
+        },
+      }));
+      return;
+    }
+    if (req.method === 'POST') {
+      if (!isSameOriginRequest(req)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Cross-origin push preference requests are not allowed.' }));
+        return;
+      }
+      readJsonBody(req).then((payload) => {
+        const result = updatePushAnnouncementPreferences(pushAnnouncementState, {
+          releases_new_features: payload.releases_new_features,
+          tester_perks_feedback: payload.tester_perks_feedback,
+          deviceToken: payload.deviceToken,
+        });
+        pushAnnouncementState = result.preferences;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          ok: true,
+          preferences: {
+            ...result.preferences,
+            deviceToken: result.preferences.deviceToken ? '[REDACTED]' : null,
+          },
+          workerPayload: {
+            ...result.workerPayload,
+            deviceToken: result.workerPayload.deviceToken ? '[REDACTED]' : null,
+          },
+        }));
+      }).catch((err) => {
+        res.writeHead(err.statusCode || 400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: redactSecrets(err.message) }));
+      });
+      return;
+    }
+    res.writeHead(405, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Method not allowed' }));
+    return;
+  }
+
+  if (parsedUrl.pathname === '/api/push/unsubscribe' && req.method === 'POST') {
+    if (!isSameOriginRequest(req)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Cross-origin push unsubscribe requests are not allowed.' }));
+      return;
+    }
+    const result = unsubscribePushAnnouncements(pushAnnouncementState);
+    pushAnnouncementState = result.preferences;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      ok: true,
+      removedToken: result.removedToken,
+      preferences: result.preferences,
+      workerPayload: result.workerPayload,
+    }));
+    return;
+  }
+
   // v0.5.0 Protocol Onboarding Shortcuts
   if (parsedUrl.pathname === '/api/onboarding/mastodon/extract' && req.method === 'POST') {
     readJsonBody(req).then((payload) => {
@@ -1104,6 +1177,11 @@ const server = http.createServer((req, res) => {
       if (req.method !== 'POST') {
         res.writeHead(405, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Method not allowed' }));
+        return;
+      }
+      if (!isSameOriginRequest(req)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Cross-origin vault requests are not allowed.' }));
         return;
       }
       const cleanId = profileId.toLowerCase();
