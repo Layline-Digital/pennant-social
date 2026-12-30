@@ -9,11 +9,85 @@ on:
 jobs:
   build-and-upload-testflight:
     name: Build & Upload to TestFlight
-    runs-on: macos-15
+    runs-on: macos-15 # Verified in actions/runner-images: carries Xcode 26.x pre-installed while avoiding macos-latest queue starvation
     timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Select and verify Xcode 26+ and iOS 26+ SDK
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          echo "[*] Available Xcode installations:"
+          XCODE_CANDIDATES=(/Applications/Xcode_26*.app /Applications/Xcode*.app)
+          if [ "${#XCODE_CANDIDATES[@]}" -eq 0 ]; then
+            echo "[-] Error: No /Applications/Xcode*.app bundles found on this runner."
+            exit 1
+          fi
+          for APP in "${XCODE_CANDIDATES[@]}"; do
+            [ -d "$APP/Contents/Developer" ] || continue
+            VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist" 2>/dev/null || echo "unknown")
+            echo "    - $APP (version: $VER)"
+          done
+          echo "[*] Default xcode-select path: $(xcode-select -p || echo 'unset')"
+
+          ver_gt() {
+            local IFS=.
+            local -a a=($1) b=($2)
+            local i
+            for ((i=0; i<3; i++)); do
+              local av="${a[i]:-0}"
+              local bv="${b[i]:-0}"
+              if ((10#$av > 10#$bv)); then return 0; fi
+              if ((10#$av < 10#$bv)); then return 1; fi
+            done
+            return 1
+          }
+
+          BEST_APP=""
+          BEST_VER="0.0.0"
+          for APP in "${XCODE_CANDIDATES[@]}"; do
+            [ -d "$APP/Contents/Developer" ] || continue
+            VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist" 2>/dev/null || true)
+            if ! printf '%s' "$VER" | grep -Eq '^[0-9]+(\.[0-9]+)*$'; then
+              continue
+            fi
+            MAJOR="${VER%%.*}"
+            if [ "$MAJOR" -ge 26 ] && ver_gt "$VER" "$BEST_VER"; then
+              BEST_APP="$APP"
+              BEST_VER="$VER"
+            fi
+          done
+
+          if [ -z "$BEST_APP" ]; then
+            echo "[-] Error: No Xcode 26+ installation found under /Applications/Xcode_26*.app or /Applications/Xcode*.app."
+            echo "[-] An iOS 26+ SDK is required for App Store Connect / TestFlight submission."
+            exit 1
+          fi
+
+          echo "[*] Selecting $BEST_APP (Xcode $BEST_VER)..."
+          sudo xcode-select -s "$BEST_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$BEST_APP/Contents/Developer" >> "$GITHUB_ENV"
+
+          ACTIVE_XCODE_VER=$(xcodebuild -version | awk '/^Xcode / {print $2; exit}')
+          echo "[*] Active Xcode version: $ACTIVE_XCODE_VER"
+          xcodebuild -version
+          ACTIVE_XCODE_MAJOR="${ACTIVE_XCODE_VER%%.*}"
+          if ! printf '%s' "$ACTIVE_XCODE_MAJOR" | grep -Eq '^[0-9]+$' || [ "$ACTIVE_XCODE_MAJOR" -lt 26 ]; then
+            echo "[-] Error: Selected Xcode version '$ACTIVE_XCODE_VER' is below 26."
+            exit 1
+          fi
+
+          IOS_SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)
+          echo "[*] Active iOS SDK version: ${IOS_SDK_VER:-'(none)'}"
+          IOS_SDK_MAJOR="${IOS_SDK_VER%%.*}"
+          if ! printf '%s' "$IOS_SDK_MAJOR" | grep -Eq '^[0-9]+$' || [ "$IOS_SDK_MAJOR" -lt 26 ]; then
+            echo "[-] Error: iOS SDK 26+ is required, but iphoneos SDK reported '${IOS_SDK_VER:-none}'."
+            exit 1
+          fi
+
+          echo "[+] Verified Xcode $ACTIVE_XCODE_VER with iOS SDK $IOS_SDK_VER ($BEST_APP)"
 
       - name: Confirm iOS version clears App Store Connect gates
         run: |
