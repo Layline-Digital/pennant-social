@@ -630,7 +630,7 @@ async function main(): Promise<void> {
   }
   for (const card of wellKnownCards) {
     const parsed = JSON.parse(card) as { version?: string; remotes?: Array<{ url?: string }>; discovery?: string };
-    assert.strictEqual(parsed.version, '0.3.1');
+    assert.strictEqual(parsed.version, '0.4.0');
     assert.strictEqual(parsed.remotes?.[0]?.url, 'https://mcp.laylinedigital.com/mcp');
     assert.strictEqual(parsed.discovery, 'https://mcp.laylinedigital.com/.well-known/mcp.json');
     assert.strictEqual(card.includes('<html'), false);
