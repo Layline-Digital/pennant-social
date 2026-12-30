@@ -56,6 +56,7 @@ import {
   type SupporterClaims,
 } from '../workers/pennant-mcp/src/ed25519.ts';
 import { dripKeyFor, handleFetch, handleScheduled, signUnsubscribe, type EdgeCache, type EdgeKv, type McpEnv } from '../workers/pennant-mcp/src/index.ts';
+import { LIST_IDS, listDripKey, listSubscriberKey, signListUnsubscribe } from '../workers/pennant-mcp/src/lists.ts';
 import { formatMonthlyUsageCard, renderShowpiece } from '../workers/pennant-mcp/src/html-showpiece.ts';
 import { buildSqliteBackup } from '../workers/pennant-mcp/src/reaper.ts';
 
@@ -641,9 +642,12 @@ async function main(): Promise<void> {
   assert.strictEqual(signupRes.status, 200, signupRes.text);
   assert.strictEqual(dripEmails.length, 1);
   assert.strictEqual(dripEmails[0].from, 'Pennant MCP <hello@laylinedigital.com>');
-  assert.ok(dripEmails[0].text.includes('/api/unsubscribe?email=drip%40example.com&sig='));
+  assert.ok(dripEmails[0].text.includes('/api/unsubscribe?list=pennant-mcp&email=drip%40example.com&sig='));
 
   const dripKey = dripKeyFor('drip@example.com');
+  assert.ok(dripKey.startsWith('drip:pennant-mcp:'));
+  assert.notStrictEqual(listDripKey(LIST_IDS.MCP, 'drip@example.com'), listDripKey(LIST_IDS.SOCIAL, 'drip@example.com'));
+  assert.notStrictEqual(listSubscriberKey(LIST_IDS.MCP, 'drip@example.com'), listSubscriberKey(LIST_IDS.SOCIAL, 'drip@example.com'));
   const savedDrip = JSON.parse(await dripHarness.kv.get(dripKey) || '{}') as {
     email: string;
     subscribedAt: string;
@@ -697,12 +701,24 @@ async function main(): Promise<void> {
     headers: { host: 'mcp.laylinedigital.com' },
   });
   assert.strictEqual(badUnsub.status, 400);
+  const socialOnlySig = signListUnsubscribe(LIST_IDS.SOCIAL, 'optout@example.com', 'unsub-secret-test');
+  const crossListUnsub = await send(dripHarness.env, `https://mcp.laylinedigital.com/api/unsubscribe?list=pennant-mcp&email=optout@example.com&sig=${socialOnlySig}`, {
+    headers: { host: 'mcp.laylinedigital.com' },
+  });
+  assert.strictEqual(crossListUnsub.status, 400);
   const validSig = signUnsubscribe('optout@example.com', 'unsub-secret-test');
-  const okUnsub = await send(dripHarness.env, `https://mcp.laylinedigital.com/api/unsubscribe?email=optout@example.com&sig=${validSig}`, {
+  const okUnsub = await send(dripHarness.env, `https://mcp.laylinedigital.com/api/unsubscribe?list=pennant-mcp&email=optout@example.com&sig=${validSig}`, {
     headers: { host: 'mcp.laylinedigital.com' },
   });
   assert.strictEqual(okUnsub.status, 200);
   assert.ok(okUnsub.text.includes('You are unsubscribed'));
+  const postUnsub = await send(dripHarness.env, `https://mcp.laylinedigital.com/api/unsubscribe?list=pennant-mcp&email=optout@example.com&sig=${validSig}`, {
+    method: 'POST',
+    headers: { host: 'mcp.laylinedigital.com', 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'List-Unsubscribe=One-Click',
+  });
+  assert.strictEqual(postUnsub.status, 200);
+  assert.strictEqual(postUnsub.json?.unsubscribed, true);
   const optoutRecord = JSON.parse(await dripHarness.kv.get(dripKeyFor('optout@example.com')) || '{}') as { unsubscribed: boolean };
   assert.strictEqual(optoutRecord.unsubscribed, true);
   fakeNow = NOW + 400 * 60 * 60 * 1000;

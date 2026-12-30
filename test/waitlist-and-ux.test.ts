@@ -13,6 +13,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onRequestPost } from '../sites/pennant-landing/functions/api/subscribe.js';
+import {
+  onRequestGet as onUnsubscribeGet,
+  onRequestPost as onUnsubscribePost,
+} from '../sites/pennant-landing/functions/api/unsubscribe.js';
+import {
+  LIST_IDS,
+  listDripKey,
+  listSubscriberKey,
+  signListUnsubscribe,
+} from '../sites/pennant-landing/functions/lib/lists.js';
 import { onRequest as onWellKnownMcp } from '../sites/pennant-landing/functions/.well-known/mcp.json.js';
 import { onRequest as onMcpWellKnown } from '../sites/pennant-landing/functions/mcp/.well-known/mcp.json.js';
 import { onRequest as onWellKnownMiddleware } from '../sites/pennant-landing/functions/_middleware.js';
@@ -256,12 +266,64 @@ async function main(): Promise<void> {
   assert.strictEqual(again.store.get('subscriber:repeat@example.com'), firstRecord);
   const repeatDripEntry = [...again.store.entries()].find(([key]) => key.startsWith('drip:'));
   assert.ok(repeatDripEntry, 'expected drip record in KV');
+  assert.ok(repeatDripEntry[0].startsWith('drip:pennant-social:'), 'expected isolated pennant-social drip prefix');
   const repeatDrip = JSON.parse(repeatDripEntry[1]);
   assert.strictEqual(repeatDrip.email, 'repeat@example.com');
+  assert.strictEqual(repeatDrip.list, LIST_IDS.SOCIAL);
   assert.strictEqual(repeatDrip.day3SentAt, null);
   assert.strictEqual(repeatDrip.day8SentAt, null);
   assert.strictEqual(repeatDrip.unsubscribed, false);
   assertStoredHeaders(repeatSignup);
+
+  // Isolated list keys and cross-list HMAC-SHA256 unsubscribe checks
+  assert.notStrictEqual(
+    listSubscriberKey(LIST_IDS.SOCIAL, 'same@example.com'),
+    listSubscriberKey(LIST_IDS.MCP, 'same@example.com'),
+  );
+  assert.notStrictEqual(
+    await listDripKey(LIST_IDS.SOCIAL, 'same@example.com'),
+    await listDripKey(LIST_IDS.MCP, 'same@example.com'),
+  );
+  const unsubSecret = 'social-unsub-test-secret';
+  const socialSig = await signListUnsubscribe(LIST_IDS.SOCIAL, 'repeat@example.com', unsubSecret);
+  const mcpSig = await signListUnsubscribe(LIST_IDS.MCP, 'repeat@example.com', unsubSecret);
+  assert.notStrictEqual(socialSig, mcpSig);
+
+  const crossListRejected = await onUnsubscribeGet({
+    request: new Request(`https://pennant.laylinedigital.com/api/unsubscribe?list=pennant-social&email=repeat%40example.com&sig=${mcpSig}`),
+    env: { PENNANT_WAITLIST_KV: again, UNSUBSCRIBE_SECRET: unsubSecret },
+  });
+  assert.strictEqual(crossListRejected.status, 400);
+  assert.strictEqual((await crossListRejected.json()).error, 'invalid_signature');
+
+  const wrongListRejected = await onUnsubscribeGet({
+    request: new Request(`https://pennant.laylinedigital.com/api/unsubscribe?list=pennant-mcp&email=repeat%40example.com&sig=${mcpSig}`),
+    env: { PENNANT_WAITLIST_KV: again, UNSUBSCRIBE_SECRET: unsubSecret },
+  });
+  assert.strictEqual(wrongListRejected.status, 400);
+  assert.strictEqual((await wrongListRejected.json()).error, 'invalid_list');
+
+  const unsubGetRes = await onUnsubscribeGet({
+    request: new Request(`https://pennant.laylinedigital.com/api/unsubscribe?list=pennant-social&email=repeat%40example.com&sig=${socialSig}`),
+    env: { PENNANT_WAITLIST_KV: again, UNSUBSCRIBE_SECRET: unsubSecret },
+  });
+  assert.strictEqual(unsubGetRes.status, 200);
+  assertStoredHeaders(unsubGetRes);
+  assert.ok((await unsubGetRes.text()).includes('You are unsubscribed'));
+  const unsubStored = JSON.parse(again.store.get(repeatDripEntry[0]) || '{}');
+  assert.strictEqual(unsubStored.unsubscribed, true);
+  assert.strictEqual(unsubStored.list, LIST_IDS.SOCIAL);
+
+  const unsubPostRes = await onUnsubscribePost({
+    request: new Request(`https://pennant.laylinedigital.com/api/unsubscribe?list=pennant-social&email=repeat%40example.com&sig=${socialSig}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'List-Unsubscribe=One-Click',
+    }),
+    env: { PENNANT_WAITLIST_KV: again, UNSUBSCRIBE_SECRET: unsubSecret },
+  });
+  assert.strictEqual(unsubPostRes.status, 200);
+  assert.strictEqual((await unsubPostRes.json()).unsubscribed, true);
 
   const tooLongKv = memoryKv();
   const tooLongEmail = `${'a'.repeat(243)}@example.com`;
@@ -369,13 +431,23 @@ async function main(): Promise<void> {
   assert.strictEqual(failedBody.message.includes('disk'), false);
 
   const subscribeSource = read('sites/pennant-landing/functions/api/subscribe.js');
+  const listsSource = read('sites/pennant-landing/functions/lib/lists.js');
+  const unsubscribeSource = read('sites/pennant-landing/functions/api/unsubscribe.js');
   assert.ok(subscribeSource.includes('PENNANT_WAITLIST_KV'));
   assert.ok(subscribeSource.includes("source: 'pennant-landing'"));
   assert.ok(subscribeSource.includes('onRequestPost'));
   assert.ok(subscribeSource.includes('Cache-Control'));
   assert.ok(subscribeSource.includes('X-Content-Type-Options'));
   assert.ok(subscribeSource.includes('alreadySubscribed'));
-  assert.ok(subscribeSource.includes('value.length > 254'));
+  assert.ok(listsSource.includes('value.length > 254'));
+  assert.ok(unsubscribeSource.includes('onRequestGet'));
+  assert.ok(unsubscribeSource.includes('onRequestPost'));
+  assert.ok(unsubscribeSource.includes('Cache-Control'));
+  assert.ok(unsubscribeSource.includes('X-Content-Type-Options'));
+  assertPlain(commentText(listsSource), 'lists comments');
+  assertCredits(commentText(listsSource), 'lists comments');
+  assertPlain(commentText(unsubscribeSource), 'unsubscribe comments');
+  assertCredits(commentText(unsubscribeSource), 'unsubscribe comments');
   assert.ok(subscribeSource.includes('https://api.resend.com/emails'));
   assert.ok(subscribeSource.includes('Pennant Social release notes'));
   assert.ok(subscribeSource.includes('Pennant MCP is a separate product'));
@@ -401,7 +473,7 @@ async function main(): Promise<void> {
     const mailedKv = memoryKv();
     const mailed = await onRequestPost({
       request: post({ email: 'welcome@example.com' }, '198.51.100.80'),
-      env: { PENNANT_WAITLIST_KV: mailedKv, RESEND_API_KEY: 're_test_key' },
+      env: { PENNANT_WAITLIST_KV: mailedKv, RESEND_API_KEY: 're_test_key', UNSUBSCRIBE_SECRET: 'welcome-unsub-secret' },
     });
     const mailedBody = await mailed.json();
     assert.strictEqual(mailed.status, 200);
@@ -414,11 +486,15 @@ async function main(): Promise<void> {
     assert.strictEqual(resendCalls[0].body.subject, 'Pennant Social release notes');
     assert.deepStrictEqual(resendCalls[0].body.to, ['welcome@example.com']);
     assert.strictEqual(resendCalls[0].body.from, 'Pennant Social <hello@laylinedigital.com>');
+    const mailedHeaders = (resendCalls[0].body.headers || {}) as Record<string, string>;
+    assert.ok(mailedHeaders['List-Unsubscribe']?.includes('/api/unsubscribe?list=pennant-social&email=welcome%40example.com&sig='));
+    assert.strictEqual(mailedHeaders['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
     const mailedText = String(resendCalls[0].body.text || '');
     assert.ok(mailedText.includes('Pennant Social release list'));
     assert.ok(mailedText.includes('https://pennant.laylinedigital.com/releases/'));
     assert.ok(mailedText.includes('http://127.0.0.1:7420/'));
     assert.ok(mailedText.includes('Pennant MCP is a separate product'));
+    assert.ok(mailedText.includes('Unsubscribe: https://pennant.laylinedigital.com/api/unsubscribe?list=pennant-social&email=welcome%40example.com&sig='));
     assert.strictEqual(mailedText.includes('Your Pennant MCP node is ready'), false);
     assert.strictEqual(mailedText.includes('SQLite FTS5'), false);
     assertPlain(mailedText, 'welcome email');
