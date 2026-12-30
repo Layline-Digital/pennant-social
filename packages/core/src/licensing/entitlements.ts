@@ -440,14 +440,27 @@ function loadEd25519PublicKey(material: string | undefined): crypto.KeyObject {
     }
     return key;
   }
-  if (!/^[0-9a-fA-F]{64}$/.test(trimmed)) {
-    throw new Error('Ed25519 public key required');
+  if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
+    return crypto.createPublicKey({
+      key: Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(trimmed, 'hex')]),
+      format: 'der',
+      type: 'spki',
+    });
   }
-  return crypto.createPublicKey({
-    key: Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(trimmed, 'hex')]),
-    format: 'der',
-    type: 'spki',
-  });
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) {
+    const der = Buffer.from(trimmed, 'base64');
+    if (
+      der.length === ED25519_SPKI_PREFIX.length + 32 &&
+      der.subarray(0, ED25519_SPKI_PREFIX.length).equals(ED25519_SPKI_PREFIX)
+    ) {
+      return crypto.createPublicKey({
+        key: der,
+        format: 'der',
+        type: 'spki',
+      });
+    }
+  }
+  throw new Error('Ed25519 public key required');
 }
 
 function loadEd25519Signature(signature: string): Buffer {
