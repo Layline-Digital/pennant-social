@@ -15,6 +15,7 @@ function getMimeType(filePath) {
   }
 }
 import http from 'http';
+import crypto from 'crypto';
 import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
@@ -41,6 +42,25 @@ import {
   DEFAULT_RELAY_URL,
   HostedRelayError,
 } from './packages/core/src/scheduler/edge-bridge.ts';
+import { redactSecrets } from './packages/core/src/security/ssrf-guard.ts';
+import {
+  encryptBackupAes256Gcm,
+  decryptBackupAes256Gcm,
+  redactProfileForExport,
+} from './packages/core/src/security/encrypted-backup.ts';
+import {
+  CURRENT_PENNANT_VERSION,
+  extractMastodonInstance,
+  verifyBlueskySession,
+  deriveNpubFromNsec,
+  generateNostrIdentity,
+  discoverMatrixHomeserver,
+  exchangeMatrixPasswordForToken,
+  revokeAccountRemote,
+  validateBatchImport,
+  fetchUpdateNotice,
+  RELEASES_URL,
+} from './packages/core/src/onboarding/protocol-onboarding.ts';
 
 
 const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -92,6 +112,56 @@ const NO_BROWSER = flags.noBrowser;
 const PORT = flags.port;
 const HOST = flags.host;
 const MAX_SCHEDULE_REQUEST_BYTES = 1024 * 1024;
+const LAUNCH_SESSION_TOKEN = crypto.randomBytes(24).toString('base64url');
+
+export function isValidLoopbackHost(hostHeader, port = PORT) {
+  if (!hostHeader || typeof hostHeader !== 'string') return false;
+  const normalized = hostHeader.trim().toLowerCase();
+  const allowed = new Set([
+    `127.0.0.1:${port}`,
+    `localhost:${port}`,
+    '127.0.0.1',
+    'localhost',
+  ]);
+  return allowed.has(normalized);
+}
+
+export function verifyLaunchSessionToken(providedToken, expectedToken = LAUNCH_SESSION_TOKEN) {
+  if (typeof providedToken !== 'string' || !providedToken) return false;
+  const a = crypto.createHash('sha256').update(expectedToken, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(providedToken, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function validateApiCsrf(req, port = PORT, options = {}) {
+  if (!isValidLoopbackHost(req.headers.host, port)) {
+    return { ok: false, status: 403, error: 'Host header rejected.' };
+  }
+  if (req.headers['sec-fetch-site'] === 'cross-site') {
+    return { ok: false, status: 403, error: 'Cross-site request rejected.' };
+  }
+  if (req.headers.origin) {
+    try {
+      const originHost = new URL(req.headers.origin).host.toLowerCase();
+      if (originHost !== String(req.headers.host || '').trim().toLowerCase()) {
+        return { ok: false, status: 403, error: 'Origin header rejected.' };
+      }
+    } catch {
+      return { ok: false, status: 403, error: 'Malformed Origin header.' };
+    }
+  }
+  const provided = req.headers['x-pennant-token'];
+  const expected = options.expectedToken || LAUNCH_SESSION_TOKEN;
+  const requireToken = options.requireToken === true || process.env.PENNANT_REQUIRE_SESSION_TOKEN === '1';
+  if (provided !== undefined) {
+    if (!verifyLaunchSessionToken(String(provided), expected)) {
+      return { ok: false, status: 403, error: 'Session token rejected.' };
+    }
+  } else if (requireToken) {
+    return { ok: false, status: 403, error: 'Missing X-Pennant-Token header.' };
+  }
+  return { ok: true };
+}
 
 const DEFAULT_PROFILE_ROOT = path.join(os.homedir(), '.pennant', 'profiles');
 const PROFILE_ROOT = path.resolve(process.env.PROFILE_ROOT || DEFAULT_PROFILE_ROOT);
@@ -693,11 +763,22 @@ const server = http.createServer((req, res) => {
 
   const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
+  // Enforce loopback Host / Origin / session-token CSRF defense on all /api/* routes
+  if (parsedUrl.pathname.startsWith('/api/')) {
+    const csrf = validateApiCsrf(req, PORT);
+    if (!csrf.ok) {
+      res.writeHead(csrf.status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: csrf.error }));
+      return;
+    }
+  }
+
   // System Status & Browser Capabilities
   if (parsedUrl.pathname === '/status' || parsedUrl.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       status: 'ONLINE',
+      version: CURRENT_PENNANT_VERSION,
       port: PORT,
       browserDetected: !!BROWSER_PATH,
       platform: os.platform(),
@@ -712,6 +793,209 @@ const server = http.createServer((req, res) => {
         status: '/api/fleet/status'
       }
     }));
+    return;
+  }
+
+  // v0.5.0 Static Update Check (pinned latest.json, plain-text release notes only)
+  if (parsedUrl.pathname === '/api/update/check' && req.method === 'GET') {
+    fetchUpdateNotice(CURRENT_PENNANT_VERSION).then((notice) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(notice));
+    }).catch((err) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        ok: false,
+        currentVersion: CURRENT_PENNANT_VERSION,
+        latestVersion: CURRENT_PENNANT_VERSION,
+        updateAvailable: false,
+        releaseNotes: '',
+        releasesUrl: RELEASES_URL,
+        error: redactSecrets(err.message),
+      }));
+    });
+    return;
+  }
+
+  // v0.5.0 Redacted 1-click Support Info
+  if (parsedUrl.pathname === '/api/support/info' && req.method === 'GET') {
+    const info = {
+      product: 'Pennant Social',
+      version: CURRENT_PENNANT_VERSION,
+      platform: os.platform(),
+      arch: os.arch(),
+      node: process.version,
+      daemon: 'ONLINE',
+      port: PORT,
+      vaultProfilesCount: globalSessionVault.getProfileCount(),
+      activeStreamsCount: globalSessionVault.getActiveStreamCount(),
+      secretsIncluded: false,
+    };
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(info));
+    return;
+  }
+
+  // v0.5.0 Protocol Onboarding Shortcuts
+  if (parsedUrl.pathname === '/api/onboarding/mastodon/extract' && req.method === 'POST') {
+    readJsonBody(req).then((payload) => {
+      const result = extractMastodonInstance(payload.handle || payload.input || '');
+      res.writeHead(result.ok ? 200 : 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
+    }).catch((err) => {
+      res.writeHead(err.statusCode || 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: redactSecrets(err.message) }));
+    });
+    return;
+  }
+
+  if (parsedUrl.pathname === '/api/onboarding/bluesky/verify' && req.method === 'POST') {
+    readJsonBody(req).then(async (payload) => {
+      const result = await verifyBlueskySession(payload.handle, payload.password, payload.pdsUrl);
+      res.writeHead(result.ok ? 200 : 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
+    }).catch((err) => {
+      res.writeHead(err.statusCode || 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: redactSecrets(err.message) }));
+    });
+    return;
+  }
+
+  if (parsedUrl.pathname === '/api/onboarding/nostr/derive' && req.method === 'POST') {
+    readJsonBody(req).then((payload) => {
+      const result = deriveNpubFromNsec(payload.nsec || '');
+      res.writeHead(result.ok ? 200 : 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
+    }).catch((err) => {
+      res.writeHead(err.statusCode || 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: redactSecrets(err.message) }));
+    });
+    return;
+  }
+
+  if (parsedUrl.pathname === '/api/onboarding/nostr/generate' && req.method === 'POST') {
+    const identity = generateNostrIdentity();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, ...identity }));
+    return;
+  }
+
+  if (parsedUrl.pathname === '/api/onboarding/matrix/discover' && req.method === 'POST') {
+    readJsonBody(req).then(async (payload) => {
+      const result = await discoverMatrixHomeserver(payload.userId || payload.domain || '');
+      res.writeHead(result.ok ? 200 : 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
+    }).catch((err) => {
+      res.writeHead(err.statusCode || 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: redactSecrets(err.message) }));
+    });
+    return;
+  }
+
+  if (parsedUrl.pathname === '/api/onboarding/matrix/login' && req.method === 'POST') {
+    readJsonBody(req).then(async (payload) => {
+      const password = String(payload.password || '');
+      const result = await exchangeMatrixPasswordForToken(payload.homeserver, payload.user, password);
+      if (!result.ok || !result.accessToken) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: result.error || 'Matrix login failed.' }));
+        return;
+      }
+      // Password is never persisted or returned; only the revocable device token is stored.
+      const profileId = String(payload.profileId || result.userId || payload.user || 'matrix').trim().toLowerCase();
+      const profile = {
+        profileId,
+        name: String(result.userId || profileId),
+        matrix: {
+          token: result.accessToken,
+          homeserver: String(payload.homeserver).replace(/\/$/, ''),
+          userId: result.userId,
+          roomId: payload.roomId ? String(payload.roomId).trim() : undefined,
+        },
+      };
+      globalSessionVault.registerProfile(profile);
+      uiVaultProfiles.set(profileId, profile);
+      persistUiVault();
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({
+        ok: true,
+        profileId,
+        userId: result.userId,
+        deviceId: result.deviceId,
+        deviceName: result.deviceName,
+        profile: globalSessionVault.getPublicProfile(profileId),
+      }));
+    }).catch((err) => {
+      res.writeHead(err.statusCode || 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: redactSecrets(err.message) }));
+    });
+    return;
+  }
+
+  // v0.5.0 Batch Import Preview (JSON/CSV)
+  if (parsedUrl.pathname === '/api/onboarding/import/preview' && req.method === 'POST') {
+    readJsonBody(req).then((payload) => {
+      const format = payload.format === 'csv' ? 'csv' : 'json';
+      const existing = globalSessionVault.listPublicProfiles().map((p) => p.profileId);
+      const preview = validateBatchImport(String(payload.content || ''), format, existing);
+      res.writeHead(preview.ok ? 200 : 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(preview));
+    }).catch((err) => {
+      res.writeHead(err.statusCode || 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: redactSecrets(err.message) }));
+    });
+    return;
+  }
+
+  // v0.5.0 Test All Health Status (green / amber / red)
+  if (parsedUrl.pathname === '/api/onboarding/health/test-all' && req.method === 'POST') {
+    const profiles = globalSessionVault.listPublicProfiles();
+    const results = profiles.map((p) => {
+      const hasAny = Boolean(
+        p.protocols?.bluesky || p.protocols?.atproto ||
+        p.protocols?.mastodon || p.protocols?.nostr || p.protocols?.matrix
+      );
+      return {
+        profileId: p.profileId,
+        name: p.name,
+        status: hasAny ? 'green' : 'amber',
+        summary: hasAny ? 'Credentials loaded in local vault' : 'Missing protocol credentials',
+      };
+    });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, results }));
+    return;
+  }
+
+  // v0.5.0 Backup Export (default redacted; AES-256-GCM when passphrase provided)
+  if (parsedUrl.pathname === '/api/backup/export' && req.method === 'POST') {
+    readJsonBody(req).then((payload) => {
+      const rawProfiles = Array.from(uiVaultProfiles.values());
+      const passphrase = typeof payload.passphrase === 'string' ? payload.passphrase : '';
+      if (passphrase) {
+        const envelope = encryptBackupAes256Gcm({ profiles: rawProfiles }, passphrase);
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ ok: true, encrypted: true, backup: envelope }));
+        return;
+      }
+      const redacted = rawProfiles.map((p) => redactProfileForExport(p));
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, encrypted: false, redacted: true, backup: { format: 'pennant-redacted-v1', profiles: redacted } }));
+    }).catch((err) => {
+      res.writeHead(err.statusCode || 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: redactSecrets(err.message) }));
+    });
+    return;
+  }
+
+  if (parsedUrl.pathname === '/api/backup/import' && req.method === 'POST') {
+    readJsonBody(req).then((payload) => {
+      const decrypted = decryptBackupAes256Gcm(payload.backup, String(payload.passphrase || ''));
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, decrypted: true, count: Array.isArray(decrypted?.profiles) ? decrypted.profiles.length : 0 }));
+    }).catch((err) => {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: redactSecrets(err.message) }));
+    });
     return;
   }
 
@@ -808,10 +1092,32 @@ const server = http.createServer((req, res) => {
   }
 
   if (parsedUrl.pathname.startsWith('/api/vault/profiles/')) {
-    const profileId = decodeURIComponent(parsedUrl.pathname.slice('/api/vault/profiles/'.length)).trim();
+    const rawSuffix = parsedUrl.pathname.slice('/api/vault/profiles/'.length);
+    const isRevoke = rawSuffix.endsWith('/revoke');
+    const profileId = decodeURIComponent(isRevoke ? rawSuffix.slice(0, -'/revoke'.length) : rawSuffix).trim();
     if (!profileId) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Profile id is required.' }));
+      return;
+    }
+    if (isRevoke) {
+      if (req.method !== 'POST') {
+        res.writeHead(405, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Method not allowed' }));
+        return;
+      }
+      const cleanId = profileId.toLowerCase();
+      const internal = globalSessionVault.getInternalCredentials(cleanId) || uiVaultProfiles.get(cleanId) || {};
+      revokeAccountRemote(internal).then((revocation) => {
+        const removed = globalSessionVault.removeProfile(cleanId);
+        uiVaultProfiles.delete(cleanId);
+        persistUiVault();
+        res.writeHead(removed ? 200 : 404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(removed ? { ok: true, deleted: cleanId, revocation } : { error: 'Profile not found.' }));
+      }).catch((err) => {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: redactSecrets(err.message) }));
+      });
       return;
     }
     if (req.method !== 'DELETE') {
@@ -902,6 +1208,25 @@ const server = http.createServer((req, res) => {
 
     res.writeHead(405, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Method not allowed' }));
+    return;
+  }
+
+  // v0.5.0 Retry Failed Targets Only (never resend succeeded targets)
+  const retryMatch = parsedUrl.pathname.match(/^\/api\/broadcast\/queue\/(\d+)\/retry-failed$/);
+  if (retryMatch && req.method === 'POST') {
+    if (!broadcastDaemon) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Broadcast Daemon is offline' }));
+      return;
+    }
+    const jobId = Number(retryMatch[1]);
+    broadcastDaemon.retryFailedTargets(jobId).then((result) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
+    }).catch((err) => {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: redactSecrets(err.message) }));
+    });
     return;
   }
 
@@ -1217,8 +1542,13 @@ const server = http.createServer((req, res) => {
     const targetFile = fs.existsSync(distPath) ? distPath : dashPath;
 
     if (fs.existsSync(targetFile)) {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(fs.readFileSync(targetFile, 'utf-8'));
+      let html = fs.readFileSync(targetFile, 'utf-8');
+      const metaTag = `<meta name="pennant-session-token" content="${LAUNCH_SESSION_TOKEN}" />`;
+      if (html.includes('</head>')) {
+        html = html.replace('</head>', `  ${metaTag}\n</head>`);
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(html);
       return;
     }
   }

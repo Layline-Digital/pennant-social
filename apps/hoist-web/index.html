@@ -1870,7 +1870,11 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   </defs>
 </svg>
       <div class="brand-title">PENNANT HOIST</div>
-      <span class="chassis-badge">SERIES 02 // ALPHA</span>
+      <span class="chassis-badge" id="pennant-version-chip">v0.5.0</span>
+      <select id="brand-workspace-select" aria-label="Brand Workspace" style="background:#0d0f13; border:1px solid var(--border); color:#e2e8f0; font-family:var(--font-col-header); font-size:10px; padding:4px 8px; border-radius:2px;">
+        <option value="default">Primary Brand</option>
+      </select>
+      <span class="chassis-badge" id="brand-workspace-badge" style="color:var(--signal-green); border-color:#235c3c;">BRAND: PRIMARY</span>
       <div style="display:flex; align-items:center; gap:8px; font-family:var(--font-masthead); font-size:11px; font-weight:600; color:var(--text-sub); background:var(--socket); border:1px solid var(--border); padding:5px 12px; border-radius:2px;">
         <div style="width:8px; height:8px; border-radius:50%; background:var(--signal-green); box-shadow:0 0 10px var(--signal-green);"></div>
         <span>DAEMON ONLINE [WAL]</span>
@@ -1885,6 +1889,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
       </div>
 
         <button class="btn-header btn-shortcuts-hud" id="btn-open-shortcuts" onclick="openKeyboardModal()" title="Command Deck Shortcuts Matrix (?)">[ ? ]</button>
+        <button class="btn-header" id="btn-header-add-account">+ Add Account</button>
         <button class="btn-header" id="btn-open-col-builder">+ ADD COLUMN</button>
       <button class="btn-header" id="btn-open-settings">&#9881; CONFIG / ABOUT</button>
       <button class="btn-action" id="btn-open-composer">+ NEW BROADCAST</button>
@@ -1955,10 +1960,25 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 
         <!-- Section 0: Authenticated Fleet Identities (Native & Mobile) -->
         <div class="config-section" id="section-account-manager" style="border:1px solid #00ffaa44; background:#0b1117;">
-          <div class="config-title" style="color:#00ffaa; display:flex; justify-content:space-between; align-items:center;">
+          <div class="config-title" style="color:#00ffaa; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
             <span>// AUTHENTICATED FLEET IDENTITIES</span>
-            <button id="btn-toggle-add-acct" style="background:#00ffaa22; border:1px solid #00ffaa; color:#00ffaa; padding:3px 8px; font-size:11px; font-family:var(--font-col-header); cursor:pointer; border-radius:2px;">+ CONNECT ACCOUNT</button>
+            <span style="display:flex; gap:6px;">
+              <button type="button" id="btn-test-all-accounts" style="background:#11241a; border:1px solid #235c3c; color:#4ade80; padding:3px 8px; font-size:10px; font-family:var(--font-col-header); cursor:pointer; border-radius:2px;">TEST ALL</button>
+              <button type="button" id="btn-open-batch-import" style="background:#1e2638; border:1px solid #3b4b6b; color:#cbd5e1; padding:3px 8px; font-size:10px; font-family:var(--font-col-header); cursor:pointer; border-radius:2px;">IMPORT CSV/JSON</button>
+              <button id="btn-toggle-add-acct" style="background:#00ffaa22; border:1px solid #00ffaa; color:#00ffaa; padding:3px 8px; font-size:11px; font-family:var(--font-col-header); cursor:pointer; border-radius:2px;">+ CONNECT ACCOUNT</button>
+            </span>
           </div>
+          <div id="batch-import-tray" style="display:none; flex-direction:column; gap:8px; margin:8px 0; padding:10px; background:#070a0e; border:1px solid #232832; border-radius:2px;">
+            <div style="font-size:10px; color:#94a3b8; font-family:var(--font-mono);">Batch Import Preview with JSON or CSV template. Rows are marked new, duplicate, or invalid before save.</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" id="btn-dl-import-json" class="btn-header" style="font-size:10px; padding:4px 8px;">JSON Template</button>
+              <button type="button" id="btn-dl-import-csv" class="btn-header" style="font-size:10px; padding:4px 8px;">CSV Template</button>
+            </div>
+            <textarea id="batch-import-input" rows="3" placeholder='[{"protocol":"bluesky","handle":"alice.bsky.social"}]' style="background:#111319; border:1px solid #2b313d; color:#f1f5f9; padding:6px; font-size:11px; font-family:var(--font-mono); border-radius:2px;"></textarea>
+            <button type="button" id="btn-preview-batch-import" class="btn-header" style="font-size:10px; padding:5px 10px;">PREVIEW IMPORT</button>
+            <div id="batch-import-preview-table" style="font-size:10px; font-family:var(--font-mono); color:#cbd5e1;"></div>
+          </div>
+          <div id="acct-health-summary" style="font-size:10px; font-family:var(--font-mono); color:#94a3b8; margin-top:4px;"></div>
           
           <!-- Add Account Form Tray -->
           <div id="add-acct-tray" style="display:none; flex-direction:column; gap:10px; margin:10px 0; padding:12px; background:#070a0e; border:1px solid #232832; border-radius:2px;">
@@ -1995,7 +2015,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
                 <div style="display:flex; flex-direction:column; gap:4px;">
                   <label id="lbl-acct-secret" style="font-size:10px; color:#94a3b8; text-transform:uppercase; font-family:var(--font-col-header);">App Password</label>
                   <input id="input-acct-secret" type="password" placeholder="xxxx-xxxx-xxxx-xxxx" style="background:#111319; border:1px solid #2b313d; color:#f1f5f9; padding:7px; font-size:12px; font-family:var(--font-mono); border-radius:2px;" />
-                  <span id="help-acct-secret" style="font-size:10px; color:#64748b; font-family:var(--font-mono); line-height:1.4;">Do NOT use your main account password. Generate an App Password in Bluesky Settings &rarr; App Passwords.</span>
+                  <span id="help-acct-secret" style="font-size:10px; color:#64748b; font-family:var(--font-mono); line-height:1.4;">Do NOT use your main account password. Generate an App Password at <a href="https://bsky.app/settings/app-passwords" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;">bsky.app/settings/app-passwords</a>. Mastodon/GoToSocial extracts instance URL from @user@host with loopback PKCE. Nostr supports NIP-07, kind:0, NIP-65, and 1-click new identity; NIP-46 bunker bulk is planned for v0.5.1. Matrix exchanges password for a revocable device token labeled Pennant Social and discards the password.</span>
                 </div>
                 <div style="display:flex; gap:8px; margin-top:4px;">
                   <button id="btn-save-acct" style="flex:1; background:#00ffaa; color:#000; border:none; padding:8px; font-weight:bold; font-family:var(--font-col-header); font-size:11px; cursor:pointer; border-radius:2px;">SAVE IDENTITY &#8599;</button>
@@ -2041,6 +2061,11 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
                 <a href="https://pennant.laylinedigital.com/buy?tier=pennant-agency" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:11px; font-weight:700; color:#e0562d; text-decoration:none;">Agency ($149/yr)</a>
               </span>
               <span id="v4v-copy-status" style="font-family:var(--font-mono); font-size:10px; color:#94a3b8;"></span>
+              <span style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                <button type="button" class="btn-header" id="btn-copy-support-info" style="font-size:10px; padding:4px 8px;">Copy Support Info</button>
+                <a href="https://pennant.laylinedigital.com/releases/" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:10px; color:#38bdf8; text-decoration:none;">Get release notes</a>
+                <a href="https://pennant.laylinedigital.com/latest.json" target="_blank" rel="noopener noreferrer" style="font-family:var(--font-mono); font-size:10px; color:#94a3b8; text-decoration:none;">v0.5.0 update feed</a>
+              </span>
               <span style="font-family:var(--font-mono); font-size:10px; color:#64748b;">Author: Alan Woodyard.</span>
             </div>
           </div>
@@ -2488,6 +2513,9 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
       
       <div class="drawer-footer">
         <button class="btn-cancel" id="btn-cancel-composer">CANCEL</button>
+        <div id="composer-pre-send-summary" style="font-size:10px; font-family:var(--font-mono); color:#94a3b8; margin-right:auto;">Brand: Primary Brand | Ready</div>
+        <span id="alt-text-nudge-chip" style="display:none; font-size:10px; font-family:var(--font-mono); color:#fbbf24; border:1px solid #694109; background:#2d1d06; padding:3px 7px; border-radius:2px;">Add alt text</span>
+        <button type="button" class="btn-header" id="btn-copy-formatted-text" style="font-size:10px; padding:6px 10px;">Copy Formatted Text</button>
         <button class="btn-action" id="btn-submit-broadcast">TRANSMIT RECORD</button>
       </div>
     </div>
@@ -3769,7 +3797,7 @@ function pennantQrSvg(payload) {
     manualModal.addEventListener('click', (e) => { if (e.target === manualModal) closeManual(); });
 
     document.getElementById('btn-open-inapp-manual').addEventListener('click', () => {
-        manualTitle.innerText = '// OPERATIONS MANUAL // PENNANT HOIST v0.3.0';
+        manualTitle.innerText = '// OPERATIONS MANUAL // PENNANT HOIST v0.5.0';
         manualBody.innerHTML = `
           <h2>1. Local Architecture</h2>
           <p>Pennant Hoist is a local-first command deck for Bluesky, Mastodon, Nostr, and Matrix. Signing keys, tokens, and passphrases stay in SessionVault on this workstation. Page view counts use the first-party /stats proxy and do not receive those credentials.</p>
@@ -3797,7 +3825,7 @@ function pennantQrSvg(payload) {
       });
 
     document.getElementById('btn-open-inapp-faq').addEventListener('click', () => {
-        manualTitle.innerText = '// FAQ & TROUBLESHOOTING // PENNANT HOIST v0.3.0';
+        manualTitle.innerText = '// FAQ & TROUBLESHOOTING // PENNANT HOIST v0.5.0';
         manualBody.innerHTML = `
           <h2>Q: Where are my keys and credentials stored?</h2>
           <p>Credentials live in the local <code>.env.broadcaster</code> file and are loaded into SessionVault at startup. They stay on this workstation.</p>
