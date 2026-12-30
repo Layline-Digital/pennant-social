@@ -733,10 +733,24 @@ export class ComposerStateMachine {
     const targetCount = this.targets.length;
     const protocolList = [...new Set(this.targets.map((t) => t.protocol))].join(', ');
     const mixed = this.getMixedBrandCheck();
-    const parts = [`Brand: ${brandLabel}`, `${targetCount} target${targetCount === 1 ? '' : 's'}${protocolList ? ` (${protocolList})` : ''}`];
+    const validations = this.targets.map((t) => this.getValidationForTarget(t));
+    const countSummary = validations.length > 0
+      ? validations.map((v) => `${v.protocol}: ${v.length}/${v.limit}${v.threadCount > 1 ? ` (${v.threadCount} posts)` : ''}`).join(', ')
+      : `draft: ${countGraphemes(this.baseText)} chars`;
+    const parts = [
+      `Brand: ${brandLabel}`,
+      `${targetCount} target${targetCount === 1 ? '' : 's'}${protocolList ? ` (${protocolList})` : ''}`,
+      countSummary,
+    ];
     if (mixed.mixed && mixed.warning) parts.push(mixed.warning);
     const missingAlt = this.getMissingAltTextCount();
-    if (missingAlt > 0) parts.push(`${missingAlt} image${missingAlt === 1 ? '' : 's'} missing alt text`);
+    if (this.media.length === 0) {
+      parts.push('Media: none');
+    } else if (missingAlt > 0) {
+      parts.push(`${missingAlt} image${missingAlt === 1 ? '' : 's'} missing alt text`);
+    } else {
+      parts.push(`Media: ${this.media.length} ready (alt text OK)`);
+    }
     return parts.join(' | ');
   }
 

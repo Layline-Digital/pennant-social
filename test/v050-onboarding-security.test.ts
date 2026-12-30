@@ -446,6 +446,44 @@ async function testBrandWorkspacesAndComposerPolish(): Promise<void> {
   assert.strictEqual(update.releaseNotes, 'Bug fixes ready.');
 }
 
+async function testUiOnboardingAndSafeMedia(): Promise<void> {
+  const indexPath = path.join(process.cwd(), 'apps', 'hoist-web', 'index.html');
+  const distPath = path.join(process.cwd(), 'apps', 'hoist-web', 'dist', 'index.html');
+  for (const filePath of [indexPath, distPath]) {
+    const html = fs.readFileSync(filePath, 'utf8');
+    // 1. Shortcuts button never wraps
+    assert.ok(html.includes('btn-shortcuts-hud') && html.includes('white-space: nowrap !important'), `${filePath}: shortcuts button must never wrap`);
+    // 2. Safe Media default filter and switch
+    assert.ok(html.includes('safe-media-enabled'), `${filePath}: body should default to safe-media-enabled`);
+    assert.ok(html.includes('id="btn-toggle-safe-media"'), `${filePath}: missing Safe Media toggle`);
+    assert.ok(html.includes('media-unauth-blur'), `${filePath}: missing unauthenticated media blur class`);
+    assert.ok(html.includes('pawoo.net') && html.includes('baraag.net'), `${filePath}: missing NSFW public Mastodon guard`);
+    // 3. Add Account button wired to onboarding drawer
+    assert.ok(html.includes('id="btn-header-add-account"'), `${filePath}: missing + Add Account button`);
+    assert.ok(html.includes('openAddAccountOnboarding'), `${filePath}: + Add Account must open onboarding drawer`);
+    // 4. Batch Import Preview & protocol helper links
+    assert.ok(html.includes('id="batch-import-file"'), `${filePath}: missing batch import file upload`);
+    assert.ok(html.includes('id="btn-dl-import-json"') && html.includes('id="btn-dl-import-csv"'), `${filePath}: missing batch import template downloads`);
+    assert.ok(html.includes('batch-preview-table'), `${filePath}: missing batch import preview table`);
+    assert.ok(html.includes('https://bsky.app/settings/app-passwords'), `${filePath}: missing Bluesky app passwords helper link`);
+    assert.ok(html.includes('Matrix SSO / Room Picker'), `${filePath}: missing Matrix SSO/room picker note`);
+    assert.ok(html.includes('Nostr Relay Status'), `${filePath}: missing Nostr relay status note`);
+    // 5. Composer pre-send summary directly above Transmit button
+    const summaryIdx = html.indexOf('id="composer-pre-send-summary"');
+    const submitIdx = html.indexOf('id="btn-submit-broadcast"');
+    assert.ok(summaryIdx > 0 && submitIdx > summaryIdx, `${filePath}: pre-send summary must render above Transmit button`);
+    // 6. Content hygiene checks
+    assert.strictEqual(html.includes('alanwoodyard.photo'), false, `${filePath}: must exclude alanwoodyard.photo`);
+    assert.strictEqual(html.includes('seewhatsticks.store'), false, `${filePath}: must exclude seewhatsticks.store`);
+  }
+  // Check composer-state pre-send summary includes per-network counts & media status
+  const composer = new ComposerStateMachine({ baseText: 'Checking summary' });
+  composer.addTarget({ profileId: 'alpha', protocol: 'bluesky' });
+  const snap = composer.getSnapshot();
+  assert.ok(snap.preSendSummary.includes('bluesky:'), 'preSendSummary should include per-network count');
+  assert.ok(snap.preSendSummary.includes('Media:'), 'preSendSummary should include media/alt-text status');
+}
+
 async function main(): Promise<void> {
   console.log('[*] Running Pennant Social v0.5.0 Onboarding & Security tests...');
   await testSsrfGuard();
@@ -456,6 +494,7 @@ async function main(): Promise<void> {
   await testBatchImportAndBackup();
   await testPartialSuccessRetryAndLiveUrls();
   await testBrandWorkspacesAndComposerPolish();
+  await testUiOnboardingAndSafeMedia();
   console.log('[+] PASS: All v0.5.0 onboarding, workspace, and security hardening tests passed.');
 }
 
