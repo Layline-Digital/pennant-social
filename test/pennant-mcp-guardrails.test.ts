@@ -270,7 +270,7 @@ async function main(): Promise<void> {
   assert.ok(discovery.headers.get('content-type')?.includes('application/json'));
   assert.ok(discovery.headers.get('cache-control')?.includes(`max-age=${CACHE_SECONDS}`));
   assert.ok(discovery.text.includes('registry.modelcontextprotocol.io'));
-  assert.ok(discovery.text.includes('"version": "0.3.1"'));
+  assert.ok(discovery.text.includes('"version": "0.4.0"'));
   const nestedDiscovery = await send(edge.env, 'https://mcp.alanwoodyard.com/mcp/.well-known/mcp.json', { headers: { host: 'mcp.alanwoodyard.com' } });
   assert.strictEqual(nestedDiscovery.status, 200);
   assert.ok(nestedDiscovery.headers.get('content-type')?.includes('application/json'));
@@ -298,7 +298,7 @@ async function main(): Promise<void> {
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
   });
   assert.strictEqual(slashInit.status, 200, slashInit.text);
-  assert.ok(slashInit.text.includes('"version":"0.3.1"'), slashInit.text);
+  assert.ok(slashInit.text.includes('"version":"0.4.0"'), slashInit.text);
 
   const throwing = harness();
   throwing.env.TENANT_NODE = {

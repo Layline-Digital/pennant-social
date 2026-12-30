@@ -300,7 +300,7 @@ async function main(): Promise<void> {
   assert.strictEqual(initialized.status, 200, initialized.text);
   assert.ok(initialized.text.includes('"protocolVersion":"2025-06-18"'), initialized.text);
   assert.ok(initialized.text.includes('Layline Digital'), initialized.text);
-  assert.ok(initialized.text.includes('"version":"0.3.1"'), initialized.text);
+  assert.ok(initialized.text.includes('"version":"0.4.0"'), initialized.text);
   assert.strictEqual(initialized.text.includes('"version":"0.1.0"'), false, initialized.text);
 
   const started = await mcp('203.0.113.91', 'tools/call', { name: 'start_here', arguments: {} });

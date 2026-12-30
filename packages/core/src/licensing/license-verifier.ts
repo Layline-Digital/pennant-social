@@ -54,11 +54,13 @@ export interface LicensePayload {
   deployment?: EntitlementClaims['deployment'];
 }
 
+export const PENNANT_ED25519_PUBLIC_KEY_SPKI_B64 = 'MCowBQYDK2VwAyEAejhM7rs3bZ6wooi9xE4Leow5BtgSq7rwk2sY+0nntT0=';
+
 export class LicenseVerifier {
   private publicKey: string;
 
   constructor(publicKey?: string) {
-    this.publicKey = publicKey || process.env.PENNANT_LICENSE_PUBKEY || 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA';
+    this.publicKey = publicKey || process.env.PENNANT_LICENSE_PUBKEY || PENNANT_ED25519_PUBLIC_KEY_SPKI_B64;
   }
 
   /**

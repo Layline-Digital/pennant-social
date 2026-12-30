@@ -218,7 +218,7 @@
     <a href="#" class="brand">
       <div class="flag"></div>
       <div class="brand-title">PENNANT SOCIAL</div>
-      <span class="badge">v0.3.1</span>
+      <span class="badge">v0.4.0</span>
     </a>
     <div class="nav-links">
       <a href="/mcp" class="nav-link">MCP</a>
@@ -240,8 +240,10 @@
         <span>WINDOWS (.EXE)</span>
         <span style="opacity:0.7;">1.1 MB</span>
       </a>
-        <a id="checkout-studio" class="btn-secondary checkout-link" data-checkout-tier="pennant-studio" href="/buy?tier=pennant-studio">Studio ($49/yr)</a>
-      <a id="checkout-agency" class="btn-secondary checkout-link" data-checkout-tier="pennant-agency" href="/buy?tier=pennant-agency">Agency ($149/yr, 5 seats)</a>
+      <a id="checkout-studio-monthly" class="btn-secondary checkout-link" data-checkout-tier="pennant-studio" data-checkout-interval="month" href="/buy?tier=pennant-studio&amp;interval=month">Studio ($5/mo)</a>
+      <a id="checkout-studio" class="btn-secondary checkout-link" data-checkout-tier="pennant-studio" data-checkout-interval="year" href="/buy?tier=pennant-studio">Studio ($49/yr)</a>
+      <a id="checkout-agency-monthly" class="btn-secondary checkout-link" data-checkout-tier="pennant-agency" data-checkout-interval="month" href="/buy?tier=pennant-agency&amp;interval=month">Agency ($15/mo, 5 seats)</a>
+      <a id="checkout-agency" class="btn-secondary checkout-link" data-checkout-tier="pennant-agency" data-checkout-interval="year" href="/buy?tier=pennant-agency">Agency ($149/yr, 5 seats)</a>
       <a id="btn-download-msi" href="/download/windows-msi" class="btn-secondary track-link">
         <span>MSI</span>
         <span style="opacity:0.7;">1.6 MB</span>
@@ -250,7 +252,7 @@
         <span>GITHUB (MIT)</span>
       </a>
     </div>
-    <p id="baseline-note" class="subtitle">Baseline posting stays free on this workstation. Studio and Agency are optional annual seats.</p>
+    <p id="baseline-note" class="subtitle">Baseline posting stays free on this workstation. Studio ($5/mo or $49/yr) and Agency ($15/mo or $149/yr, 5 seats) are optional paid plans.</p>
     
       <!-- VOLUNTARY EMAIL INTAKE AIRLOCK -->
       <div id="pennant-landing-subscribe" style="margin: 24px auto; max-width: 480px; padding: 18px; background: rgba(7, 56, 116, 0.35); border: 1px solid rgba(246, 195, 67, 0.4); border-radius: 8px; text-align: left; box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
@@ -446,13 +448,15 @@
       });
 
       var pennantCheckoutUrl = 'https://pennant.laylinedigital.com/mcp/checkout';
-      function pennantCheckoutRoute(platform, storefront, tier) {
+      function pennantCheckoutRoute(platform, storefront, tier, interval) {
         var code = String(storefront || '').trim().toUpperCase();
+        var billingInterval = interval === 'month' ? 'month' : 'year';
         var checkoutLinks = {
           'pennant-studio': '/buy?tier=pennant-studio',
           'pennant-agency': '/buy?tier=pennant-agency'
         };
-        var url = checkoutLinks[tier] || checkoutLinks['pennant-studio'];
+        var baseUrl = checkoutLinks[tier] || checkoutLinks['pennant-studio'];
+        var url = billingInterval === 'month' ? baseUrl + '&interval=month' : baseUrl;
         if (platform === 'ios' && (code === 'US' || code === 'USA')) {
           return { channel: 'safari', commissionRate: 0, webLinked: true, url: url };
         }
@@ -463,11 +467,14 @@
       }
       function startPennantSocialCheckout(link) {
         var sku = link.getAttribute('data-checkout-tier') || 'pennant-studio';
+        var interval = link.getAttribute('data-checkout-interval') === 'month' ? 'month' : 'year';
+        var fallbackUrl = link.getAttribute('href') || ('/buy?tier=' + sku + (interval === 'month' ? '&interval=month' : ''));
         fetch(pennantCheckoutUrl, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'accept': 'application/json' },
           body: JSON.stringify({
             sku: sku,
+            interval: interval,
             success_url: 'https://pennant.laylinedigital.com/releases/?session_id={CHECKOUT_SESSION_ID}',
             cancel_url: 'https://pennant.laylinedigital.com/'
           })
@@ -483,9 +490,9 @@
             window.location.assign(url);
             return;
           }
-          window.location.assign(link.getAttribute('href') || '/buy?tier=' + sku);
+          window.location.assign(fallbackUrl);
         }).catch(function () {
-          window.location.assign(link.getAttribute('href') || '/buy?tier=' + sku);
+          window.location.assign(fallbackUrl);
         });
       }
 
@@ -494,9 +501,10 @@
       var checkoutStorefront = checkoutParams.get('storefront') || checkoutParams.get('skstorefront') || '';
       document.querySelectorAll('[data-checkout-tier]').forEach(function(link) {
         var tier = link.getAttribute('data-checkout-tier');
-        var us = pennantCheckoutRoute('ios', 'US', tier);
-        var usa = pennantCheckoutRoute('ios', 'USA', tier);
-        var route = pennantCheckoutRoute(checkoutPlatform, checkoutStorefront, tier);
+        var interval = link.getAttribute('data-checkout-interval') || 'year';
+        var us = pennantCheckoutRoute('ios', 'US', tier, interval);
+        var usa = pennantCheckoutRoute('ios', 'USA', tier, interval);
+        var route = pennantCheckoutRoute(checkoutPlatform, checkoutStorefront, tier, interval);
         link.setAttribute('data-ios-us-channel', us.channel);
         link.setAttribute('data-ios-us-commission', String(us.commissionRate));
         link.setAttribute('data-ios-usa-channel', usa.channel);

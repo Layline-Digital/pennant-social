@@ -13,6 +13,7 @@
 import crypto from 'node:crypto';
 
 export const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
+export const PENNANT_ED25519_PUBLIC_KEY_SPKI_B64 = 'MCowBQYDK2VwAyEAejhM7rs3bZ6wooi9xE4Leow5BtgSq7rwk2sY+0nntT0=';
 
 export interface SupporterClaims {
   key: string;
@@ -45,10 +46,19 @@ export function rawEd25519PublicKey(material: string): Buffer {
     if (raw.length !== 32) throw new Error('Ed25519 public key required');
     return raw;
   }
-  if (!/^[0-9a-fA-F]{64}$/.test(trimmed)) {
-    throw new Error('Ed25519 public key required');
+  if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
+    return Buffer.from(trimmed, 'hex');
   }
-  return Buffer.from(trimmed, 'hex');
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) {
+    const der = Buffer.from(trimmed, 'base64');
+    if (
+      der.length === ED25519_SPKI_PREFIX.length + 32 &&
+      der.subarray(0, ED25519_SPKI_PREFIX.length).equals(ED25519_SPKI_PREFIX)
+    ) {
+      return der.subarray(ED25519_SPKI_PREFIX.length);
+    }
+  }
+  throw new Error('Ed25519 public key required');
 }
 
 export function spkiFromRaw(raw: Buffer): crypto.KeyObject {

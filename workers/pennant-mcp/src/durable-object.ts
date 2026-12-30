@@ -660,7 +660,7 @@ export class TenantNodeDO {
           result: {
             protocolVersion: '2025-06-18',
             capabilities: { tools: { listChanged: false }, resources: {} },
-            serverInfo: { name: 'pennant-mcp', version: '0.3.1', vendor: 'Layline Digital' },
+            serverInfo: { name: 'pennant-mcp', version: '0.4.0', vendor: 'Layline Digital' },
           },
         },
       };
