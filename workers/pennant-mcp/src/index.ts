@@ -10,6 +10,7 @@
 import crypto from 'node:crypto';
 import {
   CACHE_SECONDS,
+  IMPORT_MAX_BYTES,
   POSTS_PER_MINUTE,
   cacheControl,
   minuteBucket,
@@ -674,6 +675,13 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
   const custom = host ? await env.MCP_EDGE_QUOTA.get(`custom-host:${host.split(':')[0]}`) : null;
   const handle = resolveHandle(host, custom);
   if (!handle) return json({ error: 'unknown host' }, 404);
+  if (request.method === 'GET' && pathname === '/internal/usage') {
+    const presented = bearer(request.headers.get('authorization'));
+    const operator = timingToken(presented, env.INGEST_BEARER);
+    const issued = operator ? false : await issuedIngestToken(env, handle, presented);
+    if (!operator && !issued) return json({ error: 'bearer required' }, 401);
+    return finish(request, await forward(env, handle, internalRequest(handle, '/internal/usage', 'GET')));
+  }
   if (pathname.startsWith('/internal/')) return json({ error: 'not found' }, 404);
   if (request.method === 'OPTIONS') {
     const headers = corsFor(request);
@@ -695,6 +703,30 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
   }
   if (request.method === 'GET' && pathname === '/api/status') {
     return finish(request, await handleStatus(env, handle));
+  }
+  if (request.method === 'GET' && pathname === '/manifest.webmanifest') {
+    const manifest = JSON.stringify({
+      name: 'Send to My MCP',
+      short_name: 'My MCP',
+      start_url: '/intake',
+      display: 'standalone',
+      share_target: {
+        action: '/intake',
+        method: 'GET',
+        params: { title: 'title', text: 'text', url: 'url' },
+      },
+    }, null, 2);
+    return new Response(manifest, {
+      status: 200,
+      headers: { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'public, max-age=300' },
+    });
+  }
+  if (request.method === 'GET' && pathname === '/intake') {
+    const monthlyQueries = Number(await env.MCP_EDGE_QUOTA.get(`unauth:${handle}:${utcMonth(nowMs(env))}`) || '0');
+    return new Response(renderShowpiece(origin, handle, Number.isFinite(monthlyQueries) ? monthlyQueries : 0), {
+      status: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+    });
   }
 
   const discoveryGet = request.method === 'GET' && (pathname === '/' || pathname === '/mcp' || isWellKnownMcp(pathname) || pathname === '/llms.txt');
@@ -729,25 +761,30 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     return finish(request, await onboard(request, env, cache, handle, origin));
   }
 
-  if (request.method === 'POST' && (pathname === '/' || pathname === '/mcp' || pathname === '/api/ingest')) {
+  if (request.method === 'POST' && (pathname === '/' || pathname === '/mcp' || pathname === '/api/ingest' || pathname === '/ingest')) {
     const blocked = await postShield(request, env, cache, handle);
     if (blocked) return finish(request, blocked);
-    if (pathname === '/api/ingest') {
-      const raw = await request.text();
-      let push: { plan?: string } = {};
-      try { push = JSON.parse(raw) as { plan?: string }; } catch { return json({ error: 'bad json' }, 400); }
+    if (pathname === '/api/ingest' || pathname === '/ingest') {
       const presented = bearer(request.headers.get('authorization'));
+      if (!presented) return json({ error: 'bearer required' }, 401);
       const operator = timingToken(presented, env.INGEST_BEARER);
       const issued = operator ? false : await issuedIngestToken(env, handle, presented);
-      if (!operator && !issued) return json({ error: 'bearer required' }, 401);
+      if (!operator && !issued) return json({ error: 'forbidden' }, 403);
       if (!operator && !env.INGEST_BEARER) return json({ error: 'bearer required' }, 401);
+      const raw = await request.text();
+      if (new TextEncoder().encode(raw).byteLength > IMPORT_MAX_BYTES) {
+        return json({ error: 'payload exceeds 5 MB' }, 413);
+      }
+      let push: { plan?: string } = {};
+      try { push = JSON.parse(raw) as { plan?: string }; } catch { return json({ error: 'bad json' }, 400); }
       if (push.plan === 'mcp-solo' || push.plan === 'mcp-network') {
         await env.MCP_EDGE_QUOTA.put(`plan:${handle}`, push.plan);
       }
       await rememberTenant(env, handle);
+      const targetUrl = pathname === '/ingest' ? request.url.replace(/\/ingest$/, '/api/ingest') : request.url;
       const inbound = issued
-        ? new Request(request.url, { method: 'POST', headers: forwardedIngestHeaders(request, env.INGEST_BEARER || ''), body: raw })
-        : request;
+        ? new Request(targetUrl, { method: 'POST', headers: forwardedIngestHeaders(request, env.INGEST_BEARER || ''), body: raw })
+        : new Request(targetUrl, { method: 'POST', headers: request.headers, body: raw });
       const response = await forward(env, handle, tenantRequest(inbound, handle, raw));
       if (response.ok && cache.delete) {
         await cache.delete(startHereCacheKey(origin));

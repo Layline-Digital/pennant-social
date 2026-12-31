@@ -87,6 +87,21 @@
     #checkout-error { color: var(--accent); }
     #handle-host, #mcp-endpoint, #ingest-token { color: var(--green); word-break: break-all; }
     footer { width: 100%; border-top: 1px solid var(--border); padding: 30px 24px; display: flex; justify-content: space-between; max-width: 1100px; font-family: var(--plex); font-size: 11px; color: var(--text-sub); margin-top: 24px; }
+    .tablist { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+    .tablist [role="tab"] { position: relative; flex: none; background: transparent; border: 0; color: var(--text-sub); font-family: var(--plex); font-size: 12px; font-weight: 700; padding: 10px 14px; cursor: pointer; }
+    .tablist [role="tab"][aria-selected="true"] { color: #fff; }
+    .tablist [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; inset: auto 0 0; border-block-end: 3px solid var(--accent); }
+    .tab-panel-inner { padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .demo-results { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+    .demo-hit { background: var(--bg); border: 1px solid var(--border); border-radius: 3px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+    .demo-hit-title { font-family: var(--mono); font-size: 13px; font-weight: 700; color: #fff; }
+    .demo-hit-meta { font-family: var(--plex); font-size: 11px; color: var(--green); word-break: break-all; }
+    .demo-hit-body { font-size: 13px; color: var(--text-sub); }
+    .dev-details { width: 100%; max-width: 1000px; padding: 8px 24px 16px; }
+    .dev-details details { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 18px 24px; }
+    .dev-details summary { font-family: var(--mono); font-size: 13px; font-weight: 700; color: #fff; cursor: pointer; }
+    .dev-details .dev-body { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--text-sub); }
+    pre { background: var(--bg); border: 1px solid var(--border); padding: 12px; overflow: auto; color: var(--text-main); border-radius: 3px; }
     @media (max-width: 640px) { .source-row { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -102,11 +117,89 @@
     </div>
   </header>
   <section class="hero">
-    <h1>Hosted MCP, priced per node.</h1>
-    <p class="subtitle">Pennant MCP is Layline Digital's hosted node service for giving AI clients a searchable, supporter-gated corpus. There is no free hosted node.</p>
+    <h1>Searchable knowledge links for AI tools.</h1>
+    <p class="subtitle">Turn your articles, notes, rulebooks, or transcripts into a private or public link AI tools can search. Flat monthly price, zero per-query surprise bills. There is no free hosted node.</p>
     <div class="cta-group">
       <a class="btn-primary" href="https://mcp.laylinedigital.com">OPEN mcp.laylinedigital.com</a>
+      <a class="btn-secondary" href="#live-demo">Try live search</a>
       <a class="btn-secondary" href="#onboard">Start a node</a>
+    </div>
+  </section>
+
+  <div class="section-label" id="live-demo">30-SECOND LIVE DEMO</div>
+  <section class="panel">
+    <div class="card">
+      <div class="card-title">// TRY SEARCHING A REAL NODE</div>
+      <p class="card-p">No account required. Queries <code>https://mcp.laylinedigital.com/mcp</code> live and shows excerpts, source links, and offsets.</p>
+      <form id="demo-search-form">
+        <div class="source-row">
+          <input id="demo-query" name="q" value="Pennant" aria-label="Search query for live node" />
+          <div class="actions" style="margin-top:0">
+            <button class="btn-primary" type="submit">Search live node</button>
+            <button class="btn-secondary" type="button" data-demo-q="pricing">pricing</button>
+            <button class="btn-secondary" type="button" data-demo-q="RSS">RSS</button>
+          </div>
+        </div>
+      </form>
+      <p id="demo-status" class="card-p" role="status"></p>
+      <div id="demo-results" class="demo-results"></div>
+    </div>
+  </section>
+
+  <div class="section-label" id="client-setup">1-CLICK CLIENT SETUP</div>
+  <section class="panel">
+    <div class="card">
+      <div class="card-title">// CONNECT YOUR AI TOOL IN TWO STEPS</div>
+      <div class="tablist" role="tablist" aria-label="MCP client setup">
+        <button type="button" role="tab" id="tab-claude" aria-selected="true" tabindex="0">Claude</button>
+        <button type="button" role="tab" id="tab-chatgpt" aria-selected="false" tabindex="-1">ChatGPT</button>
+        <button type="button" role="tab" id="tab-cursor" aria-selected="false" tabindex="-1">Cursor</button>
+        <button type="button" role="tab" id="tab-generic" aria-selected="false" tabindex="-1">Generic MCP URL</button>
+      </div>
+      <div role="tabpanel" id="panel-claude" aria-labelledby="tab-claude">
+        <div class="tab-panel-inner">
+          <p class="card-p">1. Copy this config into your Claude Desktop or Claude Code MCP settings file.</p>
+          <p class="card-p">2. Restart Claude and ask it to search the Layline node.</p>
+          <pre id="setup-claude" tabindex="0"><code>{
+  "mcpServers": {
+    "layline": {
+      "url": "https://mcp.laylinedigital.com/mcp"
+    }
+  }
+}</code></pre>
+          <div class="actions"><button type="button" class="btn-secondary" data-copy-target="setup-claude">Copy Claude config</button></div>
+        </div>
+      </div>
+      <div role="tabpanel" id="panel-chatgpt" aria-labelledby="tab-chatgpt" hidden>
+        <div class="tab-panel-inner">
+          <p class="card-p">1. Open ChatGPT Connectors or Developer Mode and add a new MCP server.</p>
+          <p class="card-p">2. Paste this URL and save.</p>
+          <pre id="setup-chatgpt" tabindex="0"><code>https://mcp.laylinedigital.com/mcp</code></pre>
+          <div class="actions"><button type="button" class="btn-secondary" data-copy-target="setup-chatgpt">Copy ChatGPT URL</button></div>
+        </div>
+      </div>
+      <div role="tabpanel" id="panel-cursor" aria-labelledby="tab-cursor" hidden>
+        <div class="tab-panel-inner">
+          <p class="card-p">1. Open Cursor Settings, go to Tools &amp; Integrations, and add a custom MCP server.</p>
+          <p class="card-p">2. Paste this JSON snippet and reload.</p>
+          <pre id="setup-cursor" tabindex="0"><code>{
+  "mcpServers": {
+    "layline": {
+      "url": "https://mcp.laylinedigital.com/mcp"
+    }
+  }
+}</code></pre>
+          <div class="actions"><button type="button" class="btn-secondary" data-copy-target="setup-cursor">Copy Cursor config</button></div>
+        </div>
+      </div>
+      <div role="tabpanel" id="panel-generic" aria-labelledby="tab-generic" hidden>
+        <div class="tab-panel-inner">
+          <p class="card-p">1. Open any Streamable HTTP MCP client.</p>
+          <p class="card-p">2. Paste this endpoint URL with no API key required for public search.</p>
+          <pre id="setup-generic" tabindex="0"><code>https://mcp.laylinedigital.com/mcp</code></pre>
+          <div class="actions"><button type="button" class="btn-secondary" data-copy-target="setup-generic">Copy MCP URL</button></div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -116,7 +209,7 @@
     <article class="card" id="plan-mcp-solo">
       <div class="card-title">// MCP SOLO</div>
       <div class="price">$9/mo or $89/yr</div>
-      <p class="card-p">One node. 250 MB and 25000 chunks. Stripe Connect fee 8%. Lightning and L402 fee 0%.</p>
+      <p class="card-p">One hosted knowledge link for your notes, docs, or transcripts. 250 MB and 25000 chunks. Stripe Connect fee 8%. Lightning and L402 fee 0%.</p>
       <div class="actions">
         <a id="checkout-mcp-solo-month" class="btn-primary" data-sku="mcp-solo-month" data-checkout-tier="mcp-solo" data-interval="month" href="#pricing">Checkout $9/mo</a>
         <a id="checkout-mcp-solo-year" class="btn-primary" data-sku="mcp-solo-year" data-checkout-tier="mcp-solo" data-interval="year" href="#pricing">Checkout $89/yr</a>
@@ -126,7 +219,7 @@
     <article class="card" id="plan-mcp-network">
       <div class="card-title">// MCP NETWORK</div>
       <div class="price">$24/mo or $229/yr</div>
-      <p class="card-p">5 nodes. 1 GB and 100000 chunks. Fee 4%.</p>
+      <p class="card-p">5 nodes for teams or multiple projects. 1 GB and 100000 chunks. Fee 4%.</p>
       <div class="actions">
         <a id="checkout-mcp-network-month" class="btn-primary" data-sku="mcp-network-month" data-checkout-tier="mcp-network" data-interval="month" href="#pricing">Checkout $24/mo</a>
         <a id="checkout-mcp-network-year" class="btn-primary" data-sku="mcp-network-year" data-checkout-tier="mcp-network" data-interval="year" href="#pricing">Checkout $229/yr</a>
@@ -196,7 +289,7 @@
   <section class="panel" id="onboard">
     <form class="card" id="onboard-form">
       <div class="card-title">// CLAIM A HANDLE</div>
-      <p class="card-p">Enter a handle, unlock it with a Supporter Key, run two public sources, then test start_here and search. There is no free hosted node.</p>
+      <p class="card-p">Pick a handle, unlock it with a Supporter Key, connect two public sources, and test your searchable link. There is no free hosted node.</p>
       <label>Handle
         <input id="onboard-handle" name="handle" autocomplete="off" placeholder="ada" />
       </label>
@@ -294,6 +387,56 @@
       </div>
       <pre id="tool-out"></pre>
     </form>
+  </section>
+
+  <div class="section-label" id="mobile-shortcuts">PHONE INTAKE AND SHORTCUTS</div>
+  <section class="grid">
+    <article class="card">
+      <div class="card-title">// IOS SHORTCUT: SEND TO MY MCP</div>
+      <p class="card-p">1. Create a Shortcut that accepts Safari web pages, URLs, and text from the Share Sheet.</p>
+      <p class="card-p">2. Add a Get Contents of URL action with method POST to <code>https://&lt;handle&gt;.pennant.laylinedigital.com/ingest</code> and header <code>Authorization: Bearer &lt;INGEST_TOKEN&gt;</code>.</p>
+      <pre id="ios-shortcut-json" tabindex="0"><code>{
+  "url": "Shortcut Input (URL)",
+  "note": "Shortcut Input (Text)",
+  "title": "Saved from iPhone"
+}</code></pre>
+      <div class="actions"><button type="button" class="btn-secondary" data-copy-target="ios-shortcut-json">Copy Shortcut JSON</button></div>
+    </article>
+    <article class="card">
+      <div class="card-title">// ANDROID PWA SHARE TARGET</div>
+      <p class="card-p">Install your tenant node as a PWA on Android to share links and notes straight into <code>/intake</code> or <code>POST /ingest</code>.</p>
+      <pre id="android-pwa-manifest" tabindex="0"><code>{
+  "name": "Send to My MCP",
+  "short_name": "My MCP",
+  "start_url": "/intake",
+  "display": "standalone",
+  "share_target": {
+    "action": "/intake",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
+}</code></pre>
+      <div class="actions"><button type="button" class="btn-secondary" data-copy-target="android-pwa-manifest">Copy PWA manifest</button></div>
+    </article>
+  </section>
+
+  <section class="dev-details" id="for-developers">
+    <details>
+      <summary>How it works / For developers</summary>
+      <div class="dev-body">
+        <p>Each tenant node runs in an isolated Cloudflare Durable Object backed by SQLite FTS5 full-text search. Ingestion, search, and teaser generation never call an LLM, so monthly pricing stays flat.</p>
+        <p>Payloads and supporter receipts use RFC 8785 canonical JSON with Ed25519 verification. Clients connect over Streamable HTTP JSON-RPC at <code>/mcp</code>.</p>
+        <pre tabindex="0"><code>Tools:
+- start_here(): returns node summary and starter cards
+- search(query): full-text SQLite FTS5 search with excerpts, source links, and offsets
+- read_excerpt(id, offset): reads a bounded chunk by offset
+- leave_note(author, body, pairingCode): sends a message to the node owner inbox</code></pre>
+      </div>
+    </details>
   </section>
   <footer>
     <div>Layline Digital &copy; 2026 // MIT License</div>
@@ -565,6 +708,113 @@
     if (searchButton) searchButton.addEventListener('click', function () {
       var queryNode = byId('search-query');
       callNode('search', { query: queryNode ? queryNode.value : 'note' });
+    });
+
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+    function selectTab(nextTab, moveFocus) {
+      tabs.forEach(function (tab) {
+        var active = tab === nextTab;
+        tab.setAttribute('aria-selected', active ? 'true' : 'false');
+        tab.setAttribute('tabindex', active ? '0' : '-1');
+        var panel = document.querySelector('[aria-labelledby="' + tab.id + '"]');
+        if (panel) panel.hidden = !active;
+      });
+      if (moveFocus) nextTab.focus();
+    }
+    tabs.forEach(function (tab, index) {
+      tab.addEventListener('click', function () { selectTab(tab, false); });
+      tab.addEventListener('keydown', function (event) {
+        if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          selectTab(tabs[(index + 1) % tabs.length], true);
+        } else if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          selectTab(tabs[(index - 1 + tabs.length) % tabs.length], true);
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-copy-target]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var target = byId(btn.getAttribute('data-copy-target') || '');
+        var text = target ? (target.textContent || '').trim() : '';
+        if (!text) return;
+        function done() { btn.textContent = 'Copied'; }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(done);
+          return;
+        }
+        var area = document.createElement('textarea');
+        area.value = text;
+        document.body.appendChild(area);
+        area.select();
+        try { document.execCommand('copy'); } catch (err) {}
+        area.remove();
+        done();
+      });
+    });
+
+    function runLiveDemo(query) {
+      var status = byId('demo-status');
+      var container = byId('demo-results');
+      if (status) status.textContent = 'Searching https://mcp.laylinedigital.com/mcp...';
+      if (container) while (container.firstChild) container.removeChild(container.firstChild);
+      fetch('https://mcp.laylinedigital.com/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'accept': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 'demo', method: 'tools/call', params: { name: 'search', arguments: { query: query || 'Pennant' } } })
+      }).then(function (res) { return res.json(); }).then(function (payload) {
+        var text = payload && payload.result && payload.result.content && payload.result.content[0] && payload.result.content[0].text;
+        var parsed = {};
+        try { parsed = text ? JSON.parse(text) : (payload.result || {}); } catch (e) { parsed = {}; }
+        var hits = Array.isArray(parsed.results) ? parsed.results : (Array.isArray(parsed.notes) ? parsed.notes : []);
+        if (status) status.textContent = hits.length ? ('Found ' + hits.length + ' result(s) from mcp.laylinedigital.com.') : 'No matching excerpts found for that query.';
+        if (!container) return;
+        hits.slice(0, 5).forEach(function (hit) {
+          var card = document.createElement('div');
+          card.className = 'demo-hit';
+          var title = document.createElement('div');
+          title.className = 'demo-hit-title';
+          title.textContent = String(hit.title || hit.id || 'Note');
+          var meta = document.createElement('div');
+          meta.className = 'demo-hit-meta';
+          var sourceText = hit.source ? ('Source: ' + String(hit.source)) : ('ID: ' + String(hit.id || ''));
+          var offsetText = typeof hit.offset === 'number' ? (' | Offset: ' + hit.offset) : '';
+          meta.textContent = sourceText + offsetText;
+          var body = document.createElement('div');
+          body.className = 'demo-hit-body';
+          body.textContent = String(hit.teaser || hit.excerpt || hit.summary || '');
+          card.appendChild(title);
+          card.appendChild(meta);
+          if (hit.url && String(hit.url).indexOf('https://') === 0) {
+            var link = document.createElement('a');
+            link.href = String(hit.url);
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = String(hit.url);
+            link.className = 'demo-hit-meta';
+            card.appendChild(link);
+          }
+          card.appendChild(body);
+          container.appendChild(card);
+        });
+      }).catch(function () {
+        if (status) status.textContent = 'Live demo request could not reach mcp.laylinedigital.com right now.';
+      });
+    }
+    var demoForm = byId('demo-search-form');
+    if (demoForm) demoForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var q = byId('demo-query');
+      runLiveDemo(q ? q.value.trim() : 'Pennant');
+    });
+    document.querySelectorAll('[data-demo-q]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var val = btn.getAttribute('data-demo-q') || 'Pennant';
+        var q = byId('demo-query');
+        if (q) q.value = val;
+        runLiveDemo(val);
+      });
     });
   </script>
 </body>

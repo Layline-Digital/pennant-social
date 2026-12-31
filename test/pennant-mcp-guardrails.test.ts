@@ -279,7 +279,8 @@ async function main(): Promise<void> {
   assert.strictEqual(again.text, discovery.text);
   assert.strictEqual(edge.wakes.n, 0);
   const html = await send(edge.env, 'https://mcp.alanwoodyard.com/', { headers: { host: 'mcp.alanwoodyard.com', accept: 'text/html' } });
-  assert.ok(html.text.includes('Alan Woodyard: Live Engineering MCP Node'));
+  assert.ok(html.text.includes('Pennant MCP: Live Engineering MCP Node'));
+  assert.strictEqual(html.text.includes('Alan Woodyard'), false);
   assert.ok(html.text.includes('https://mcp.alanwoodyard.com'));
   assert.ok(html.text.includes('mcpServers'));
   assert.ok(html.text.includes('Claude and Cursor'));
@@ -287,6 +288,8 @@ async function main(): Promise<void> {
   const llms = await send(edge.env, 'https://mcp.alanwoodyard.com/llms.txt', { headers: { host: 'mcp.alanwoodyard.com' } });
   assert.ok(llms.text.includes('askmyclanker/0.1'));
   assert.ok(llms.text.includes('registry.modelcontextprotocol.io'));
+  assert.ok(llms.text.includes('Author: Layline Digital'));
+  assert.strictEqual(llms.text.includes('Alan Woodyard'), false);
   const slashInit = await send(edge.env, 'https://mcp.alanwoodyard.com/mcp/', {
     method: 'POST',
     headers: {
@@ -767,9 +770,87 @@ async function main(): Promise<void> {
   const mcpHtml = fs.readFileSync(path.join(root, 'sites/pennant-landing/mcp/index.html'), 'utf8');
   const mcpDistHtml = fs.readFileSync(path.join(root, 'sites/pennant-landing/dist/mcp/index.html'), 'utf8');
   assert.strictEqual(mcpHtml, mcpDistHtml);
-  for (const label of ['Club Rulebook Node', 'Podcast Transcript Node', 'Creator Press Kit Node']) {
+  for (const label of ['Club Rulebook Node', 'Podcast Transcript Node', 'Creator Press Kit Node', 'How it works / For developers', 'demo-search-form', 'tab-claude', 'tab-chatgpt', 'tab-cursor', 'tab-generic', 'ios-shortcut-json', 'android-pwa-manifest']) {
     assert.ok(mcpHtml.includes(label), label);
   }
+  const loweredMcp = mcpHtml.toLowerCase();
+  for (const banned of ['sovereign', 'seamless', 'robust', 'orchestrator', 'delve', 'crucial']) {
+    assert.strictEqual(loweredMcp.includes(banned), false, `banned word: ${banned}`);
+  }
+
+  // /internal/usage, /ingest, /intake, and /manifest.webmanifest edge routing
+  const intakeDb = new DatabaseSync(':memory:');
+  const intakeFetchImpl = async (url: string | URL | Request) => {
+    const u = typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url;
+    if (u === 'https://example.com/article') {
+      return new Response('<html><head><title>Phone Article</title></head><body><p>Hello from phone.</p></body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
+    }
+    return new Response('not found', { status: 404 });
+  };
+  const intakeDo = new TenantNodeDO({
+    blockConcurrencyWhile: async (fn) => fn(),
+    storage: { sql: createSqlStorage(intakeDb), deleteAll: async () => undefined },
+  }, { now: () => NOW, INGEST_BEARER: 'ingest-secret', fetchImpl: intakeFetchImpl });
+  const edgeEnv = {
+    MCP_EDGE_QUOTA: new MemoryKv(),
+    EDGE_CACHE: new MemoryCache(),
+    MCP_BACKUPS: { async put() { return undefined; } },
+    INGEST_BEARER: 'ingest-secret',
+    TENANT_NODE: {
+      idFromName(name: string) { return { name, toString: () => name }; },
+      get() { return intakeDo; },
+    },
+    fetchImpl: intakeFetchImpl,
+  };
+  assert.strictEqual((await handleFetch(new Request('https://ada.pennant.laylinedigital.com/internal/usage', {
+    headers: { host: 'ada.pennant.laylinedigital.com' },
+  }), edgeEnv as never)).status, 401);
+  const edgeUsage = await handleFetch(new Request('https://ada.pennant.laylinedigital.com/internal/usage', {
+    headers: { host: 'ada.pennant.laylinedigital.com', authorization: 'Bearer ingest-secret' },
+  }), edgeEnv as never);
+  assert.strictEqual(edgeUsage.status, 200);
+  const manifestRes = await handleFetch(new Request('https://ada.pennant.laylinedigital.com/manifest.webmanifest', {
+    headers: { host: 'ada.pennant.laylinedigital.com' },
+  }), edgeEnv as never);
+  assert.strictEqual(manifestRes.status, 200);
+  assert.ok((await manifestRes.text()).includes('share_target'));
+  const intakePageRes = await handleFetch(new Request('https://ada.pennant.laylinedigital.com/intake', {
+    headers: { host: 'ada.pennant.laylinedigital.com' },
+  }), edgeEnv as never);
+  assert.strictEqual(intakePageRes.status, 200);
+  assert.ok((await intakePageRes.text()).includes('id="mobile-intake"'));
+  assert.strictEqual((await handleFetch(new Request('https://ada.pennant.laylinedigital.com/ingest', {
+    method: 'POST',
+    headers: { host: 'ada.pennant.laylinedigital.com', 'content-type': 'application/json' },
+    body: JSON.stringify({ note: 'unsigned' }),
+  }), edgeEnv as never)).status, 401);
+  assert.strictEqual((await handleFetch(new Request('https://ada.pennant.laylinedigital.com/ingest', {
+    method: 'POST',
+    headers: { host: 'ada.pennant.laylinedigital.com', 'content-type': 'application/json', authorization: 'Bearer wrong' },
+    body: JSON.stringify({ note: 'wrong token' }),
+  }), edgeEnv as never)).status, 403);
+  const noteIngest = await handleFetch(new Request('https://ada.pennant.laylinedigital.com/ingest', {
+    method: 'POST',
+    headers: { host: 'ada.pennant.laylinedigital.com', 'content-type': 'application/json', authorization: 'Bearer ingest-secret' },
+    body: JSON.stringify({ title: 'Quick Note', note: 'Saved from iPhone shortcut.' }),
+  }), edgeEnv as never);
+  assert.strictEqual(noteIngest.status, 200);
+  assert.strictEqual((await noteIngest.json() as { status?: string }).status, 'indexed');
+  const urlIngest = await handleFetch(new Request('https://ada.pennant.laylinedigital.com/ingest', {
+    method: 'POST',
+    headers: { host: 'ada.pennant.laylinedigital.com', 'content-type': 'application/json', authorization: 'Bearer ingest-secret' },
+    body: JSON.stringify({ url: 'https://example.com/article' }),
+  }), edgeEnv as never);
+  assert.strictEqual(urlIngest.status, 200);
+  const ssrfIngest = await handleFetch(new Request('https://ada.pennant.laylinedigital.com/ingest', {
+    method: 'POST',
+    headers: { host: 'ada.pennant.laylinedigital.com', 'content-type': 'application/json', authorization: 'Bearer ingest-secret' },
+    body: JSON.stringify({ url: 'http://127.0.0.1/secret' }),
+  }), edgeEnv as never);
+  assert.strictEqual(ssrfIngest.status, 400);
 
   console.log('[+] Pennant MCP guardrails passed');
 }

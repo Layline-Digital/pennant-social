@@ -11,11 +11,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleFetch, type EdgeCache, type EdgeKv, type McpEnv } from '../src/index.ts';
 
-const TITLE = 'Alan Woodyard: Live Engineering MCP Node';
+const TITLE = 'Pennant MCP: Live Engineering MCP Node';
 const DESCRIPTION = 'Public engineering notes and tools on a live MCP node. Paste the endpoint into Claude or Cursor and call it over Streamable HTTP JSON-RPC.';
 const IMAGE = 'https://mcp.alanwoodyard.com/og-alan-mcp-1200x630.png';
 const CARD = [
-  '<title>Alan Woodyard: Live Engineering MCP Node</title>',
+  `<title>${TITLE}</title>`,
   '<meta property="og:type" content="website" />',
   '<meta property="og:url" content="https://mcp.alanwoodyard.com/" />',
   `<meta property="og:title" content="${TITLE}" />`,
@@ -123,7 +123,8 @@ async function main(): Promise<void> {
   assert.ok(html.includes('mcpServers'));
   assert.ok(html.includes('&quot;url&quot;: &quot;https://mcp.alanwoodyard.com&quot;'));
   assert.ok(html.includes('Claude and Cursor'));
-  assert.ok(html.includes('Alan Woodyard'));
+  assert.ok(html.includes('Layline Digital'));
+  assert.strictEqual(html.includes('Alan Woodyard'), false);
   assert.strictEqual(html.includes('\u2014'), false);
   assert.strictEqual(html.includes('\u2013'), false);
   const lowered = html.toLowerCase();

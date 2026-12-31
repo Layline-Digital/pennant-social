@@ -23,7 +23,7 @@ import {
   type NoteVisibility,
 } from './guardrails.ts';
 import { verifyL402, verifySupporterToken } from './ed25519.ts';
-import { notesFromHoistPush, runImport, runOnboardSources, type HoistPush, type ImportSourceState, type OnboardSourceInput } from './importers.ts';
+import { fetchPublic, notesFromHoistPush, runImport, runOnboardSources, type HoistPush, type ImportSourceState, type OnboardSourceInput } from './importers.ts';
 import type { BackupRow } from './reaper.ts';
 import {
   boostCreator,
@@ -606,15 +606,77 @@ export class TenantNodeDO {
         }
         return Response.json({ ok: true, handle, notes: this.listInbox() });
       }
-      if (request.method === 'POST' && url.pathname === '/api/ingest') {
+      if (request.method === 'POST' && (url.pathname === '/api/ingest' || url.pathname === '/ingest')) {
         const presented = bearer(request.headers.get('authorization'));
         if (!timingToken(presented, this.env.INGEST_BEARER)) {
           return Response.json({ ok: false, error: 'bearer required' }, { status: 401 });
         }
-        const push = await request.json() as HoistPush & { plan?: McpPlan };
+        const push = await request.json() as Partial<HoistPush> & {
+          plan?: McpPlan;
+          url?: string;
+          note?: string;
+          markdown?: string;
+          content?: string;
+          title?: string;
+          tags?: string;
+        };
         if (push.plan === 'mcp-network' || push.plan === 'mcp-solo') this.setPlan(push.plan);
-        const written = notesFromHoistPush(push, new Date(this.now()).toISOString()).map((note) => this.writeNote(note));
-        return Response.json({ ok: true, written });
+        const nowIso = new Date(this.now()).toISOString();
+        if (push.source === 'pennant-hoist' || Array.isArray(push.notes)) {
+          const written = notesFromHoistPush(push as HoistPush, nowIso).map((note) => this.writeNote(note));
+          return Response.json({ ok: true, written, chunkCount: written.length, status: 'indexed' });
+        }
+        const written: Array<{ skipped: boolean; id: string }> = [];
+        const rawUrl = typeof push.url === 'string' ? push.url.trim() : '';
+        const rawNote = typeof push.note === 'string'
+          ? push.note.trim()
+          : typeof push.markdown === 'string'
+            ? push.markdown.trim()
+            : typeof push.content === 'string'
+              ? push.content.trim()
+              : '';
+        if (rawUrl) {
+          const fetched = await fetchPublic(rawUrl, { fetchImpl: this.env.fetchImpl });
+          const text = new TextDecoder().decode(fetched.body);
+          const htmlTitle = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(text)?.[1]?.replace(/\s+/g, ' ').trim();
+          const cleaned = text
+            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (cleaned) {
+            written.push(this.writeNote({
+              id: `intake-${sha256Hex(rawUrl).slice(0, 16)}`,
+              title: (typeof push.title === 'string' && push.title.trim()) || htmlTitle || rawUrl,
+              body: rawNote ? `${rawNote}\n\n${cleaned}` : cleaned,
+              tags: typeof push.tags === 'string' ? push.tags : 'intake,url',
+              visibility: 'public',
+              source: rawUrl,
+              updatedAt: nowIso,
+            }));
+          }
+        } else if (rawNote) {
+          const title = (typeof push.title === 'string' && push.title.trim()) || rawNote.split('\n')[0].replace(/^#+\s*/, '').slice(0, 80) || 'Mobile Note';
+          written.push(this.writeNote({
+            id: `intake-${sha256Hex(`${title}\n${rawNote}`).slice(0, 16)}`,
+            title,
+            body: rawNote,
+            tags: typeof push.tags === 'string' ? push.tags : 'intake,note',
+            visibility: 'public',
+            source: 'mobile-intake',
+            updatedAt: nowIso,
+          }));
+        } else {
+          return Response.json({ ok: false, error: 'url or note required' }, { status: 400 });
+        }
+        return Response.json({
+          ok: true,
+          written,
+          chunkCount: written.length,
+          status: 'indexed',
+          source: rawUrl || 'mobile-intake',
+        });
       }
       if (request.method === 'POST' && (url.pathname === '/' || url.pathname === '/mcp' || url.pathname === '/mcp/')) {
         const payload = await request.json();

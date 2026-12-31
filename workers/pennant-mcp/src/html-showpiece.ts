@@ -14,7 +14,7 @@ function escapeHtml(value: string): string {
 }
 
 const ALAN_NODE_ORIGIN = 'https://mcp.alanwoodyard.com';
-const ALAN_NODE_TITLE = 'Alan Woodyard: Live Engineering MCP Node';
+const ALAN_NODE_TITLE = 'Pennant MCP: Live Engineering MCP Node';
 const ALAN_NODE_DESCRIPTION = 'Public engineering notes and tools on a live MCP node. Paste the endpoint into Claude or Cursor and call it over Streamable HTTP JSON-RPC.';
 
 export interface ShowpieceProfile {
@@ -106,7 +106,7 @@ export function renderAlanNodePage(monthlyQueries = 0): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${ALAN_NODE_TITLE}</title>
   <meta name="description" content="${ALAN_NODE_DESCRIPTION}" />
-  <meta name="author" content="Alan Woodyard" />
+  <meta name="author" content="Layline Digital" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="${ALAN_NODE_ORIGIN}/" />
   <meta property="og:title" content="${ALAN_NODE_TITLE}" />
@@ -233,7 +233,7 @@ export function renderAlanNodePage(monthlyQueries = 0): string {
       <h2>Sources</h2>
       <p>Public text can come from Substack, Ghost, WordPress, Medium, RSS, Atom, JSON Feed, podcast transcripts, Bluesky, Mastodon, Nostr, GitHub, Markdown, Obsidian, Evernote, Notion, an X archive, a LinkedIn archive, or YouTube captions. Audio and video files are not downloaded. GitHub waits 24 to 48 hours.</p>
     </section>
-    <footer>Alan Woodyard</footer>
+    <footer>Layline Digital</footer>
   </main>
   <script>
     function copyFrom(id, button) {
@@ -300,6 +300,7 @@ export function renderShowpiece(origin: string, handle = '', monthlyQueries = 0)
   <meta name="twitter:title" content="${safeTitle}" />
   <meta name="twitter:description" content="${safeDescription}" />
   <meta name="twitter:image" content="${safeImage}" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <style>
     :root {
       --bg: #0b0d11;
@@ -354,6 +355,21 @@ export function renderShowpiece(origin: string, handle = '', monthlyQueries = 0)
       font-size: 12px;
       font-weight: 700;
     }
+    .sync-card {
+      margin: 10px auto 0;
+      font-family: var(--plex);
+      font-size: 12px;
+      color: var(--text-sub);
+    }
+    .tablist { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+    .tablist [role="tab"] { position: relative; flex: none; background: transparent; border: 0; color: var(--text-sub); font-family: var(--plex); font-size: 12px; font-weight: 700; padding: 10px 14px; cursor: pointer; }
+    .tablist [role="tab"][aria-selected="true"] { color: #fff; }
+    .tablist [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; inset: auto 0 0; border-block-end: 3px solid var(--accent); }
+    .tab-panel-inner { padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .dev-details { width: 100%; max-width: 1000px; padding: 0 24px 24px; }
+    .dev-details details { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 18px 24px; }
+    .dev-details summary { font-family: var(--mono); font-size: 13px; font-weight: 700; color: #fff; cursor: pointer; }
+    .dev-details .dev-body { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--text-sub); }
     .grid { width: 100%; max-width: 1000px; padding: 24px 24px 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 24px; display: flex; flex-direction: column; gap: 10px; }
     .card-title { font-family: var(--mono); font-size: 14px; font-weight: 700; color: #fff; }
@@ -395,25 +411,63 @@ export function renderShowpiece(origin: string, handle = '', monthlyQueries = 0)
     <h1>${safeTitle}</h1>
     <p class="subtitle">${safeDescription}</p>
     <div class="usage-card" id="monthly-usage-card">${usageCard}</div>
+    <div class="sync-card" id="sync-status">Auto-reindex: checking sync status...</div>
   </section>
   <section class="grid">
-    <article class="card">
-      <div class="card-title">// CLAUDE</div>
-      <p class="card-p">One click copies the JSON config.</p>
-      <pre id="cfg-claude">${escapeHtml(claude)}</pre>
-      <button type="button" id="copy-claude">Copy Claude JSON</button>
+    <article class="card" style="grid-column: 1 / -1;">
+      <div class="card-title">// CONNECT YOUR AI TOOL</div>
+      <div class="tablist" role="tablist" aria-label="Client setup">
+        <button type="button" role="tab" id="tab-claude" aria-selected="true" tabindex="0">Claude</button>
+        <button type="button" role="tab" id="tab-chatgpt" aria-selected="false" tabindex="-1">ChatGPT</button>
+        <button type="button" role="tab" id="tab-cursor" aria-selected="false" tabindex="-1">Cursor</button>
+        <button type="button" role="tab" id="tab-generic" aria-selected="false" tabindex="-1">Generic MCP URL</button>
+      </div>
+      <div role="tabpanel" id="panel-claude" aria-labelledby="tab-claude">
+        <div class="tab-panel-inner">
+          <p class="card-p">1. Paste this JSON into your Claude MCP config. 2. Restart Claude to search this node.</p>
+          <pre id="cfg-claude">${escapeHtml(claude)}</pre>
+          <button type="button" id="copy-claude">Copy Claude JSON</button>
+        </div>
+      </div>
+      <div role="tabpanel" id="panel-chatgpt" aria-labelledby="tab-chatgpt" hidden>
+        <div class="tab-panel-inner">
+          <p class="card-p">1. Open ChatGPT Connectors or Developer Mode. 2. Point ChatGPT at this MCP URL.</p>
+          <pre id="cfg-chatgpt">${escapeHtml(chatgpt)}</pre>
+          <button type="button" id="copy-chatgpt">Copy ChatGPT JSON</button>
+        </div>
+      </div>
+      <div role="tabpanel" id="panel-cursor" aria-labelledby="tab-cursor" hidden>
+        <div class="tab-panel-inner">
+          <p class="card-p">1. Open Cursor MCP settings. 2. Paste this JSON and reload.</p>
+          <pre id="cfg-cursor">${escapeHtml(cursor)}</pre>
+          <button type="button" id="copy-cursor">Copy Cursor JSON</button>
+        </div>
+      </div>
+      <div role="tabpanel" id="panel-generic" aria-labelledby="tab-generic" hidden>
+        <div class="tab-panel-inner">
+          <p class="card-p">1. Open any Streamable HTTP MCP client. 2. Paste this endpoint URL.</p>
+          <pre id="cfg-generic">${escapeHtml(mcp)}</pre>
+          <button type="button" id="copy-generic">Copy MCP URL</button>
+        </div>
+      </div>
+    </article>
+    <article class="card" id="mobile-intake">
+      <div class="card-title">// PHONE INTAKE</div>
+      <p class="card-p">Save a URL, short note, Markdown snippet, or small text file to this node. Requires your ingest token.</p>
+      <form id="intake-form">
+        <input id="intake-token" name="token" type="password" autocomplete="current-password" placeholder="Ingest bearer token" />
+        <input id="intake-title" name="title" placeholder="Title (optional)" />
+        <input id="intake-url" name="url" type="url" placeholder="https://example.com/article (optional)" />
+        <textarea id="intake-note" name="note" rows="3" placeholder="Short note or Markdown (optional)"></textarea>
+        <input id="intake-file" name="file" type="file" accept=".md,.txt,.json,text/plain,text/markdown" />
+        <button type="submit">Index to node</button>
+      </form>
+      <pre id="intake-out"></pre>
     </article>
     <article class="card">
-      <div class="card-title">// CURSOR</div>
-      <p class="card-p">Same URL, Cursor mcpServers shape.</p>
-      <pre id="cfg-cursor">${escapeHtml(cursor)}</pre>
-      <button type="button" id="copy-cursor">Copy Cursor JSON</button>
-    </article>
-    <article class="card">
-      <div class="card-title">// CHATGPT</div>
-      <p class="card-p">Point ChatGPT at this MCP URL.</p>
-      <pre id="cfg-chatgpt">${escapeHtml(chatgpt)}</pre>
-      <button type="button" id="copy-chatgpt">Copy ChatGPT JSON</button>
+      <div class="card-title">// IOS SHORTCUT &amp; PWA</div>
+      <p class="card-p">iOS Shortcut ("Send to My MCP"): POST to <code>${escapeHtml(mcp.replace(/\/mcp$/, '/ingest'))}</code> with header <code>Authorization: Bearer &lt;INGEST_TOKEN&gt;</code> and JSON <code>{"url":"...","note":"..."}</code>.</p>
+      <p class="card-p">Android PWA: install this page from Chrome to share links straight to <code>/intake</code>.</p>
     </article>
     <article class="card">
       <div class="card-title">// TOOL TESTER</div>
@@ -452,6 +506,15 @@ export function renderShowpiece(origin: string, handle = '', monthlyQueries = 0)
       </form>
       <pre id="leave-out"></pre>
     </article>
+  </section>
+  <section class="dev-details">
+    <details>
+      <summary>How it works / For developers</summary>
+      <div class="dev-body">
+        <p>Isolated Cloudflare Durable Object with SQLite FTS5 search, RFC 8785 canonical JSON receipts, and Streamable HTTP JSON-RPC at <code>${escapeHtml(mcp)}</code>.</p>
+        <pre>Tools: start_here, search, read_excerpt, leave_note</pre>
+      </div>
+    </details>
   </section>
   <footer>
     <div>${safePublisher} &copy; 2026 // MIT License</div>
@@ -502,6 +565,83 @@ export function renderShowpiece(origin: string, handle = '', monthlyQueries = 0)
     bindClick('copy-claude', function (event) { copyText('cfg-claude', event.currentTarget); });
     bindClick('copy-cursor', function (event) { copyText('cfg-cursor', event.currentTarget); });
     bindClick('copy-chatgpt', function (event) { copyText('cfg-chatgpt', event.currentTarget); });
+    bindClick('copy-generic', function (event) { copyText('cfg-generic', event.currentTarget); });
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+    function selectTab(nextTab, moveFocus) {
+      tabs.forEach(function (tab) {
+        var active = tab === nextTab;
+        tab.setAttribute('aria-selected', active ? 'true' : 'false');
+        tab.setAttribute('tabindex', active ? '0' : '-1');
+        var panel = document.querySelector('[aria-labelledby="' + tab.id + '"]');
+        if (panel) panel.hidden = !active;
+      });
+      if (moveFocus) nextTab.focus();
+    }
+    tabs.forEach(function (tab, index) {
+      tab.addEventListener('click', function () { selectTab(tab, false); });
+      tab.addEventListener('keydown', function (event) {
+        if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          selectTab(tabs[(index + 1) % tabs.length], true);
+        } else if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          selectTab(tabs[(index - 1 + tabs.length) % tabs.length], true);
+        }
+      });
+    });
+    if (typeof URLSearchParams !== 'undefined') {
+      var qp = new URLSearchParams(window.location.search);
+      if (qp.get('title') && byId('intake-title')) byId('intake-title').value = qp.get('title');
+      if (qp.get('url') && byId('intake-url')) byId('intake-url').value = qp.get('url');
+      if (qp.get('text') && byId('intake-note')) byId('intake-note').value = qp.get('text');
+    }
+    fetch('/api/status').then(function (r) { return r.json(); }).then(function (s) {
+      var node = byId('sync-status');
+      if (!node || !s || !s.ok) return;
+      var list = Array.isArray(s.sources) ? s.sources : [];
+      if (!list.length) {
+        node.textContent = 'Auto-reindex: no scheduled sources yet';
+        return;
+      }
+      var latest = list.map(function (item) { return item.last_sync_at || ''; }).sort().pop() || '';
+      node.textContent = latest ? ('Last synced: ' + latest + ' (' + list.length + ' sources)') : ('Auto-reindex active (' + list.length + ' sources)');
+    }).catch(function () {});
+    var intakeForm = byId('intake-form');
+    if (intakeForm) intakeForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var token = (byId('intake-token') && byId('intake-token').value || '').trim();
+      var title = (byId('intake-title') && byId('intake-title').value || '').trim();
+      var urlVal = (byId('intake-url') && byId('intake-url').value || '').trim();
+      var noteVal = (byId('intake-note') && byId('intake-note').value || '').trim();
+      var fileInput = byId('intake-file');
+      var file = fileInput && fileInput.files && fileInput.files[0];
+      function send(extraText, extraName) {
+        var body = { title: title || extraName || undefined, url: urlVal || undefined, note: noteVal || extraText || undefined };
+        fetch('/ingest', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'accept': 'application/json', 'authorization': 'Bearer ' + token },
+          body: JSON.stringify(body)
+        }).then(function (res) {
+          return res.json().then(function (data) { return { status: res.status, data: data }; });
+        }).then(function (res) {
+          if (res.status >= 400 || !res.data.ok) {
+            writeOut('intake-out', 'Error (' + res.status + '): ' + (res.data.error || 'intake failed'));
+            return;
+          }
+          writeOut('intake-out', 'Indexed ' + (res.data.chunkCount || 0) + ' chunk(s). Status: ' + (res.data.status || 'indexed'));
+        }).catch(function () {
+          writeOut('intake-out', 'Intake request failed.');
+        });
+      }
+      if (file) {
+        var reader = new FileReader();
+        reader.onload = function () { send(String(reader.result || ''), file.name); };
+        reader.onerror = function () { writeOut('intake-out', 'Could not read file.'); };
+        reader.readAsText(file);
+        return;
+      }
+      send('', '');
+    });
     var rpcForm = byId('rpc-form');
     if (rpcForm) rpcForm.addEventListener('submit', function (event) {
       event.preventDefault();
@@ -575,7 +715,7 @@ export function renderLlmsTxt(origin: string, tools: { name: string; description
   const profile = personal ? null : showpieceProfile(origin, handle);
   const title = profile ? profile.title : ALAN_NODE_TITLE;
   const description = profile ? profile.description : ALAN_NODE_DESCRIPTION;
-  const author = profile ? profile.publisher : 'Alan Woodyard';
+  const author = profile ? profile.publisher : 'Layline Digital';
   const lines = [
     `# ${title}`,
     `> ${description}`,

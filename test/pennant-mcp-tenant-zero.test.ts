@@ -793,7 +793,8 @@ async function main(): Promise<void> {
   assert.ok(showpiece.includes('https://mcp.alanwoodyard.com'));
   assert.ok(showpiece.includes('mcpServers'));
   assert.ok(showpiece.includes('Claude and Cursor'));
-  assert.ok(showpiece.includes('Alan Woodyard'));
+  assert.ok(showpiece.includes('Layline Digital'));
+  assert.strictEqual(showpiece.includes('Alan Woodyard'), false);
   assert.strictEqual(showpiece.toLowerCase().includes('meridian'), false);
   assert.strictEqual(showpiece.includes('console.'), false);
   assert.strictEqual(showpiece.includes('\u2014'), false);
