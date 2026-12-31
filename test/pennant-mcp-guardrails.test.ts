@@ -288,6 +288,8 @@ async function main(): Promise<void> {
   const llms = await send(edge.env, 'https://mcp.alanwoodyard.com/llms.txt', { headers: { host: 'mcp.alanwoodyard.com' } });
   assert.ok(llms.text.includes('askmyclanker/0.1'));
   assert.ok(llms.text.includes('registry.modelcontextprotocol.io'));
+  assert.ok(llms.text.includes('Author: Layline Digital'));
+  assert.strictEqual(llms.text.includes('Alan Woodyard'), false);
   const slashInit = await send(edge.env, 'https://mcp.alanwoodyard.com/mcp/', {
     method: 'POST',
     headers: {
