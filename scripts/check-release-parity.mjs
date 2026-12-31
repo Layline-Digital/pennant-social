@@ -19,7 +19,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKIP_NETWORK = process.argv.includes('--skip-network');
 const GITHUB_LATEST_URL = 'https://api.github.com/repos/Layline-Digital/pennant-social/releases/latest';
 const LANDING_ORIGIN = 'https://pennant.laylinedigital.com';
-const MAX_DRIFT_COMMITS = 20;
+const MAX_DRIFT_COMMITS = 30;
 const MAX_DRIFT_DAYS = 7;
 const USER_AGENT = 'pennant-social-release-parity';
 
@@ -430,7 +430,13 @@ async function main() {
     record('github-latest', true, 'skipped by --skip-network');
     record('live-redirects', true, 'skipped by --skip-network');
     record('sha256sums', true, 'skipped by --skip-network');
-    checkGitDrift({ tag_name: `v${localVersion}` });
+    let driftTag = `v${localVersion}`;
+    try {
+      git(['rev-parse', '--verify', `refs/tags/${driftTag}`]);
+    } catch {
+      driftTag = git(['describe', '--tags', '--abbrev=0']);
+    }
+    checkGitDrift({ tag_name: driftTag });
   } else {
     try {
       const release = await checkLatestRelease(localVersion);

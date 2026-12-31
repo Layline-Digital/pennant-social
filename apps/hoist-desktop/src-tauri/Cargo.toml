@@ -1,6 +1,6 @@
 [package]
 name = "pennant-social"
-version = "0.4.0"
+version = "0.5.0"
 description = "Local quad-protocol broadcast console"
 authors = ["Alan Woodyard <alan@alanwoodyard.com>"]
 edition = "2021"
