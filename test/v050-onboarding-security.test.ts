@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import {
   isPrivateOrReservedIp,
@@ -66,6 +67,8 @@ import {
   updatePushAnnouncementPreferences,
 } from '../packages/core/src/notifications/push-announcements.ts';
 import { validateApiCsrf, isValidLoopbackHost } from '../pennant-launcher.js';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 async function testSsrfGuard(): Promise<void> {
   // Reserved IP blocking
@@ -457,8 +460,8 @@ async function testBrandWorkspacesAndComposerPolish(): Promise<void> {
 }
 
 async function testUiOnboardingAndSafeMedia(): Promise<void> {
-  const indexPath = path.join(process.cwd(), 'apps', 'hoist-web', 'index.html');
-  const distPath = path.join(process.cwd(), 'apps', 'hoist-web', 'dist', 'index.html');
+  const indexPath = path.join(REPO_ROOT, 'apps', 'hoist-web', 'index.html');
+  const distPath = path.join(REPO_ROOT, 'apps', 'hoist-web', 'dist', 'index.html');
   for (const filePath of [indexPath, distPath]) {
     const html = fs.readFileSync(filePath, 'utf8');
     // 1. Shortcuts button never wraps
@@ -573,14 +576,14 @@ async function testPushAnnouncementsCommsAndRevoke(): Promise<void> {
   assert.ok(studioOffer && studioOffer.priceLabel.includes('$5/mo or $49/yr'));
   assert.ok(agencyOffer && agencyOffer.priceLabel.includes('$15/mo or $149/yr'));
 
-  const readme = fs.readFileSync(path.join(process.cwd(), 'README.md'), 'utf8');
+  const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
   assert.ok(readme.includes('Studio ($5/mo or $49/yr)'));
   assert.ok(readme.includes('Agency ($15/mo or $149/yr'));
   assert.ok(readme.includes('v0.5.0'));
 
   for (const filePath of [
-    path.join(process.cwd(), 'apps', 'hoist-web', 'index.html'),
-    path.join(process.cwd(), 'apps', 'hoist-web', 'dist', 'index.html'),
+    path.join(REPO_ROOT, 'apps', 'hoist-web', 'index.html'),
+    path.join(REPO_ROOT, 'apps', 'hoist-web', 'dist', 'index.html'),
   ]) {
     const html = fs.readFileSync(filePath, 'utf8');
     assert.ok(html.includes('id="cfg-push-releases"') && html.includes('releases_new_features'));
