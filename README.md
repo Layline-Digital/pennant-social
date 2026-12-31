@@ -13,7 +13,7 @@
   <a href="https://github.com/Layline-Digital/pennant-social/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License: MIT" /></a>
   <a href="https://pennant.laylinedigital.com/releases/"><img src="https://img.shields.io/badge/web_deck-local-success" alt="Web Deck" /></a>
   <a href="https://bsky.app/profile/laylinedigital.com"><img src="https://img.shields.io/badge/bluesky-@laylinedigital.com-0285FF" alt="Bluesky" /></a>
-  <a href="https://social.pennant.laylinedigital.com/@pennant"><img src="https://img.shields.io/badge/fediverse-@pennant-563acc" alt="Mastodon" /></a>
+  <a href="https://pennant-social.laylinedigital.com/@pennant"><img src="https://img.shields.io/badge/fediverse-@pennant-563acc" alt="Mastodon" /></a>
 </p>
 
 ---
@@ -74,6 +74,9 @@ Pass `-DryRun` to print the prepared payload and skip every network post. Do not
 - `-ImagePath` attaches a local image on Mastodon.
 - `-ScheduledAt` sets a Mastodon schedule time.
 - `-Targets` accepts `mastodon`, `bluesky`, `nostr`, and `matrix`. The default list is mastodon, bluesky, and nostr.
+
+## Pricing Readiness
+Baseline local posting and self-hosted installs stay free on your workstation. Optional hosted relay and multi-seat plans are Studio ($5/mo or $49/yr) and Agency ($15/mo or $149/yr, 5 seats).
 
 ## License
 Open Core licensed under the MIT License.

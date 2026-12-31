@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import {
   isPrivateOrReservedIp,
@@ -54,8 +55,20 @@ import {
 } from '../packages/core/src/onboarding/protocol-onboarding.ts';
 import { BroadcastDaemon, formatLivePostUrl } from '../packages/core/src/queue/broadcast-daemon.ts';
 import { SessionVault } from '../packages/core/src/crypto/session-vault.ts';
-import { ComposerStateMachine } from '../apps/hoist-web/src/components/composer/composer-state.ts';
+import {
+  COMPOSER_CHECKOUT_OFFERS,
+  ComposerStateMachine,
+} from '../apps/hoist-web/src/components/composer/composer-state.ts';
+import {
+  PUSH_APNS_TOPICS,
+  PUSH_RATE_LIMIT,
+  createDefaultPushPreferences,
+  unsubscribePushAnnouncements,
+  updatePushAnnouncementPreferences,
+} from '../packages/core/src/notifications/push-announcements.ts';
 import { validateApiCsrf, isValidLoopbackHost } from '../pennant-launcher.js';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 async function testSsrfGuard(): Promise<void> {
   // Reserved IP blocking
@@ -447,8 +460,8 @@ async function testBrandWorkspacesAndComposerPolish(): Promise<void> {
 }
 
 async function testUiOnboardingAndSafeMedia(): Promise<void> {
-  const indexPath = path.join(process.cwd(), 'apps', 'hoist-web', 'index.html');
-  const distPath = path.join(process.cwd(), 'apps', 'hoist-web', 'dist', 'index.html');
+  const indexPath = path.join(REPO_ROOT, 'apps', 'hoist-web', 'index.html');
+  const distPath = path.join(REPO_ROOT, 'apps', 'hoist-web', 'dist', 'index.html');
   for (const filePath of [indexPath, distPath]) {
     const html = fs.readFileSync(filePath, 'utf8');
     // 1. Shortcuts button never wraps
@@ -484,6 +497,108 @@ async function testUiOnboardingAndSafeMedia(): Promise<void> {
   assert.ok(snap.preSendSummary.includes('Media:'), 'preSendSummary should include media/alt-text status');
 }
 
+async function testPushAnnouncementsCommsAndRevoke(): Promise<void> {
+  // 1. Optional Push Announcements (Mobile/iOS): opt-in default false, zero ad tracking, clean token removal
+  const initPrefs = createDefaultPushPreferences('2026-12-30T00:00:00.000Z');
+  assert.strictEqual(initPrefs.releases_new_features, false);
+  assert.strictEqual(initPrefs.tester_perks_feedback, false);
+  assert.strictEqual(initPrefs.adTracking, false);
+  assert.strictEqual(initPrefs.deviceToken, null);
+  assert.deepStrictEqual(initPrefs.topics, []);
+
+  const enabled = updatePushAnnouncementPreferences(initPrefs, {
+    releases_new_features: true,
+    tester_perks_feedback: false,
+    deviceToken: 'apns-device-token-1234567890abcdef',
+  });
+  assert.strictEqual(enabled.preferences.releases_new_features, true);
+  assert.strictEqual(enabled.preferences.adTracking, false);
+  assert.strictEqual(enabled.preferences.deviceToken, 'apns-device-token-1234567890abcdef');
+  assert.deepStrictEqual(enabled.preferences.topics, [PUSH_APNS_TOPICS.releases_new_features]);
+  assert.strictEqual(enabled.workerPayload.action, 'subscribe');
+  assert.strictEqual(enabled.workerPayload.rateLimit.maxPerTopicPerDay, PUSH_RATE_LIMIT.maxPerTopicPerDay);
+  assert.strictEqual(enabled.workerPayload.adTracking, false);
+
+  // Toggling off both categories cleanly removes device token and unsubscribes
+  const toggledOff = updatePushAnnouncementPreferences(enabled.preferences, {
+    releases_new_features: false,
+    tester_perks_feedback: false,
+  });
+  assert.strictEqual(toggledOff.preferences.deviceToken, null);
+  assert.deepStrictEqual(toggledOff.preferences.topics, []);
+  assert.strictEqual(toggledOff.workerPayload.action, 'unsubscribe');
+  assert.strictEqual(toggledOff.workerPayload.deviceToken, null);
+
+  // Explicit unsubscribe removes token
+  const enabledBoth = updatePushAnnouncementPreferences(initPrefs, {
+    releases_new_features: true,
+    tester_perks_feedback: true,
+    deviceToken: 'apns-device-token-fedcba0987654321',
+  });
+  const unsub = unsubscribePushAnnouncements(enabledBoth.preferences);
+  assert.strictEqual(unsub.removedToken, true);
+  assert.strictEqual(unsub.preferences.deviceToken, null);
+  assert.deepStrictEqual(unsub.preferences.topics, []);
+  assert.strictEqual(unsub.workerPayload.action, 'unsubscribe');
+
+  // 2. BroadcastDaemon.disconnectProfileWithRevoke revokes remote session before local delete
+  const db = new Database(':memory:');
+  try {
+    const vault = new SessionVault();
+    vault.registerProfile({
+      profileId: 'revoke-user',
+      name: 'Revoke User',
+      mastodon: { instance: 'https://pennant-social.laylinedigital.com', token: 'masto-secret', clientId: 'cid', clientSecret: 'csec' },
+      matrix: { homeserver: 'https://matrix.example', token: 'mat-secret', roomId: '!room:matrix.example' },
+    });
+    const daemon = new BroadcastDaemon({ db, sessionVault: vault });
+
+    const calledUrls: string[] = [];
+    const mockFetch = (async (input: string | URL | Request) => {
+      calledUrls.push(String(input));
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    const result = await daemon.disconnectProfileWithRevoke('revoke-user', mockFetch);
+    assert.strictEqual(result.deleted, true);
+    assert.strictEqual(result.revocation.ok, true);
+    assert.ok(calledUrls.some((u) => u.endsWith('/api/v1/oauth/revoke')));
+    assert.ok(calledUrls.some((u) => u.endsWith('/_matrix/client/v3/logout')));
+    assert.strictEqual(vault.hasProfile('revoke-user'), false);
+    daemon.close();
+  } finally {
+    db.close();
+  }
+
+  // 3. Monthly pricing readiness & About Comms Hub in HTML + README
+  const studioOffer = COMPOSER_CHECKOUT_OFFERS.find((o) => o.tier === 'pennant-studio');
+  const agencyOffer = COMPOSER_CHECKOUT_OFFERS.find((o) => o.tier === 'pennant-agency');
+  assert.ok(studioOffer && studioOffer.priceLabel.includes('$5/mo or $49/yr'));
+  assert.ok(agencyOffer && agencyOffer.priceLabel.includes('$15/mo or $149/yr'));
+
+  const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
+  assert.ok(readme.includes('Studio ($5/mo or $49/yr)'));
+  assert.ok(readme.includes('Agency ($15/mo or $149/yr'));
+  assert.ok(readme.includes('v0.5.0'));
+
+  for (const filePath of [
+    path.join(REPO_ROOT, 'apps', 'hoist-web', 'index.html'),
+    path.join(REPO_ROOT, 'apps', 'hoist-web', 'dist', 'index.html'),
+  ]) {
+    const html = fs.readFileSync(filePath, 'utf8');
+    assert.ok(html.includes('id="cfg-push-releases"') && html.includes('releases_new_features'));
+    assert.ok(html.includes('id="cfg-push-tester-perks"') && html.includes('tester_perks_feedback'));
+    assert.ok(html.includes('id="btn-push-unsubscribe"'));
+    assert.ok(html.includes('Get release notes, 1-click unsubscribe'));
+    assert.ok(html.includes('pennant-social.laylinedigital.com/@pennant'));
+    assert.ok(html.includes('id="link-support-feedback"'));
+    assert.ok(html.includes('Studio $5/mo or $49/yr'));
+    assert.ok(html.includes('Agency $15/mo or $149/yr'));
+    assert.ok(html.includes('/revoke'));
+    assert.strictEqual(html.includes('Meridian'), false);
+  }
+}
+
 async function main(): Promise<void> {
   console.log('[*] Running Pennant Social v0.5.0 Onboarding & Security tests...');
   await testSsrfGuard();
@@ -495,6 +610,7 @@ async function main(): Promise<void> {
   await testPartialSuccessRetryAndLiveUrls();
   await testBrandWorkspacesAndComposerPolish();
   await testUiOnboardingAndSafeMedia();
+  await testPushAnnouncementsCommsAndRevoke();
   console.log('[+] PASS: All v0.5.0 onboarding, workspace, and security hardening tests passed.');
 }
 

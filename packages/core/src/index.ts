@@ -23,4 +23,5 @@ export * from './security/oauth-pkce.ts';
 export * from './security/encrypted-backup.ts';
 export * from './onboarding/brand-workspaces.ts';
 export * from './onboarding/protocol-onboarding.ts';
+export * from './notifications/push-announcements.ts';
 

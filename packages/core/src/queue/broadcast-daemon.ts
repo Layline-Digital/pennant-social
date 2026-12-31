@@ -26,6 +26,7 @@ import {
   type AttributionProtocol,
 } from '../attribution/protocol-badge.ts';
 import { redactSecrets, validateNostrRelayUrl } from '../security/ssrf-guard.ts';
+import { revokeAccountRemote } from '../onboarding/protocol-onboarding.ts';
 
 
 export type QueueStatus = 'pending' | 'staging' | 'dispatched' | 'partial' | 'failed' | 'synced_edge';
@@ -1113,6 +1114,17 @@ export class BroadcastDaemon {
           error: `Unsupported protocol '${String(target.protocol || '')}'`,
         };
     }
+  }
+
+  public async disconnectProfileWithRevoke(
+    profileId: string,
+    fetchImpl: typeof fetch = globalThis.fetch,
+  ): Promise<{ deleted: boolean; revocation: { ok: boolean; revoked: string[]; errors: string[] } }> {
+    const cleanId = String(profileId || '').trim().toLowerCase();
+    const internal = this.sessionVault.getInternalCredentials(cleanId) || {};
+    const revocation = await revokeAccountRemote(internal, fetchImpl);
+    const deleted = this.sessionVault.removeProfile(cleanId);
+    return { deleted, revocation };
   }
 
   public start(): void {
