@@ -14,7 +14,7 @@ function escapeHtml(value: string): string {
 }
 
 const ALAN_NODE_ORIGIN = 'https://mcp.alanwoodyard.com';
-const ALAN_NODE_TITLE = 'Alan Woodyard: Live Engineering MCP Node';
+const ALAN_NODE_TITLE = 'Pennant MCP: Live Engineering MCP Node';
 const ALAN_NODE_DESCRIPTION = 'Public engineering notes and tools on a live MCP node. Paste the endpoint into Claude or Cursor and call it over Streamable HTTP JSON-RPC.';
 
 export interface ShowpieceProfile {
@@ -106,7 +106,7 @@ export function renderAlanNodePage(monthlyQueries = 0): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${ALAN_NODE_TITLE}</title>
   <meta name="description" content="${ALAN_NODE_DESCRIPTION}" />
-  <meta name="author" content="Alan Woodyard" />
+  <meta name="author" content="Layline Digital" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="${ALAN_NODE_ORIGIN}/" />
   <meta property="og:title" content="${ALAN_NODE_TITLE}" />
@@ -233,7 +233,7 @@ export function renderAlanNodePage(monthlyQueries = 0): string {
       <h2>Sources</h2>
       <p>Public text can come from Substack, Ghost, WordPress, Medium, RSS, Atom, JSON Feed, podcast transcripts, Bluesky, Mastodon, Nostr, GitHub, Markdown, Obsidian, Evernote, Notion, an X archive, a LinkedIn archive, or YouTube captions. Audio and video files are not downloaded. GitHub waits 24 to 48 hours.</p>
     </section>
-    <footer>Alan Woodyard</footer>
+    <footer>Layline Digital</footer>
   </main>
   <script>
     function copyFrom(id, button) {
@@ -715,7 +715,7 @@ export function renderLlmsTxt(origin: string, tools: { name: string; description
   const profile = personal ? null : showpieceProfile(origin, handle);
   const title = profile ? profile.title : ALAN_NODE_TITLE;
   const description = profile ? profile.description : ALAN_NODE_DESCRIPTION;
-  const author = profile ? profile.publisher : 'Alan Woodyard';
+  const author = profile ? profile.publisher : 'Layline Digital';
   const lines = [
     `# ${title}`,
     `> ${description}`,

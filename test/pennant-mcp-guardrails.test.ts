@@ -279,7 +279,8 @@ async function main(): Promise<void> {
   assert.strictEqual(again.text, discovery.text);
   assert.strictEqual(edge.wakes.n, 0);
   const html = await send(edge.env, 'https://mcp.alanwoodyard.com/', { headers: { host: 'mcp.alanwoodyard.com', accept: 'text/html' } });
-  assert.ok(html.text.includes('Alan Woodyard: Live Engineering MCP Node'));
+  assert.ok(html.text.includes('Pennant MCP: Live Engineering MCP Node'));
+  assert.strictEqual(html.text.includes('Alan Woodyard'), false);
   assert.ok(html.text.includes('https://mcp.alanwoodyard.com'));
   assert.ok(html.text.includes('mcpServers'));
   assert.ok(html.text.includes('Claude and Cursor'));
