@@ -712,19 +712,50 @@ async function main(): Promise<void> {
   assert.strictEqual(proxyCalls.length, 1);
   assert.strictEqual(proxyCalls[0].url, 'https://pennant.laylinedigital.com/mcp/checkout');
   assert.strictEqual(proxyCalls[0].method, 'POST');
-  const proxyStudioBody = JSON.parse(proxyCalls[0].body) as { sku?: string; success_url?: string; cancel_url?: string };
+  const proxyStudioBody = JSON.parse(proxyCalls[0].body) as {
+    sku?: string;
+    interval?: string;
+    success_url?: string;
+    cancel_url?: string;
+  };
   assert.strictEqual(proxyStudioBody.sku, 'pennant-studio');
+  assert.strictEqual(proxyStudioBody.interval, 'year');
   assert.strictEqual(proxyStudioBody.success_url, 'https://pennant.laylinedigital.com/releases/?session_id={CHECKOUT_SESSION_ID}');
   assert.strictEqual(proxyStudioBody.cancel_url, 'https://pennant.laylinedigital.com/');
   assert.strictEqual(proxyCalls[0].body.includes('mcp-solo'), false);
+
+  const proxyMonthCalls: Array<{ url: string; body: string }> = [];
+  const buyProxyStudioMonth = await onPennantBuy({
+    request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-studio&interval=month'),
+    env: {
+      fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
+        proxyMonthCalls.push({
+          url: String(input),
+          body: String(init?.body || ''),
+        });
+        return new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_proxy_studio_month' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  });
+  assert.strictEqual(buyProxyStudioMonth.status, 303);
+  assert.strictEqual(buyProxyStudioMonth.headers.get('location'), 'https://checkout.stripe.com/c/pay/cs_proxy_studio_month');
+  assert.strictEqual(proxyMonthCalls.length, 1);
+  assert.strictEqual(proxyMonthCalls[0].url, 'https://pennant.laylinedigital.com/mcp/checkout');
+  const proxyMonthBody = JSON.parse(proxyMonthCalls[0].body) as { sku?: string; interval?: string };
+  assert.strictEqual(proxyMonthBody.sku, 'pennant-studio');
+  assert.strictEqual(proxyMonthBody.interval, 'month');
 
   const buyProxyAgency = await onPennantBuy({
     request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-agency'),
     env: {
       fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
         assert.strictEqual(String(input), 'https://pennant.laylinedigital.com/mcp/checkout');
-        const body = JSON.parse(String(init?.body || '')) as { sku?: string };
+        const body = JSON.parse(String(init?.body || '')) as { sku?: string; interval?: string };
         assert.strictEqual(body.sku, 'pennant-agency');
+        assert.strictEqual(body.interval, 'year');
         return new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_proxy_agency' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -735,20 +766,101 @@ async function main(): Promise<void> {
   assert.strictEqual(buyProxyAgency.status, 303);
   assert.strictEqual(buyProxyAgency.headers.get('location'), 'https://checkout.stripe.com/c/pay/cs_proxy_agency');
 
-  const buyProxyFailed = await onPennantBuy({
-    request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-studio', {
-      headers: { accept: 'application/json' },
-    }),
+  const fallbackCalls: Array<{ url: string; body: string }> = [];
+  const buyProxyFallback = await onPennantBuy({
+    request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-studio&interval=month'),
     env: {
-      fetchImpl: async () => new Response(JSON.stringify({ error: 'checkout_unavailable' }), {
-        status: 503,
-        headers: { 'Content-Type': 'application/json' },
-      }),
+      fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const target = String(input);
+        fallbackCalls.push({ url: target, body: String(init?.body || '') });
+        if (target === 'https://pennant.laylinedigital.com/mcp/checkout') {
+          return new Response(JSON.stringify({ error: 'checkout_unavailable' }), {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        assert.strictEqual(target, 'https://bosun-licensing-worker.aewoodyard.workers.dev/mcp/checkout');
+        return new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_worker_fallback' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
     },
   });
+  assert.strictEqual(buyProxyFallback.status, 303);
+  assert.strictEqual(buyProxyFallback.headers.get('location'), 'https://checkout.stripe.com/c/pay/cs_worker_fallback');
+  assert.strictEqual(fallbackCalls.length, 2);
+  assert.strictEqual(JSON.parse(fallbackCalls[1].body).interval, 'month');
+
+  const loggedErrors: string[] = [];
+  const originalConsoleError = console.error;
+  console.error = (...args: unknown[]) => {
+    loggedErrors.push(args.map((a) => String(a)).join(' '));
+  };
+  let buyProxyFailed: Response;
+  try {
+    buyProxyFailed = await onPennantBuy({
+      request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-studio', {
+        headers: { accept: 'application/json' },
+      }),
+      env: {
+        STRIPE_SECRET_KEY: 'sk_test_do_not_leak_secret',
+        fetchImpl: async (input: RequestInfo | URL) => {
+          if (String(input) === 'https://pennant.laylinedigital.com/mcp/checkout') {
+            return new Response('<html>502 Bad Gateway</html>', {
+              status: 502,
+              headers: { 'Content-Type': 'text/html' },
+            });
+          }
+          return new Response(JSON.stringify({ error: 'checkout_unavailable' }), {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        },
+      },
+    });
+  } finally {
+    console.error = originalConsoleError;
+  }
   assert.strictEqual(buyProxyFailed.status, 502);
-  const buyProxyFailedBody = await buyProxyFailed.json() as { error?: string };
+  const buyProxyFailedBody = await buyProxyFailed.json() as {
+    error?: string;
+    details?: { upstream_status?: number; reason?: string };
+  };
   assert.strictEqual(buyProxyFailedBody.error, 'checkout_unavailable');
+  assert.strictEqual(buyProxyFailedBody.details?.upstream_status, 503);
+  assert.strictEqual(buyProxyFailedBody.details?.reason, 'checkout_unavailable');
+  assert.ok(loggedErrors.some((line) => line.includes('"reason":"non_json_body"') && line.includes('"status":502')));
+  assert.strictEqual(loggedErrors.join('\n').includes('sk_test_do_not_leak_secret'), false);
+
+  const buyInvalidInterval = await onPennantBuy({
+    request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-studio&interval=week', {
+      headers: { accept: 'application/json' },
+    }),
+    env: {},
+  });
+  assert.strictEqual(buyInvalidInterval.status, 400);
+  assert.strictEqual(((await buyInvalidInterval.json()) as { error?: string }).error, 'unknown_interval');
+
+  const buyStudioMonthDirect = await onPennantBuy({
+    request: new Request('https://pennant.laylinedigital.com/buy?tier=pennant-studio&interval=month'),
+    env: {
+      STRIPE_SECRET_KEY: 'pennant_stripe_test_secret',
+      STRIPE_PRICE_PENNANT_STUDIO: 'price_studio_year_test',
+      STRIPE_PRICE_PENNANT_STUDIO_MONTHLY: 'price_studio_month_test',
+      fetchImpl: async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = String(init?.body || '');
+        assert.ok(body.includes('price_studio_month_test'));
+        assert.strictEqual(body.includes('price_studio_year_test'), false);
+        return new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_test_studio_month' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  });
+  assert.strictEqual(buyStudioMonthDirect.status, 303);
+  assert.strictEqual(buyStudioMonthDirect.headers.get('location'), 'https://checkout.stripe.com/c/pay/cs_test_studio_month');
 
   const stripeCalls: Array<{ url: string; body: string }> = [];
   const buyStudio = await onPennantBuy({
@@ -816,7 +928,7 @@ async function main(): Promise<void> {
   assert.strictEqual(checkoutBody.error, 'checkout_unavailable');
   assert.strictEqual((checkoutPost.headers.get('content-type') || '').includes('text/html'), false);
   const registry = JSON.parse(read('registry/com.laylinedigital.pennant-mcp/server.json')) as { version?: string; remotes?: Array<{ url?: string }> };
-  assert.strictEqual(registry.version, '0.4.0');
+  assert.strictEqual(registry.version, '0.5.0');
   assert.strictEqual(registry.remotes?.[0]?.url, 'https://mcp.laylinedigital.com/mcp');
 
   const releasePages = [
