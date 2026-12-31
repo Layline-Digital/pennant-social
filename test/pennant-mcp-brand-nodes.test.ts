@@ -186,8 +186,9 @@ async function main(): Promise<void> {
   }), live.env);
   const personalHtml = await personal.text();
   assert.strictEqual(personal.status, 200);
-  assert.ok(personalHtml.includes('Alan Woodyard: Live Engineering MCP Node'));
-  assert.strictEqual(renderShowpiece('https://mcp.alanwoodyard.com').includes('Alan Woodyard: Live Engineering MCP Node'), true);
+  assert.ok(personalHtml.includes('Pennant MCP: Live Engineering MCP Node'));
+  assert.ok(personalHtml.includes('https://mcp.alanwoodyard.com'));
+  assert.strictEqual(renderShowpiece('https://mcp.alanwoodyard.com').includes('Pennant MCP: Live Engineering MCP Node'), true);
 
   for (const row of HOSTS) {
     const htmlResponse = await handleFetch(new Request(`https://${row.host}/`, {
@@ -198,7 +199,7 @@ async function main(): Promise<void> {
     assert.ok(html.includes(row.title), row.host);
     assert.ok(html.includes(`https://${row.host}/mcp`), row.host);
     assertNoPersonal(html, `${row.host} html`);
-    assert.strictEqual(html.includes('Alan Woodyard: Live Engineering MCP Node'), false, row.host);
+    assert.strictEqual(html.includes('Pennant MCP: Live Engineering MCP Node'), false, row.host);
 
     const card = await handleFetch(new Request(`https://${row.host}/.well-known/mcp.json`, {
       headers: { host: row.host },

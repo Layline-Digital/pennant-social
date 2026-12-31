@@ -197,7 +197,7 @@ async function main(): Promise<void> {
 
   const workerPackage = JSON.parse(await readFile(join(dirname(fileURLToPath(import.meta.url)), '../package.json'), 'utf8')) as { version?: string };
   const registryServer = JSON.parse(await readFile(join(dirname(fileURLToPath(import.meta.url)), '../../../registry/com.laylinedigital.pennant-mcp/server.json'), 'utf8')) as { version?: string };
-  assert.strictEqual(workerPackage.version, '0.4.0');
+  assert.strictEqual(workerPackage.version, '0.5.0');
   assert.strictEqual(registryServer.version, workerPackage.version);
 
   const ssePost = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
