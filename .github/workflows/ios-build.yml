@@ -90,16 +90,25 @@ jobs:
           echo "[+] Verified Xcode $ACTIVE_XCODE_VER with iOS SDK $IOS_SDK_VER ($BEST_APP)"
 
       - name: Confirm iOS version clears App Store Connect gates
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
         run: |
+          set -euo pipefail
           VERSION=$(node -p "require('./apps/hoist-desktop/src-tauri/tauri.conf.json').version")
           CARGO=$(grep -E '^version = ' apps/hoist-desktop/src-tauri/Cargo.toml | head -n 1 | cut -d '"' -f 2)
           echo "CFBundleShortVersionString candidate: $VERSION"
           echo "Cargo package version: $CARGO"
-          if [ "$VERSION" != "0.4.0" ] || [ "$CARGO" != "0.4.0" ]; then
-            echo "iOS version must be 0.4.0 to clear App Store Connect 90062 and 90186."
+          if [ "$VERSION" != "0.5.0" ] || [ "$CARGO" != "0.5.0" ]; then
+            echo "iOS version must be 0.5.0 to clear App Store Connect 90062 and 90186."
             exit 1
           fi
-          node -e "const a='0.4.0'.split('.').map(Number); const b='0.3.1'.split('.').map(Number); if (a[0]<b[0]||(a[0]===b[0]&&a[1]<b[1])||(a[0]===b[0]&&a[1]===b[1]&&a[2]<=b[2])) process.exit(1);"
+          if [[ "$REF" == refs/tags/v* ]] && [ "$REF_NAME" != "v$VERSION" ]; then
+            echo "Tag ref '$REF_NAME' does not match iOS version 'v$VERSION'."
+            exit 1
+          fi
+          node -e "const a=process.argv[1].split('.').map(Number); const b='0.4.0'.split('.').map(Number); if (a[0]<b[0]||(a[0]===b[0]&&a[1]<b[1])||(a[0]===b[0]&&a[1]===b[1]&&a[2]<=b[2])) process.exit(1);" "$VERSION"
+          echo "IOS_APP_VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -314,8 +323,10 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           EVENT_NAME: ${{ github.event_name }}
           EXPECTED_BUILD_NUMBER: ${{ env.IOS_BUILD_NUMBER }}
+          EXPECTED_APP_VERSION: ${{ env.IOS_APP_VERSION }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_PATH: ${{ env.APPLE_API_KEY_PATH }}
         run: |
           set -euo pipefail
           echo "[*] Running fail-closed pre-upload checks..."
@@ -356,7 +367,7 @@ jobs:
             echo "[-] Error: Invalid IOS_BUILD_NUMBER='$EXPECTED_BUILD_NUMBER'"
             exit 1
           fi
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] && { [ "$REF_NAME" = "v0.4.0" ] || [ "$REF_NAME" = "main" ]; }; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && { [ "$REF_NAME" = "v0.5.0" ] || [ "$REF_NAME" = "main" ]; }; then
             if [ "$EXPECTED_BUILD_NUMBER" != "$RUN_NUMBER" ]; then
               echo "[-] Error: Dispatched on $REF_NAME requires CFBundleVersion=$RUN_NUMBER, got $EXPECTED_BUILD_NUMBER"
               exit 1
@@ -412,16 +423,21 @@ jobs:
           unzip -Z1 "$IPA_PATH" | grep -E '^Payload/[^/]+\.app/(.*Icon.*|Assets\.car)$' || echo "    (none found)"
           SRC_ICON_SHA256=$(shasum -a 256 "$SRC_ICON" | awk '{print $1}')
           echo "[*] SRC_ICON SHA-256: $SRC_ICON_SHA256 ($SRC_ICON)"
+          IPA_SHORT_VERSION=$(unzip -p "$IPA_PATH" "$IPA_PLIST_ENTRY" | plutil -extract CFBundleShortVersionString raw -)
+          if [ "$IPA_SHORT_VERSION" != "${EXPECTED_APP_VERSION:-0.5.0}" ]; then
+            echo "[-] Error: IPA $IPA_PLIST_ENTRY has CFBundleShortVersionString='$IPA_SHORT_VERSION', expected '${EXPECTED_APP_VERSION:-0.5.0}'"
+            exit 1
+          fi
           IPA_BUILD_VERSION=$(unzip -p "$IPA_PATH" "$IPA_PLIST_ENTRY" | plutil -extract CFBundleVersion raw -)
-          if [ "$IPA_BUILD_VERSION" != "$EXPECTED_BUILD_NUMBER" ] && [ "$IPA_BUILD_VERSION" != "0.4.0.$EXPECTED_BUILD_NUMBER" ]; then
+          if [ "$IPA_BUILD_VERSION" != "$EXPECTED_BUILD_NUMBER" ] && [ "$IPA_BUILD_VERSION" != "${EXPECTED_APP_VERSION:-0.5.0}.$EXPECTED_BUILD_NUMBER" ]; then
             echo "[-] Error: IPA $IPA_PLIST_ENTRY has CFBundleVersion='$IPA_BUILD_VERSION', expected '$EXPECTED_BUILD_NUMBER'"
             exit 1
           fi
-          echo "[+] Confirmed packaged IPA CFBundleVersion=$IPA_BUILD_VERSION ($IPA_PATH)"
+          echo "[+] Confirmed packaged IPA CFBundleShortVersionString=$IPA_SHORT_VERSION CFBundleVersion=$IPA_BUILD_VERSION ($IPA_PATH)"
 
           # 4. Verify App Store Connect credentials exist before invoking altool
-          if [ -z "$APPLE_API_KEY_ID" ] || [ -z "$APPLE_API_ISSUER" ]; then
-            echo "[-] Error: APPLE_API_KEY_ID and APPLE_API_ISSUER secrets must be set."
+          if [ -z "$APPLE_API_KEY_ID" ] || [ -z "$APPLE_API_ISSUER" ] || [ -z "${APPLE_API_KEY_PATH:-}" ] || [ ! -s "$APPLE_API_KEY_PATH" ]; then
+            echo "[-] Error: APPLE_API_KEY_ID, APPLE_API_ISSUER, and APPLE_API_KEY_PATH must be set and non-empty."
             exit 1
           fi
           echo "[+] All fail-closed pre-upload checks passed."
