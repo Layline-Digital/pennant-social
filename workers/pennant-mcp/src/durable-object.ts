@@ -26,6 +26,11 @@ import { verifyL402, verifySupporterToken } from './ed25519.ts';
 import { fetchPublic, notesFromHoistPush, runImport, runOnboardSources, type HoistPush, type ImportSourceState, type OnboardSourceInput } from './importers.ts';
 import type { BackupRow } from './reaper.ts';
 import {
+  formatCitationPlainText,
+  renderCitationCardHtml,
+  renderSkillMd,
+} from './html-showpiece.ts';
+import {
   boostCreator,
   filterByTag,
   guardrailDemoText,
@@ -191,6 +196,17 @@ function migrate(sql: SqlStorage): void {
       created_at TEXT NOT NULL,
       alerted INTEGER NOT NULL DEFAULT 0
     )`,
+    `CREATE TABLE IF NOT EXISTS capability_grants (
+      nonce TEXT PRIMARY KEY,
+      vault_id TEXT NOT NULL,
+      scope TEXT NOT NULL,
+      issuer TEXT NOT NULL,
+      issued_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked INTEGER NOT NULL DEFAULT 0,
+      target TEXT NOT NULL DEFAULT 'local',
+      created_at TEXT NOT NULL
+    )`,
     `CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN
       INSERT INTO notes_fts(rowid, title, tags, headings, teaser, body)
       VALUES (new.rowid, new.title, new.tags, new.headings, new.teaser, new.body);
@@ -269,6 +285,341 @@ function clearTeaser(note: NoteRow): string {
 
 function headingOutline(note: NoteRow): string[] {
   return note.headings.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
+}
+
+const MCP_PROTOCOL_VERSION = '2026-07-28';
+const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2026-07-28', '2025-06-18', '2025-03-26']);
+
+export const CAPABILITY_GRANT_SCOPES = ['vault:write', 'private-vault:write'] as const;
+export type CapabilityGrantScope = (typeof CAPABILITY_GRANT_SCOPES)[number];
+export const CAPABILITY_GRANT_TARGETS = ['local', 'tailnet'] as const;
+export type CapabilityGrantTarget = (typeof CAPABILITY_GRANT_TARGETS)[number];
+
+export interface CapabilityGrant {
+  scope: string;
+  vaultId: string;
+  issuer: string;
+  issuedAt: string;
+  expiresAt: string;
+  revoked: boolean;
+  nonce: string;
+  target?: string;
+  protocol?: string;
+  signature?: string;
+}
+
+export const CAPABILITY_GRANT_SCHEMA = {
+  type: 'object',
+  required: ['scope', 'vaultId', 'issuer', 'issuedAt', 'expiresAt', 'revoked', 'nonce'],
+  additionalProperties: false,
+  properties: {
+    scope: { type: 'string', enum: [...CAPABILITY_GRANT_SCOPES] },
+    vaultId: { type: 'string', minLength: 1 },
+    issuer: { type: 'string', minLength: 1 },
+    issuedAt: { type: 'string', format: 'date-time' },
+    expiresAt: { type: 'string', format: 'date-time' },
+    revoked: { type: 'boolean' },
+    nonce: { type: 'string', minLength: 1 },
+    target: { type: 'string', enum: [...CAPABILITY_GRANT_TARGETS] },
+    protocol: { type: 'string', minLength: 1 },
+    signature: { type: 'string', minLength: 1 },
+  },
+} as const;
+
+export type CapabilityGrantErrorCode =
+  | 'INVALID_GRANT_SCHEMA'
+  | 'GRANT_EXPIRED'
+  | 'GRANT_NOT_YET_VALID'
+  | 'GRANT_REVOKED'
+  | 'GRANT_OUT_OF_SCOPE'
+  | 'HOSTED_WRITE_TARGET'
+  | 'INVALID_GRANT_SIGNATURE';
+
+export class HostedWriteIsolationError extends Error {
+  readonly type = 'HostedWriteIsolationError';
+  readonly code = 'HOSTED_WRITE_ISOLATION';
+  readonly rpcCode = -32602;
+  readonly status = 403;
+  readonly requiredProtocol = 'outrigger-protocol v0.3.0';
+  readonly requiredRouter = 'harbormaster';
+  readonly containment = '-32602 path containment';
+  readonly details?: Record<string, unknown>;
+
+  constructor(details?: Record<string, unknown>, message?: string) {
+    super(
+      message ||
+        'Hosted Pennant MCP v1 is read-only for private vaults: route private-vault write calls through local/tailnet outrigger-protocol v0.3.0 + harbormaster (-32602 path containment).',
+    );
+    this.name = 'HostedWriteIsolationError';
+    this.details = details;
+  }
+
+  toRpcError(id: unknown): Record<string, unknown> {
+    return {
+      jsonrpc: '2.0',
+      id,
+      error: {
+        code: this.rpcCode,
+        message: this.message,
+        data: {
+          type: this.type,
+          code: this.code,
+          rpcCode: this.rpcCode,
+          requiredProtocol: this.requiredProtocol,
+          requiredRouter: this.requiredRouter,
+          containment: this.containment,
+          ...(this.details || {}),
+        },
+      },
+    };
+  }
+
+  toHttpBody(): Record<string, unknown> {
+    return {
+      ok: false,
+      type: this.type,
+      code: this.code,
+      rpcCode: this.rpcCode,
+      error: this.message,
+      requiredProtocol: this.requiredProtocol,
+      requiredRouter: this.requiredRouter,
+      containment: this.containment,
+      ...(this.details ? { details: this.details } : {}),
+    };
+  }
+}
+
+export class CapabilityGrantError extends Error {
+  readonly type = 'CapabilityGrantError';
+  readonly code: CapabilityGrantErrorCode;
+  readonly rpcCode = -32602;
+  readonly status = 403;
+
+  constructor(code: CapabilityGrantErrorCode, message: string) {
+    super(message);
+    this.name = 'CapabilityGrantError';
+    this.code = code;
+  }
+}
+
+const PRIVATE_VAULT_WRITE_TOOLS = new Set([
+  'write_note',
+  'create_note',
+  'update_note',
+  'delete_note',
+  'append_note',
+  'patch_note',
+  'upsert_note',
+  'vault_write',
+  'write_vault',
+  'private_write',
+  'write_file',
+  'put_note',
+  'save_note',
+  'move_note',
+  'rename_note',
+]);
+
+const PRIVATE_VAULT_WRITE_METHODS = new Set([
+  'vault/write',
+  'private_vault/write',
+  'notes/write',
+  'vault/create',
+  'vault/update',
+  'vault/delete',
+]);
+
+export function isPrivateVaultWriteArgs(args?: Record<string, unknown>): boolean {
+  if (!args || typeof args !== 'object') return false;
+  if (args.privateVault === true || args.private_vault === true) return true;
+  if (args.target === 'private-vault' || args.writeTarget === 'private-vault' || args.write_target === 'private-vault') return true;
+  if (typeof args.vaultId === 'string' && args.vaultId.trim() !== '') return true;
+  if (typeof args.vault_id === 'string' && args.vault_id.trim() !== '') return true;
+  if (typeof args.vaultPath === 'string' && args.vaultPath.trim() !== '') return true;
+  if (typeof args.vault_path === 'string' && args.vault_path.trim() !== '') return true;
+  if (args.scope === 'vault:write' || args.scope === 'private-vault:write') return true;
+  if (args.capabilityGrant !== undefined || args.grant !== undefined) return true;
+  return false;
+}
+
+export function isPrivateVaultWriteCall(toolName: string, args?: Record<string, unknown>): boolean {
+  const normalized = toolName.trim().toLowerCase();
+  if (PRIVATE_VAULT_WRITE_TOOLS.has(normalized)) return true;
+  return isPrivateVaultWriteArgs(args);
+}
+
+export function assertHostedWriteIsolation(input: {
+  method?: string;
+  toolName?: string;
+  args?: Record<string, unknown>;
+  path?: string;
+}): void {
+  if (input.path && (input.path === '/api/vault/write' || input.path === '/api/private-vault/write' || input.path === '/vault/write')) {
+    throw new HostedWriteIsolationError({ path: input.path });
+  }
+  if (input.method && PRIVATE_VAULT_WRITE_METHODS.has(input.method.trim().toLowerCase())) {
+    throw new HostedWriteIsolationError({ method: input.method });
+  }
+  if (input.toolName && isPrivateVaultWriteCall(input.toolName, input.args)) {
+    throw new HostedWriteIsolationError({ tool: input.toolName });
+  }
+}
+
+export function isHostedWriteTarget(input: { target?: string; vaultId?: string }): boolean {
+  if (input.target !== undefined) {
+    const normalizedTarget = input.target.trim().toLowerCase();
+    if (normalizedTarget !== 'local' && normalizedTarget !== 'tailnet') {
+      return true;
+    }
+  }
+  if (input.vaultId !== undefined) {
+    const normalizedVault = input.vaultId.trim().toLowerCase();
+    if (
+      normalizedVault === 'hosted' ||
+      normalizedVault === 'hosted-mcp' ||
+      normalizedVault === 'hosted-do' ||
+      normalizedVault === 'pennant-hosted' ||
+      normalizedVault.startsWith('hosted:') ||
+      normalizedVault.startsWith('do:') ||
+      normalizedVault.startsWith('https://') ||
+      normalizedVault.startsWith('http://') ||
+      normalizedVault.startsWith('pennant://')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function canonicalCapabilityGrant(grant: Omit<CapabilityGrant, 'signature'>): string {
+  return [
+    'pennant-capability-grant-v1',
+    grant.scope.trim(),
+    grant.vaultId.trim(),
+    grant.issuer.trim(),
+    grant.issuedAt.trim(),
+    grant.expiresAt.trim(),
+    grant.revoked ? '1' : '0',
+    grant.nonce.trim(),
+    (grant.target || 'local').trim().toLowerCase(),
+    (grant.protocol || 'outrigger-protocol/0.3.0').trim(),
+  ].join('\n');
+}
+
+export function signCapabilityGrant(grant: Omit<CapabilityGrant, 'signature'>, secret: string): string {
+  return crypto.createHmac('sha256', secret).update(canonicalCapabilityGrant(grant), 'utf8').digest('hex');
+}
+
+export function verifyCapabilityGrantSignature(grant: CapabilityGrant, secret: string): boolean {
+  if (typeof grant.signature !== 'string' || !/^[0-9a-fA-F]{64}$/.test(grant.signature.trim())) {
+    return false;
+  }
+  const expected = signCapabilityGrant(grant, secret);
+  const left = Buffer.from(expected, 'hex');
+  const right = Buffer.from(grant.signature.trim(), 'hex');
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+export function parseCapabilityGrant(raw: unknown): CapabilityGrant {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new CapabilityGrantError('INVALID_GRANT_SCHEMA', 'capability grant must be an object');
+  }
+  const record = raw as Record<string, unknown>;
+  const reqString = (field: string): string => {
+    const value = record[field];
+    if (typeof value !== 'string' || value.trim() === '') {
+      throw new CapabilityGrantError('INVALID_GRANT_SCHEMA', `capability grant requires non-empty ${field}`);
+    }
+    return value.trim();
+  };
+  if (typeof record.revoked !== 'boolean') {
+    throw new CapabilityGrantError('INVALID_GRANT_SCHEMA', 'capability grant requires boolean revoked flag');
+  }
+  const grant: CapabilityGrant = {
+    scope: reqString('scope'),
+    vaultId: reqString('vaultId'),
+    issuer: reqString('issuer'),
+    issuedAt: reqString('issuedAt'),
+    expiresAt: reqString('expiresAt'),
+    revoked: record.revoked,
+    nonce: reqString('nonce'),
+  };
+  if (record.target !== undefined) {
+    if (typeof record.target !== 'string' || record.target.trim() === '') {
+      throw new CapabilityGrantError('INVALID_GRANT_SCHEMA', 'capability grant target must be a non-empty string');
+    }
+    grant.target = record.target.trim();
+  }
+  if (record.protocol !== undefined) {
+    if (typeof record.protocol !== 'string' || record.protocol.trim() === '') {
+      throw new CapabilityGrantError('INVALID_GRANT_SCHEMA', 'capability grant protocol must be a non-empty string');
+    }
+    grant.protocol = record.protocol.trim();
+  }
+  if (record.signature !== undefined) {
+    if (typeof record.signature !== 'string' || record.signature.trim() === '') {
+      throw new CapabilityGrantError('INVALID_GRANT_SCHEMA', 'capability grant signature must be a non-empty string');
+    }
+    grant.signature = record.signature.trim();
+  }
+  return grant;
+}
+
+export interface VerifyCapabilityGrantOptions {
+  nowMs?: number;
+  allowedScopes?: readonly string[];
+  expectedVaultId?: string;
+  expectedIssuer?: string;
+  revokedNonces?: ReadonlySet<string>;
+  secret?: string;
+}
+
+export function verifyCapabilityGrant(raw: unknown, options: VerifyCapabilityGrantOptions = {}): CapabilityGrant {
+  const grant = parseCapabilityGrant(raw);
+  if (isHostedWriteTarget({ target: grant.target, vaultId: grant.vaultId })) {
+    throw new CapabilityGrantError(
+      'HOSTED_WRITE_TARGET',
+      'capability grant cannot target hosted Pennant MCP; bind private-write handoffs to local/tailnet outrigger-protocol v0.3.0 + harbormaster (-32602 path containment)',
+    );
+  }
+  if (grant.revoked || options.revokedNonces?.has(grant.nonce)) {
+    throw new CapabilityGrantError('GRANT_REVOKED', 'capability grant has been revoked');
+  }
+  const issuedMs = Date.parse(grant.issuedAt);
+  const expiresMs = Date.parse(grant.expiresAt);
+  if (Number.isNaN(issuedMs) || Number.isNaN(expiresMs) || expiresMs <= issuedMs) {
+    throw new CapabilityGrantError('INVALID_GRANT_SCHEMA', 'capability grant timestamps are invalid');
+  }
+  const nowMs = options.nowMs ?? Date.now();
+  if (nowMs > expiresMs) {
+    throw new CapabilityGrantError('GRANT_EXPIRED', 'capability grant has expired');
+  }
+  if (nowMs < issuedMs) {
+    throw new CapabilityGrantError('GRANT_NOT_YET_VALID', 'capability grant is not yet valid');
+  }
+  const allowedScopes = options.allowedScopes ?? CAPABILITY_GRANT_SCOPES;
+  if (!allowedScopes.includes(grant.scope)) {
+    throw new CapabilityGrantError('GRANT_OUT_OF_SCOPE', `capability grant scope "${grant.scope}" is out of scope`);
+  }
+  if (options.expectedVaultId && grant.vaultId !== options.expectedVaultId) {
+    throw new CapabilityGrantError('GRANT_OUT_OF_SCOPE', 'capability grant vaultId does not match expected vault');
+  }
+  if (options.expectedIssuer && grant.issuer !== options.expectedIssuer) {
+    throw new CapabilityGrantError('GRANT_OUT_OF_SCOPE', 'capability grant issuer does not match expected issuer');
+  }
+  if (options.secret && !verifyCapabilityGrantSignature(grant, options.secret)) {
+    throw new CapabilityGrantError('INVALID_GRANT_SIGNATURE', 'capability grant signature verification failed');
+  }
+  return grant;
+}
+
+function publicOrigin(request: Request, handle: string): string {
+  const host = (request.headers.get('host') || '').split(',')[0].trim().toLowerCase();
+  if (host && /^[a-z0-9.-]+(?::\d+)?$/.test(host) && host !== 'tenant.internal') {
+    return `https://${host}`;
+  }
+  if (handle === 'alanwoodyard') return 'https://mcp.alanwoodyard.com';
+  return `https://${handle || 'pennant'}.pennant.laylinedigital.com`;
 }
 
 function supporterMaterial(args?: Record<string, unknown>): string {
@@ -390,6 +741,42 @@ export class TenantNodeDO {
 
   writesToday(): number {
     return this.counter(`writes:${utcDay(this.now())}`);
+  }
+
+  verifyHandoffGrant(
+    rawGrant: unknown,
+    options: Omit<VerifyCapabilityGrantOptions, 'nowMs' | 'revokedNonces'> = {},
+  ): CapabilityGrant {
+    const grant = verifyCapabilityGrant(rawGrant, {
+      ...options,
+      nowMs: this.now(),
+    });
+    const rows = rowsOf(
+      this.sql(),
+      'SELECT revoked FROM capability_grants WHERE nonce = ? LIMIT 20',
+      grant.nonce,
+    );
+    if (rows.length > 0 && Number(rows[0].revoked) === 1) {
+      throw new CapabilityGrantError('GRANT_REVOKED', 'capability grant has been revoked');
+    }
+    return grant;
+  }
+
+  revokeHandoffGrant(grant: CapabilityGrant): void {
+    const nowIso = new Date(this.now()).toISOString();
+    this.sql().exec('DELETE FROM capability_grants WHERE nonce = ?', grant.nonce);
+    this.sql().exec(
+      `INSERT INTO capability_grants (nonce, vault_id, scope, issuer, issued_at, expires_at, revoked, target, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      grant.nonce,
+      grant.vaultId,
+      grant.scope,
+      grant.issuer,
+      grant.issuedAt,
+      grant.expiresAt,
+      grant.target || 'local',
+      nowIso,
+    );
   }
 
   writeNote(input: {
@@ -606,6 +993,9 @@ export class TenantNodeDO {
         }
         return Response.json({ ok: true, handle, notes: this.listInbox() });
       }
+      if (request.method === 'POST' && (url.pathname === '/api/vault/write' || url.pathname === '/api/private-vault/write' || url.pathname === '/vault/write')) {
+        throw new HostedWriteIsolationError({ path: url.pathname });
+      }
       if (request.method === 'POST' && (url.pathname === '/api/ingest' || url.pathname === '/ingest')) {
         const presented = bearer(request.headers.get('authorization'));
         if (!timingToken(presented, this.env.INGEST_BEARER)) {
@@ -619,7 +1009,22 @@ export class TenantNodeDO {
           content?: string;
           title?: string;
           tags?: string;
+          vaultId?: string;
+          vault_id?: string;
+          vaultPath?: string;
+          vault_path?: string;
+          privateVault?: boolean;
+          private_vault?: boolean;
+          target?: string;
+          writeTarget?: string;
+          write_target?: string;
+          scope?: string;
+          capabilityGrant?: unknown;
+          grant?: unknown;
         };
+        if (isPrivateVaultWriteArgs(push as Record<string, unknown>)) {
+          throw new HostedWriteIsolationError({ path: url.pathname });
+        }
         if (push.plan === 'mcp-network' || push.plan === 'mcp-solo') this.setPlan(push.plan);
         const nowIso = new Date(this.now()).toISOString();
         if (push.source === 'pennant-hoist' || Array.isArray(push.notes)) {
@@ -679,15 +1084,29 @@ export class TenantNodeDO {
         });
       }
       if (request.method === 'POST' && (url.pathname === '/' || url.pathname === '/mcp' || url.pathname === '/mcp/')) {
+        const headerVersion = (request.headers.get('mcp-protocol-version') || '').trim();
+        if (headerVersion && !SUPPORTED_PROTOCOL_VERSIONS.has(headerVersion)) {
+          return Response.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Unsupported MCP-Protocol-Version' } }, { status: 400 });
+        }
         const payload = await request.json();
         const result = await this.rpc(payload, request, handle || 'tenant');
-        const headers = new Headers({ 'content-type': 'application/json; charset=utf-8' });
+        const headers = new Headers({
+          'content-type': 'application/json; charset=utf-8',
+          'mcp-protocol-version': result.protocolVersion || headerVersion || MCP_PROTOCOL_VERSION,
+        });
+        if (result.sessionId) headers.set('mcp-session-id', result.sessionId);
         if (result.authenticate) headers.set('WWW-Authenticate', result.authenticate);
         if (result.empty) return new Response(null, { status: result.status, headers });
         return new Response(JSON.stringify(result.body), { status: result.status, headers });
       }
       return Response.json({ ok: false, error: 'not found' }, { status: 404 });
     } catch (error) {
+      if (error instanceof HostedWriteIsolationError) {
+        return Response.json(error.toHttpBody(), { status: error.status });
+      }
+      if (error instanceof CapabilityGrantError) {
+        return Response.json({ ok: false, type: error.type, code: error.code, rpcCode: error.rpcCode, error: error.message }, { status: error.status });
+      }
       if (error instanceof GuardrailError) {
         const body: Record<string, unknown> = { ok: false, error: error.message, code: error.code };
         if (error.details !== undefined) body.sources = error.details;
@@ -698,7 +1117,7 @@ export class TenantNodeDO {
     }
   }
 
-  private async rpc(payload: unknown, request: Request, handle: string): Promise<{ status: number; body: unknown; authenticate?: string; empty?: boolean }> {
+  private async rpc(payload: unknown, request: Request, handle: string): Promise<{ status: number; body: unknown; authenticate?: string; empty?: boolean; protocolVersion?: string; sessionId?: string }> {
     if (Array.isArray(payload)) {
       const results = [];
       for (const item of payload.slice(0, 20)) results.push((await this.rpc(item, request, handle)).body);
@@ -713,14 +1132,21 @@ export class TenantNodeDO {
       return { status: 400, body: { jsonrpc: '2.0', id, error: { code: -32600, message: 'Invalid Request' } } };
     }
     if (message.method.startsWith('notifications/')) return { status: 202, body: null, empty: true };
+    if (PRIVATE_VAULT_WRITE_METHODS.has(message.method.trim().toLowerCase())) {
+      return { status: 200, body: new HostedWriteIsolationError({ method: message.method }).toRpcError(id) };
+    }
     if (message.method === 'initialize') {
+      const requested = typeof message.params?.protocolVersion === 'string' ? message.params.protocolVersion.trim() : '';
+      const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.has(requested) ? requested : MCP_PROTOCOL_VERSION;
       return {
         status: 200,
+        protocolVersion,
+        sessionId: crypto.randomUUID(),
         body: {
           jsonrpc: '2.0',
           id,
           result: {
-            protocolVersion: '2025-06-18',
+            protocolVersion,
             capabilities: { tools: { listChanged: false }, resources: {} },
             serverInfo: { name: 'pennant-mcp', version: '0.4.0', vendor: 'Layline Digital' },
           },
@@ -731,15 +1157,79 @@ export class TenantNodeDO {
       return { status: 200, body: { jsonrpc: '2.0', id, result: { tools: toolsForHandle(handle) } } };
     }
     if (message.method === 'resources/list') {
-      const resources = this.listCards().map((card) => ({
-        uri: `pennant://${handle}/notes/${card.id}`,
-        name: card.title,
-        mimeType: 'text/markdown',
-      }));
+      const resources = [
+        {
+          uri: `pennant://${handle}/SKILL.md`,
+          name: 'SKILL.md',
+          description: 'Progressive-disclosure skill pack metadata and instructions.',
+          mimeType: 'text/markdown',
+        },
+        {
+          uri: `ui://pennant/${handle}/citation-card`,
+          name: 'Citation Card',
+          description: 'Static SEP-1865 citation card with plain-text fallback.',
+          mimeType: 'text/html;profile=mcp-app',
+        },
+        ...this.listCards().map((card) => ({
+          uri: `pennant://${handle}/notes/${card.id}`,
+          name: card.title,
+          mimeType: 'text/markdown',
+        })),
+      ];
       return { status: 200, body: { jsonrpc: '2.0', id, result: { resources } } };
     }
     if (message.method === 'resources/read') {
       const uri = String(message.params?.uri || '');
+      const origin = publicOrigin(request, handle);
+      if (uri === `pennant://${handle}/SKILL.md` || uri === 'pennant://SKILL.md' || uri.endsWith('/SKILL.md')) {
+        return {
+          status: 200,
+          body: {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              contents: [
+                {
+                  uri,
+                  mimeType: 'text/markdown',
+                  text: renderSkillMd(origin, handle),
+                },
+              ],
+            },
+          },
+        };
+      }
+      if (uri === `ui://pennant/${handle}/citation-card` || uri === 'ui://pennant/citation-card') {
+        const fallback = formatCitationPlainText({
+          title: 'Pennant MCP Citation',
+          source: `pennant://${handle}/notes`,
+          offset: 'line 1',
+          sha256: '0000000000000000000000000000000000000000000000000000000000000000',
+          excerpt: 'Select a note or search result to inspect its cited excerpt, source path, offset, and SHA-256 hash.',
+          url: `${origin}/mcp`,
+        });
+        return {
+          status: 200,
+          body: {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              contents: [
+                {
+                  uri,
+                  mimeType: 'text/html;profile=mcp-app',
+                  text: renderCitationCardHtml(origin, handle),
+                },
+                {
+                  uri: `${uri}#fallback`,
+                  mimeType: 'text/plain',
+                  text: fallback,
+                },
+              ],
+            },
+          },
+        };
+      }
       const noteId = uri.split('/').pop() || '';
       return this.readResult(id, handle, noteId, request);
     }
@@ -747,6 +1237,9 @@ export class TenantNodeDO {
       const params = message.params || {};
       const name = String(params.name || '');
       const args = (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>;
+      if (isPrivateVaultWriteCall(name, args)) {
+        return { status: 200, body: new HostedWriteIsolationError({ tool: name }).toRpcError(id) };
+      }
       if (name === 'read_note') return this.readResult(id, handle, String(args.id || ''), request, args);
       const called = await this.callTool(name, args, handle, request);
       if (called.authenticate) {

@@ -29,7 +29,16 @@ import {
   sha256Hex,
   utcMonth,
 } from '../workers/pennant-mcp/src/guardrails.ts';
-import { TenantNodeDO, createSqlStorage } from '../workers/pennant-mcp/src/durable-object.ts';
+import {
+  CAPABILITY_GRANT_SCHEMA,
+  CapabilityGrantError,
+  HostedWriteIsolationError,
+  TenantNodeDO,
+  createSqlStorage,
+  signCapabilityGrant,
+  verifyCapabilityGrant,
+  type CapabilityGrant,
+} from '../workers/pennant-mcp/src/durable-object.ts';
 import {
   fetchPublic,
   fetchYoutubeCaptions,
@@ -57,7 +66,7 @@ import {
 } from '../workers/pennant-mcp/src/ed25519.ts';
 import { dripKeyFor, handleFetch, handleScheduled, signUnsubscribe, type EdgeCache, type EdgeKv, type McpEnv } from '../workers/pennant-mcp/src/index.ts';
 import { LIST_IDS, listDripKey, listSubscriberKey, signListUnsubscribe } from '../workers/pennant-mcp/src/lists.ts';
-import { formatMonthlyUsageCard, renderShowpiece } from '../workers/pennant-mcp/src/html-showpiece.ts';
+import { formatMonthlyUsageCard, formatCitationPlainText, renderCitationCardHtml, renderShowpiece, renderSkillMd } from '../workers/pennant-mcp/src/html-showpiece.ts';
 import { buildSqliteBackup } from '../workers/pennant-mcp/src/reaper.ts';
 
 const NOW = Date.parse('2026-12-13T15:00:00.000Z');
@@ -851,6 +860,268 @@ async function main(): Promise<void> {
     body: JSON.stringify({ url: 'http://127.0.0.1/secret' }),
   }), edgeEnv as never);
   assert.strictEqual(ssrfIngest.status, 400);
+
+  // MCP 2026-07-28 Streamable HTTP, progressive-disclosure SKILL.md, and SEP-1865 ui:// citation card
+  const mcpCard = JSON.parse(discovery.text) as {
+    protocolVersion?: string;
+    skills?: Array<{ name: string; path: string; uri: string; disclosure: string }>;
+    extensions?: Record<string, { version?: string; resourceUri?: string }>;
+  };
+  assert.strictEqual(mcpCard.protocolVersion, '2026-07-28');
+  assert.strictEqual(mcpCard.skills?.[0]?.path, '/SKILL.md');
+  assert.strictEqual(mcpCard.skills?.[0]?.disclosure, 'progressive');
+  assert.strictEqual(mcpCard.extensions?.['io.modelcontextprotocol/ui']?.version, 'sep-1865');
+  assert.strictEqual(mcpCard.extensions?.['io.modelcontextprotocol/ui']?.resourceUri, 'ui://pennant/alanwoodyard/citation-card');
+
+  const skillRes = await send(edge.env, 'https://mcp.alanwoodyard.com/SKILL.md', { headers: { host: 'mcp.alanwoodyard.com' } });
+  assert.strictEqual(skillRes.status, 200);
+  assert.ok(skillRes.headers.get('content-type')?.includes('text/markdown'));
+  assert.ok(skillRes.text.includes('protocol: 2026-07-28'));
+  assert.ok(skillRes.text.includes('disclosure: progressive'));
+  assert.ok(skillRes.text.includes('ui://pennant/alanwoodyard/citation-card'));
+
+  const deleteRes = await send(edge.env, 'https://mcp.alanwoodyard.com/mcp', {
+    method: 'DELETE',
+    headers: { host: 'mcp.alanwoodyard.com', 'mcp-session-id': 'test-session' },
+  });
+  assert.strictEqual(deleteRes.status, 204);
+  assert.strictEqual(deleteRes.headers.get('mcp-protocol-version'), '2026-07-28');
+
+  const sseGetRes = await send(edge.env, 'https://mcp.alanwoodyard.com/mcp', {
+    method: 'GET',
+    headers: { host: 'mcp.alanwoodyard.com', accept: 'text/event-stream' },
+  });
+  assert.strictEqual(sseGetRes.status, 405);
+  assert.ok(sseGetRes.headers.get('allow')?.includes('POST'));
+
+  const badVersionRes = await send(edge.env, 'https://mcp.alanwoodyard.com/mcp', {
+    method: 'POST',
+    headers: {
+      host: 'mcp.alanwoodyard.com',
+      'content-type': 'application/json',
+      'mcp-protocol-version': '1999-01-01',
+      'cf-connecting-ip': '203.0.113.45',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  });
+  assert.strictEqual(badVersionRes.status, 400);
+
+  const citationHtml = renderCitationCardHtml('https://mcp.alanwoodyard.com', 'alanwoodyard');
+  const citationPlain = formatCitationPlainText({
+    title: 'One task, one worktree',
+    source: 'pennant://alanwoodyard/notes/workflow-worktree',
+    offset: 'line 1',
+    sha256: sha256Hex('worktree'),
+    excerpt: 'Keep the change in one worktree and one branch.',
+    url: 'https://mcp.alanwoodyard.com/mcp',
+  });
+  const BANNED_BUZZWORDS = ['sovereign', 'orchestrator', 'paradigm', 'delve', 'crucial', 'seamless', 'robust', 'unleash', 'industrial-grade', 'elite', 'meridian'];
+  const EXCLUDED_DOMAINS = ['alanwoodyard.photo', 'seewhatsticks.store'];
+  assert.ok(citationHtml.includes('node.textContent = String(value || \'\')'));
+  assert.strictEqual(/\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b/.test(citationHtml), false);
+  assert.ok(citationHtml.includes('id="cit-fallback"'));
+  const citationVisibleText = citationHtml
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ');
+  for (const sample of [citationVisibleText, citationPlain, skillRes.text, renderSkillMd('https://mcp.laylinedigital.com', 'layline')]) {
+    assert.strictEqual(sample.includes('\u2014'), false);
+    assert.strictEqual(sample.includes('&mdash;'), false);
+    assert.strictEqual(/\([^)]*\)\s*\([^)]*\)/.test(sample), false);
+    assert.strictEqual(/\([^)]*\(/.test(sample), false);
+    const lower = sample.toLowerCase();
+    for (const word of BANNED_BUZZWORDS) assert.strictEqual(lower.includes(word), false, word);
+    for (const domain of EXCLUDED_DOMAINS) assert.strictEqual(lower.includes(domain), false, domain);
+  }
+  assert.strictEqual(citationHtml.includes('\u2014'), false);
+  assert.strictEqual(citationHtml.includes('&mdash;'), false);
+  for (const word of BANNED_BUZZWORDS) assert.strictEqual(citationHtml.toLowerCase().includes(word), false, word);
+  for (const domain of EXCLUDED_DOMAINS) assert.strictEqual(citationHtml.toLowerCase().includes(domain), false, domain);
+
+  // V1 write isolation + scoped, revocable capability grants for local/tailnet handoffs.
+  const isolationDb = new DatabaseSync(':memory:');
+  const isolationNode = new TenantNodeDO({
+    blockConcurrencyWhile: async (fn) => fn(),
+    storage: { sql: createSqlStorage(isolationDb), deleteAll: async () => undefined },
+  }, { now: () => NOW, INGEST_BEARER: 'ingest-test-token' });
+  await isolationNode.fetch(new Request('https://tenant.internal/internal/usage', { headers: { 'x-pennant-handle': 'ada' } }));
+  isolationNode.writeNote({
+    id: 'baseline-note',
+    title: 'Baseline',
+    body: 'Baseline public note',
+    tags: 'public',
+    visibility: 'public',
+    source: 'test',
+    updatedAt: '2026-12-13T00:00:00.000Z',
+  });
+  const snapshotCounts = () => ({
+    notes: Number(isolationDb.prepare('SELECT COUNT(*) AS n FROM notes').get()?.n || 0),
+    inbox: Number(isolationDb.prepare('SELECT COUNT(*) AS n FROM inbox_notes').get()?.n || 0),
+    grants: Number(isolationDb.prepare('SELECT COUNT(*) AS n FROM capability_grants').get()?.n || 0),
+    counters: Number(isolationDb.prepare('SELECT COUNT(*) AS n FROM rate_counters').get()?.n || 0),
+  });
+  const beforeIsolation = snapshotCounts();
+
+  const writeToolResp = await isolationNode.fetch(new Request('https://tenant.internal/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-pennant-handle': 'ada' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'write-1',
+      method: 'tools/call',
+      params: { name: 'write_note', arguments: { id: 'vault-secret', body: 'should not write' } },
+    }),
+  }));
+  const writeToolJson = await writeToolResp.json() as { error?: { code?: number; message?: string; data?: Record<string, unknown> } };
+  assert.strictEqual(writeToolResp.status, 200);
+  assert.strictEqual(writeToolJson.error?.code, -32602);
+  assert.strictEqual(writeToolJson.error?.data?.type, 'HostedWriteIsolationError');
+  assert.strictEqual(writeToolJson.error?.data?.code, 'HOSTED_WRITE_ISOLATION');
+  assert.ok(String(writeToolJson.error?.message || '').includes('outrigger-protocol v0.3.0'));
+  assert.ok(String(writeToolJson.error?.message || '').includes('harbormaster'));
+  assert.ok(String(writeToolJson.error?.message || '').includes('-32602 path containment'));
+
+  const writeMethodResp = await isolationNode.fetch(new Request('https://tenant.internal/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-pennant-handle': 'ada' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'write-2',
+      method: 'vault/write',
+      params: { vaultId: 'local-vault', path: 'note.md', content: 'blocked' },
+    }),
+  }));
+  const writeMethodJson = await writeMethodResp.json() as { error?: { code?: number; data?: Record<string, unknown> } };
+  assert.strictEqual(writeMethodJson.error?.code, -32602);
+  assert.strictEqual(writeMethodJson.error?.data?.type, 'HostedWriteIsolationError');
+
+  const ingestVaultResp = await isolationNode.fetch(new Request('https://tenant.internal/api/ingest', {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ingest-test-token',
+      'content-type': 'application/json',
+      'x-pennant-handle': 'ada',
+    },
+    body: JSON.stringify({
+      source: 'pennant-hoist',
+      privateVault: true,
+      vaultId: 'vault-local-1',
+      notes: [{ id: 'private-1', title: 'Private', body: 'Should not land', visibility: 'public' }],
+    }),
+  }));
+  assert.strictEqual(ingestVaultResp.status, 403);
+  const ingestVaultJson = await ingestVaultResp.json() as { type?: string; code?: string; rpcCode?: number; error?: string };
+  assert.strictEqual(ingestVaultJson.type, 'HostedWriteIsolationError');
+  assert.strictEqual(ingestVaultJson.code, 'HOSTED_WRITE_ISOLATION');
+  assert.strictEqual(ingestVaultJson.rpcCode, -32602);
+
+  const edgeIsolation = harness();
+  const edgeVaultWrite = await send(edgeIsolation.env, 'https://ada.pennant.laylinedigital.com/api/vault/write', {
+    method: 'POST',
+    headers: { host: 'ada.pennant.laylinedigital.com', 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.55' },
+    body: JSON.stringify({ vaultId: 'local-vault', path: 'secret.md', body: 'blocked' }),
+  });
+  assert.strictEqual(edgeVaultWrite.status, 403);
+  assert.strictEqual(edgeVaultWrite.json?.type, 'HostedWriteIsolationError');
+  assert.strictEqual(edgeVaultWrite.json?.rpcCode, -32602);
+  assert.strictEqual(edgeIsolation.wakes.n, 0);
+
+  assert.deepStrictEqual(CAPABILITY_GRANT_SCHEMA.required, ['scope', 'vaultId', 'issuer', 'issuedAt', 'expiresAt', 'revoked', 'nonce']);
+  const grantSecret = 'handoff-grant-secret';
+  const baseGrant: Omit<CapabilityGrant, 'signature'> = {
+    scope: 'vault:write',
+    vaultId: 'vault-alan-local',
+    issuer: 'harbormaster',
+    issuedAt: new Date(NOW - 60_000).toISOString(),
+    expiresAt: new Date(NOW + 300_000).toISOString(),
+    revoked: false,
+    nonce: 'nonce-valid-001',
+    target: 'tailnet',
+    protocol: 'outrigger-protocol/0.3.0',
+  };
+  const signedGrant: CapabilityGrant = {
+    ...baseGrant,
+    signature: signCapabilityGrant(baseGrant, grantSecret),
+  };
+  const verified = isolationNode.verifyHandoffGrant(signedGrant, {
+    expectedVaultId: 'vault-alan-local',
+    expectedIssuer: 'harbormaster',
+    secret: grantSecret,
+  });
+  assert.strictEqual(verified.nonce, 'nonce-valid-001');
+  assert.strictEqual(verified.target, 'tailnet');
+
+  // Expired grant rejected cleanly
+  assert.throws(
+    () => isolationNode.verifyHandoffGrant({
+      ...baseGrant,
+      nonce: 'nonce-expired-001',
+      expiresAt: new Date(NOW - 1000).toISOString(),
+    }),
+    (err: unknown) => err instanceof CapabilityGrantError && err.code === 'GRANT_EXPIRED' && err.rpcCode === -32602,
+  );
+
+  // Revoked flag rejected cleanly
+  assert.throws(
+    () => isolationNode.verifyHandoffGrant({
+      ...baseGrant,
+      nonce: 'nonce-revoked-flag-001',
+      revoked: true,
+    }),
+    (err: unknown) => err instanceof CapabilityGrantError && err.code === 'GRANT_REVOKED' && err.rpcCode === -32602,
+  );
+
+  // Revoked nonce set rejected cleanly
+  assert.throws(
+    () => verifyCapabilityGrant({ ...baseGrant, nonce: 'nonce-revoked-set-001' }, {
+      nowMs: NOW,
+      revokedNonces: new Set(['nonce-revoked-set-001']),
+    }),
+    (err: unknown) => err instanceof CapabilityGrantError && err.code === 'GRANT_REVOKED' && err.rpcCode === -32602,
+  );
+
+  // Out-of-scope grant rejected cleanly
+  assert.throws(
+    () => isolationNode.verifyHandoffGrant({
+      ...baseGrant,
+      nonce: 'nonce-out-of-scope-001',
+      scope: 'vault:admin',
+    }),
+    (err: unknown) => err instanceof CapabilityGrantError && err.code === 'GRANT_OUT_OF_SCOPE' && err.rpcCode === -32602,
+  );
+  assert.throws(
+    () => isolationNode.verifyHandoffGrant(
+      { ...baseGrant, nonce: 'nonce-wrong-vault-001', vaultId: 'vault-other' },
+      { expectedVaultId: 'vault-alan-local' },
+    ),
+    (err: unknown) => err instanceof CapabilityGrantError && err.code === 'GRANT_OUT_OF_SCOPE' && err.rpcCode === -32602,
+  );
+
+  // Hosted-write-target grant rejected cleanly
+  for (const hostedGrant of [
+    { ...baseGrant, nonce: 'nonce-hosted-target-001', target: 'hosted' },
+    { ...baseGrant, nonce: 'nonce-hosted-mcp-001', target: 'hosted-mcp' },
+    { ...baseGrant, nonce: 'nonce-hosted-vault-001', vaultId: 'https://mcp.alanwoodyard.com' },
+    { ...baseGrant, nonce: 'nonce-hosted-prefix-001', vaultId: 'hosted:alanwoodyard' },
+  ]) {
+    assert.throws(
+      () => isolationNode.verifyHandoffGrant(hostedGrant),
+      (err: unknown) => err instanceof CapabilityGrantError && err.code === 'HOSTED_WRITE_TARGET' && err.rpcCode === -32602,
+    );
+  }
+
+  // Invalid signature rejected cleanly
+  assert.throws(
+    () => isolationNode.verifyHandoffGrant(
+      { ...signedGrant, signature: '0'.repeat(64) },
+      { secret: grantSecret },
+    ),
+    (err: unknown) => err instanceof CapabilityGrantError && err.code === 'INVALID_GRANT_SIGNATURE' && err.rpcCode === -32602,
+  );
+
+  // Confirm none of the rejected write isolation calls or rejected grants mutated DO/SQLite state
+  assert.deepStrictEqual(snapshotCounts(), beforeIsolation);
+  assert.strictEqual(new HostedWriteIsolationError().rpcCode, -32602);
 
   console.log('[+] Pennant MCP guardrails passed');
 }

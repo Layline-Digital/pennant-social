@@ -697,17 +697,256 @@ export function renderShowpiece(origin: string, handle = '', monthlyQueries = 0)
 
 export function renderMcpJson(origin: string, handle = ''): string {
   const profile = handle ? BRAND_SHOWPIECE[handle] : undefined;
+  const serverKey = profile ? profile.serverKey : (/^[a-z0-9-]{1,63}$/.test(handle) ? handle : 'pennant');
   return JSON.stringify({
     $schema: 'https://registry.modelcontextprotocol.io/schemas/server-card.json',
     name: profile ? `com.laylinedigital/${profile.serverKey}` : 'com.laylinedigital/pennant',
     title: profile ? profile.title : 'Pennant MCP',
     description: profile ? profile.description : 'Public notes for this tenant, served by Layline Digital.',
     version: '0.4.0',
+    protocolVersion: '2026-07-28',
     transport: { type: 'streamable-http', url: `${origin}/mcp` },
     remotes: [{ type: 'streamable-http', url: `${origin}/mcp` }],
     capabilities: { tools: true, resources: true },
+    extensions: {
+      'io.modelcontextprotocol/ui': {
+        version: 'sep-1865',
+        resourceUri: `ui://pennant/${serverKey}/citation-card`,
+      },
+    },
+    skills: [
+      {
+        name: 'pennant-mcp',
+        path: '/SKILL.md',
+        uri: `pennant://${serverKey}/SKILL.md`,
+        disclosure: 'progressive',
+        levels: ['metadata', 'instructions', 'references'],
+      },
+    ],
     registry: 'registry.modelcontextprotocol.io',
   }, null, 2);
+}
+
+export interface CitationCardData {
+  title: string;
+  source: string;
+  offset: string;
+  sha256: string;
+  excerpt: string;
+  url?: string;
+}
+
+export function formatCitationPlainText(citation: CitationCardData): string {
+  const lines = [
+    `Title: ${citation.title}`,
+    `Source: ${citation.source}`,
+    `Offset: ${citation.offset}`,
+    `SHA-256: ${citation.sha256}`,
+    `Excerpt: ${citation.excerpt}`,
+  ];
+  if (citation.url) lines.push(`URL: ${citation.url}`);
+  return lines.join('\n');
+}
+
+export function renderCitationCardHtml(origin = '', handle = ''): string {
+  const profile = showpieceProfile(origin, handle);
+  const publisher = escapeHtml(profile ? profile.publisher : 'Layline Digital');
+  const serverKey = profile ? profile.serverKey : (/^[a-z0-9-]{1,63}$/.test(handle) ? handle : 'pennant');
+  const defaultCitation: CitationCardData = {
+    title: profile ? profile.title : ALAN_NODE_TITLE,
+    source: `pennant://${serverKey}/notes`,
+    offset: 'line 1',
+    sha256: '0000000000000000000000000000000000000000000000000000000000000000',
+    excerpt: 'Select a note or search result to inspect its cited excerpt, source path, offset, and SHA-256 hash.',
+    url: origin ? `${origin}/mcp` : undefined,
+  };
+  const fallbackText = escapeHtml(formatCitationPlainText(defaultCitation));
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
+  <title>Pennant MCP Citation Card</title>
+  <style>
+    :root {
+      --ground: #080B0E;
+      --paper: #F5F3EC;
+      --slate: #304C64;
+      --teal: #26788E;
+      --rust: #E2480C;
+      --sans: "Inter Variable", "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--ground);
+      color: var(--paper);
+      font-family: var(--sans);
+      line-height: 1.5;
+    }
+    .card {
+      max-width: 680px;
+      border: 1px solid var(--slate);
+      border-left: 6px solid var(--rust);
+      border-radius: 6px;
+      padding: 16px 18px;
+      background: var(--ground);
+    }
+    .kicker {
+      margin: 0 0 6px;
+      color: var(--teal);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 18px;
+      font-weight: 600;
+    }
+    .meta {
+      display: grid;
+      gap: 6px;
+      margin: 0 0 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .meta-row strong { color: var(--teal); }
+    blockquote {
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border-left: 3px solid var(--teal);
+      background: #0d1217;
+      font-size: 14px;
+      white-space: pre-wrap;
+    }
+    .fallback {
+      margin: 12px 0 0;
+      padding: 10px 12px;
+      border: 1px solid var(--slate);
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 12px;
+      white-space: pre-wrap;
+      overflow-x: auto;
+    }
+    a { color: var(--teal); }
+  </style>
+</head>
+<body>
+  <article class="card" aria-label="Citation Card">
+    <p class="kicker">SEP-1865 Citation Card</p>
+    <h1 id="cit-title">${escapeHtml(defaultCitation.title)}</h1>
+    <div class="meta">
+      <div class="meta-row"><strong>Source:</strong> <span id="cit-source">${escapeHtml(defaultCitation.source)}</span></div>
+      <div class="meta-row"><strong>Offset:</strong> <span id="cit-offset">${escapeHtml(defaultCitation.offset)}</span></div>
+      <div class="meta-row"><strong>SHA-256:</strong> <span id="cit-sha256">${escapeHtml(defaultCitation.sha256)}</span></div>
+      <div class="meta-row"><strong>Link:</strong> <a id="cit-url" href="${escapeHtml(defaultCitation.url || '#')}">${escapeHtml(defaultCitation.url || 'none')}</a></div>
+    </div>
+    <blockquote id="cit-excerpt">${escapeHtml(defaultCitation.excerpt)}</blockquote>
+    <details>
+      <summary>Plain-text fallback</summary>
+      <pre class="fallback" id="cit-fallback">${fallbackText}</pre>
+    </details>
+    <p class="kicker">${publisher}</p>
+  </article>
+  <script>
+    (function () {
+      function byId(id) { return document.getElementById(id); }
+      function setText(id, value) {
+        var node = byId(id);
+        if (node) node.textContent = String(value || '');
+      }
+      function safeUrl(value) {
+        var text = String(value || '').trim();
+        return /^https?:\\/\\//i.test(text) ? text : '#';
+      }
+      function applyCitation(data) {
+        if (!data || typeof data !== 'object') return;
+        var title = String(data.title || 'Untitled note');
+        var source = String(data.source || 'pennant://notes');
+        var offset = String(data.offset || 'line 1');
+        var sha256 = String(data.sha256 || '');
+        var excerpt = String(data.excerpt || data.teaser || '');
+        var url = data.url ? safeUrl(data.url) : '';
+        setText('cit-title', title);
+        setText('cit-source', source);
+        setText('cit-offset', offset);
+        setText('cit-sha256', sha256);
+        setText('cit-excerpt', excerpt);
+        var link = byId('cit-url');
+        if (link) {
+          link.href = url || '#';
+          link.textContent = url || 'none';
+        }
+        var lines = [
+          'Title: ' + title,
+          'Source: ' + source,
+          'Offset: ' + offset,
+          'SHA-256: ' + sha256,
+          'Excerpt: ' + excerpt
+        ];
+        if (url) lines.push('URL: ' + url);
+        setText('cit-fallback', lines.join('\\n'));
+      }
+      window.addEventListener('message', function (event) {
+        var msg = event && event.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.method === 'ui/notifications/tool-result' && msg.params) {
+          var payload = msg.params.structuredContent || msg.params;
+          applyCitation(payload);
+        } else if (msg.title || msg.excerpt || msg.source) {
+          applyCitation(msg);
+        }
+      });
+      if (window.location.hash && window.location.hash.indexOf('#data=') === 0) {
+        try {
+          applyCitation(JSON.parse(decodeURIComponent(window.location.hash.slice(6))));
+        } catch (err) {}
+      }
+    }());
+  </script>
+</body>
+</html>`;
+}
+
+export function renderSkillMd(origin: string, handle = ''): string {
+  const profile = showpieceProfile(origin, handle);
+  const title = profile ? profile.title : ALAN_NODE_TITLE;
+  const description = profile ? profile.description : ALAN_NODE_DESCRIPTION;
+  const serverKey = profile ? profile.serverKey : (/^[a-z0-9-]{1,63}$/.test(handle) ? handle : 'pennant');
+  return [
+    '---',
+    'name: pennant-mcp',
+    `title: ${title}`,
+    `description: ${description}`,
+    'version: 0.4.0',
+    'protocol: 2026-07-28',
+    'disclosure: progressive',
+    `endpoint: ${origin}/mcp`,
+    `citation_ui: ui://pennant/${serverKey}/citation-card`,
+    '---',
+    '',
+    `# ${title}`,
+    '',
+    description,
+    '',
+    '## Progressive Disclosure',
+    '',
+    '- Level 1: Read the frontmatter metadata above for endpoint, protocol, and citation UI URI.',
+    '- Level 2: Call `start_here` or `search` over Streamable HTTP JSON-RPC to list or query public cards.',
+    '- Level 3: Call `read_note` or `resources/read` on a note URI only when full text is needed.',
+    '',
+    '## Tools and Resources',
+    '',
+    `- Streamable HTTP endpoint: ${origin}/mcp`,
+    `- Citation card UI resource: ui://pennant/${serverKey}/citation-card`,
+    `- Skill resource: pennant://${serverKey}/SKILL.md`,
+  ].join('\n');
 }
 
 export function renderLlmsTxt(origin: string, tools: { name: string; description: string }[], handle = ''): string {

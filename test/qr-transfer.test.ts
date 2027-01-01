@@ -18,10 +18,13 @@ import {
   QR_TRANSFER_ALG,
   QR_TRANSFER_IV_BYTES,
   QR_TRANSFER_KDF,
+  QR_TRANSFER_MAX_CLOCK_SKEW_MS,
+  QR_TRANSFER_NONCE_BYTES,
   QR_TRANSFER_PBKDF2_ITERATIONS,
   QR_TRANSFER_SALT_BYTES,
   QR_TRANSFER_TTL_MS,
   QrTransferError,
+  clearQrReplayCache,
   encryptQrPlaintext,
   exportSessionQr,
   importSessionQr,
@@ -138,6 +141,7 @@ async function run(): Promise<void> {
   assert.strictEqual(envelope.expiresAt, NOW + QR_TRANSFER_TTL_MS);
   assert.strictEqual(Buffer.from(envelope.iv, 'base64').length, QR_TRANSFER_IV_BYTES);
   assert.strictEqual(Buffer.from(envelope.salt, 'base64').length, QR_TRANSFER_SALT_BYTES);
+  assert.strictEqual(Buffer.from(envelope.nonce, 'base64').length, QR_TRANSFER_NONCE_BYTES);
   const packed = JSON.stringify(envelope);
   assert.strictEqual(packed.includes('secret-masto-token-alpha'), false);
   assert.strictEqual(packed.includes('secret-app-password'), false);
@@ -146,6 +150,7 @@ async function run(): Promise<void> {
   const again = await exportSessionQr(source, PIN, NOW);
   assert.notStrictEqual(again.iv, envelope.iv);
   assert.notStrictEqual(again.salt, envelope.salt);
+  assert.notStrictEqual(again.nonce, envelope.nonce);
   assert.ok(QR_TRANSFER_AAD_PREFIX.startsWith('pennant-qr-v1:'));
 
   const target = new SessionVault();
@@ -165,6 +170,49 @@ async function run(): Promise<void> {
 
   const shifted = { ...envelope, expiresAt: envelope.expiresAt + 60_000 };
   await expectRejected(target, () => importSessionQr(target, shifted, PIN, NOW + 1000), 'rejected');
+
+  const swappedNonce = { ...envelope, nonce: again.nonce };
+  await expectRejected(target, () => importSessionQr(target, swappedNonce, PIN, NOW + 1000), 'rejected');
+
+  const tooFarFuture = await encryptQrPlaintext({
+    v: 1,
+    nonce: again.nonce,
+    expiresAt: NOW + QR_TRANSFER_TTL_MS + QR_TRANSFER_MAX_CLOCK_SKEW_MS + 1000,
+    deploymentMode: 'local',
+    profiles: [],
+    columns: [],
+  }, PIN, NOW + QR_TRANSFER_TTL_MS + QR_TRANSFER_MAX_CLOCK_SKEW_MS + 1000, again.nonce);
+  await expectRejected(target, () => importSessionQr(target, tooFarFuture, PIN, NOW), 'malformed');
+
+  const mismatchedRecordNonce = await encryptQrPlaintext({
+    v: 1,
+    nonce: again.nonce,
+    expiresAt: NOW + QR_TRANSFER_TTL_MS,
+    deploymentMode: 'local',
+    profiles: [],
+    columns: [],
+  }, PIN, NOW + QR_TRANSFER_TTL_MS, envelope.nonce);
+  await expectRejected(target, () => importSessionQr(target, mismatchedRecordNonce, PIN, NOW + 1000), 'malformed');
+
+  const badUrlSchema = await encryptQrPlaintext({
+    v: 1,
+    nonce: again.nonce,
+    expiresAt: NOW + QR_TRANSFER_TTL_MS,
+    deploymentMode: 'local',
+    profiles: [{ profileId: 'bad-url', mastodon: { token: 'tok', instance: 'javascript:alert(1)' } }],
+    columns: [],
+  }, PIN, NOW + QR_TRANSFER_TTL_MS, again.nonce);
+  await expectRejected(target, () => importSessionQr(target, badUrlSchema, PIN, NOW + 1000), 'malformed');
+
+  const badControlHeader = await encryptQrPlaintext({
+    v: 1,
+    nonce: again.nonce,
+    expiresAt: NOW + QR_TRANSFER_TTL_MS,
+    deploymentMode: 'local',
+    profiles: [{ profileId: 'bad-hdr', customHeaders: { 'X-Test': 'ok\r\nInjected: 1' } }],
+    columns: [],
+  }, PIN, NOW + QR_TRANSFER_TTL_MS, again.nonce);
+  await expectRejected(target, () => importSessionQr(target, badControlHeader, PIN, NOW + 1000), 'malformed');
 
   const badSchema = await encryptQrPlaintext({
     v: 1,
@@ -189,6 +237,10 @@ async function run(): Promise<void> {
 
   const imported = await importSessionQr(target, envelope, PIN, NOW + QR_TRANSFER_TTL_MS - 1);
   assert.strictEqual(imported.profiles.length, 1);
+
+  // Replay of the same valid envelope must be rejected
+  await expectRejected(target, () => importSessionQr(target, envelope, PIN, NOW + QR_TRANSFER_TTL_MS - 1), 'rejected');
+  clearQrReplayCache();
   assert.strictEqual(target.hasProfile('keep-me'), false);
   assert.strictEqual(target.getInternalCredentials('brand-alpha')?.mastodon?.token, 'secret-masto-token-alpha');
   assert.strictEqual(target.getInternalCredentials('brand-alpha')?.mastodon?.instance, 'https://mastodon.social');

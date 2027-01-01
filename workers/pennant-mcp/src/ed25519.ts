@@ -13,7 +13,7 @@
 import crypto from 'node:crypto';
 
 export const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
-export const PENNANT_ED25519_PUBLIC_KEY_SPKI_B64 = 'MCowBQYDK2VwAyEAejhM7rs3bZ6wooi9xE4Leow5BtgSq7rwk2sY+0nntT0=';
+export const PENNANT_ED25519_PUBLIC_KEY_SPKI_B64 = 'MCowBQYDK2VwAyEA/4YFtZOFJLWSO93WtNR+d4JPHgybudzvzezLvJ5wHDQ=';
 
 export interface SupporterClaims {
   key: string;

@@ -20,6 +20,8 @@ export const QR_TRANSFER_TTL_MS = 60_000;
 export const QR_TRANSFER_PBKDF2_ITERATIONS = 100_000;
 export const QR_TRANSFER_IV_BYTES = 12;
 export const QR_TRANSFER_SALT_BYTES = 16;
+export const QR_TRANSFER_NONCE_BYTES = 16;
+export const QR_TRANSFER_MAX_CLOCK_SKEW_MS = 30_000;
 export const QR_TRANSFER_ALG = 'AES-256-GCM';
 export const QR_TRANSFER_KDF = 'PBKDF2-SHA256';
 export const QR_TRANSFER_AAD_PREFIX = 'pennant-qr-v1:';
@@ -29,6 +31,7 @@ const MAX_COLUMNS = 64;
 const MAX_RELAYS = 16;
 const MAX_HEADERS = 16;
 const MAX_CIPHERTEXT_BYTES = 65_536;
+const MAX_REPLAY_ENTRIES = 1024;
 
 export type QrDeploymentMode = 'local' | 'self-hosted' | 'hosted';
 export type QrTransferFailure = 'expired' | 'malformed' | 'rejected';
@@ -110,12 +113,55 @@ export interface QrTransferEnvelope {
   iterations: number;
   salt: string;
   iv: string;
+  nonce: string;
   ciphertext: string;
   expiresAt: number;
 }
 
-const ENVELOPE_KEYS = ['v', 'alg', 'kdf', 'iterations', 'salt', 'iv', 'ciphertext', 'expiresAt'];
-const RECORD_KEYS = ['v', 'expiresAt', 'deploymentMode', 'profiles', 'columns'];
+export interface OpenQrTransferOptions {
+  replayCache?: QrReplayCache | null;
+}
+
+export class QrReplayCache {
+  private readonly seen = new Map<string, number>();
+
+  prune(nowMs = Date.now()): void {
+    for (const [nonce, expiresAt] of this.seen) {
+      if (nowMs >= expiresAt) {
+        this.seen.delete(nonce);
+      }
+    }
+  }
+
+  has(nonce: string, nowMs = Date.now()): boolean {
+    this.prune(nowMs);
+    return this.seen.has(nonce);
+  }
+
+  consume(nonce: string, expiresAt: number, nowMs = Date.now()): boolean {
+    this.prune(nowMs);
+    if (this.seen.has(nonce)) return false;
+    if (this.seen.size >= MAX_REPLAY_ENTRIES) {
+      const oldest = this.seen.keys().next().value;
+      if (oldest !== undefined) this.seen.delete(oldest);
+    }
+    this.seen.set(nonce, expiresAt);
+    return true;
+  }
+
+  clear(): void {
+    this.seen.clear();
+  }
+}
+
+const defaultReplayCache = new QrReplayCache();
+
+export function clearQrReplayCache(): void {
+  defaultReplayCache.clear();
+}
+
+const ENVELOPE_KEYS = ['v', 'alg', 'kdf', 'iterations', 'salt', 'iv', 'nonce', 'ciphertext', 'expiresAt'];
+const RECORD_KEYS = ['v', 'nonce', 'expiresAt', 'deploymentMode', 'profiles', 'columns'];
 const PROFILE_KEYS = ['profileId', 'name', 'mastodon', 'atproto', 'nostr', 'matrix', 'customHeaders'];
 const COLUMN_KEYS = ['id', 'label', 'protocol', 'badge', 'sub', 'query', 'account'];
 
@@ -177,8 +223,12 @@ function assertKeys(record: Record<string, unknown>, allowed: string[]): void {
   }
 }
 
+function hasControlChars(value: string): boolean {
+  return /[\x00-\x1f\x7f]/.test(value);
+}
+
 function requiredString(value: unknown, max: number): string {
-  if (typeof value !== 'string') throw malformed();
+  if (typeof value !== 'string' || hasControlChars(value)) throw malformed();
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > max) throw malformed();
   return trimmed;
@@ -186,13 +236,25 @@ function requiredString(value: unknown, max: number): string {
 
 function optionalString(value: unknown, max: number): string | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== 'string' || value.length > max) throw malformed();
+  if (typeof value !== 'string' || hasControlChars(value) || value.length > max) throw malformed();
   return value;
 }
 
-function readStringList(value: unknown, maxItems: number, maxLen: number): string[] {
+function readUrl(value: unknown, max: number, protocols: readonly string[]): string {
+  const raw = requiredString(value, max);
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw malformed();
+  }
+  if (!protocols.includes(parsed.protocol)) throw malformed();
+  return raw;
+}
+
+function readRelayList(value: unknown, maxItems: number, maxLen: number): string[] {
   if (!Array.isArray(value) || value.length > maxItems) throw malformed();
-  return value.map((entry) => requiredString(entry, maxLen));
+  return value.map((entry) => readUrl(entry, maxLen, ['wss:', 'ws:']));
 }
 
 function readHeaders(value: unknown): Record<string, string> {
@@ -201,9 +263,17 @@ function readHeaders(value: unknown): Record<string, string> {
   if (keys.length === 0 || keys.length > MAX_HEADERS) throw malformed();
   const headers: Record<string, string> = {};
   for (const key of keys) {
-    if (!key.trim() || key.length > 80) throw malformed();
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') throw malformed();
+    if (!/^[A-Za-z0-9-]+$/.test(key) || key.length > 80) throw malformed();
     const headerValue = value[key];
-    if (typeof headerValue !== 'string' || headerValue.length < 1 || headerValue.length > 500) throw malformed();
+    if (
+      typeof headerValue !== 'string'
+      || hasControlChars(headerValue)
+      || headerValue.length < 1
+      || headerValue.length > 500
+    ) {
+      throw malformed();
+    }
     headers[key] = headerValue;
   }
   return headers;
@@ -223,7 +293,7 @@ function readProfile(value: unknown): DeviceProfile {
     assertKeys(value.mastodon, ['token', 'instance']);
     profile.mastodon = {
       token: requiredString(value.mastodon.token, 4096),
-      instance: requiredString(value.mastodon.instance, 500),
+      instance: readUrl(value.mastodon.instance, 500, ['https:', 'http:']),
     };
   }
   if (value.atproto !== undefined) {
@@ -234,7 +304,9 @@ function readProfile(value: unknown): DeviceProfile {
     const accessJwt = optionalString(value.atproto.accessJwt, 4096);
     const refreshJwt = optionalString(value.atproto.refreshJwt, 4096);
     const did = optionalString(value.atproto.did, 300);
-    const pdsUrl = optionalString(value.atproto.pdsUrl, 500);
+    const pdsUrl = value.atproto.pdsUrl === undefined
+      ? undefined
+      : readUrl(value.atproto.pdsUrl, 500, ['https:', 'http:']);
     if (password !== undefined) atproto.password = password;
     if (accessJwt !== undefined) atproto.accessJwt = accessJwt;
     if (refreshJwt !== undefined) atproto.refreshJwt = refreshJwt;
@@ -254,7 +326,7 @@ function readProfile(value: unknown): DeviceProfile {
     if (hexPrivateKey !== undefined) nostr.hexPrivateKey = hexPrivateKey;
     if (npub !== undefined) nostr.npub = npub;
     if (pubkey !== undefined) nostr.pubkey = pubkey;
-    if (value.nostr.relays !== undefined) nostr.relays = readStringList(value.nostr.relays, MAX_RELAYS, 300);
+    if (value.nostr.relays !== undefined) nostr.relays = readRelayList(value.nostr.relays, MAX_RELAYS, 300);
     if (Object.keys(nostr).length === 0) throw malformed();
     profile.nostr = nostr;
   }
@@ -263,7 +335,7 @@ function readProfile(value: unknown): DeviceProfile {
     assertKeys(value.matrix, ['token', 'homeserver', 'roomId', 'userId']);
     const matrix: DeviceMatrixCredentials = {
       token: requiredString(value.matrix.token, 4096),
-      homeserver: requiredString(value.matrix.homeserver, 500),
+      homeserver: readUrl(value.matrix.homeserver, 500, ['https:', 'http:']),
     };
     const roomId = optionalString(value.matrix.roomId, 300);
     const userId = optionalString(value.matrix.userId, 300);
@@ -332,23 +404,40 @@ function readEnvelope(value: unknown): QrTransferEnvelope {
   if (value.v !== QR_TRANSFER_VERSION) throw malformed();
   if (value.alg !== QR_TRANSFER_ALG || value.kdf !== QR_TRANSFER_KDF) throw malformed();
   if (value.iterations !== QR_TRANSFER_PBKDF2_ITERATIONS) throw malformed();
-  if (!Number.isInteger(value.expiresAt) || (value.expiresAt as number) <= 0) throw malformed();
+  if (!Number.isSafeInteger(value.expiresAt) || (value.expiresAt as number) <= 0) throw malformed();
   decodeBase64(value.salt, QR_TRANSFER_SALT_BYTES);
   decodeBase64(value.iv, QR_TRANSFER_IV_BYTES);
+  decodeBase64(value.nonce, QR_TRANSFER_NONCE_BYTES);
   decodeBase64(value.ciphertext, null);
   return value as unknown as QrTransferEnvelope;
 }
 
-function readRecord(value: unknown, expiresAt: number): DeviceSnapshot {
+function readRecord(value: unknown, expiresAt: number, nonce: string): DeviceSnapshot {
   if (!isPlainObject(value)) throw malformed();
   assertKeys(value, RECORD_KEYS);
   if (value.v !== QR_TRANSFER_VERSION) throw malformed();
+  if (value.nonce !== nonce) throw malformed();
   if (value.expiresAt !== expiresAt) throw malformed();
   return assertDeviceSnapshot({
     deploymentMode: value.deploymentMode,
     profiles: value.profiles,
     columns: value.columns,
   });
+}
+
+function buildQrAad(params: {
+  v: number;
+  alg: string;
+  kdf: string;
+  iterations: number;
+  salt: string;
+  iv: string;
+  nonce: string;
+  expiresAt: number;
+}): Uint8Array {
+  return new TextEncoder().encode(
+    `${QR_TRANSFER_AAD_PREFIX}${params.v}:${params.alg}:${params.kdf}:${params.iterations}:${params.salt}:${params.iv}:${params.nonce}:${params.expiresAt}`,
+  );
 }
 
 async function deriveKey(cryptoApi: Crypto, pin: string, salt: Uint8Array): Promise<CryptoKey> {
@@ -379,21 +468,40 @@ function randomBytes(cryptoApi: Crypto, size: number): Uint8Array {
   return bytes;
 }
 
-export async function encryptQrPlaintext(record: unknown, pin: string, expiresAt: number): Promise<QrTransferEnvelope> {
+export async function encryptQrPlaintext(
+  record: unknown,
+  pin: string,
+  expiresAt: number,
+  nonce?: string,
+): Promise<QrTransferEnvelope> {
   assertPin(pin);
-  if (!Number.isInteger(expiresAt) || expiresAt <= 0) throw malformed();
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0) throw malformed();
   const cryptoApi = platformCrypto();
-  const salt = randomBytes(cryptoApi, QR_TRANSFER_SALT_BYTES);
-  const iv = randomBytes(cryptoApi, QR_TRANSFER_IV_BYTES);
-  const key = await deriveKey(cryptoApi, pin, salt);
+  const saltBytes = randomBytes(cryptoApi, QR_TRANSFER_SALT_BYTES);
+  const ivBytes = randomBytes(cryptoApi, QR_TRANSFER_IV_BYTES);
+  const nonceStr = nonce === undefined
+    ? encodeBase64(randomBytes(cryptoApi, QR_TRANSFER_NONCE_BYTES))
+    : (decodeBase64(nonce, QR_TRANSFER_NONCE_BYTES), nonce);
+  const salt = encodeBase64(saltBytes);
+  const iv = encodeBase64(ivBytes);
+  const key = await deriveKey(cryptoApi, pin, saltBytes);
   const plaintext = new TextEncoder().encode(JSON.stringify(record));
-  const aad = new TextEncoder().encode(QR_TRANSFER_AAD_PREFIX + String(expiresAt));
+  const aad = buildQrAad({
+    v: QR_TRANSFER_VERSION,
+    alg: QR_TRANSFER_ALG,
+    kdf: QR_TRANSFER_KDF,
+    iterations: QR_TRANSFER_PBKDF2_ITERATIONS,
+    salt,
+    iv,
+    nonce: nonceStr,
+    expiresAt,
+  });
   let cipher: ArrayBuffer;
   try {
     cipher = await cryptoApi.subtle.encrypt(
       {
         name: 'AES-GCM',
-        iv: exactBuffer(iv),
+        iv: exactBuffer(ivBytes),
         additionalData: exactBuffer(aad),
       },
       key,
@@ -407,8 +515,9 @@ export async function encryptQrPlaintext(record: unknown, pin: string, expiresAt
     alg: QR_TRANSFER_ALG,
     kdf: QR_TRANSFER_KDF,
     iterations: QR_TRANSFER_PBKDF2_ITERATIONS,
-    salt: encodeBase64(salt),
-    iv: encodeBase64(iv),
+    salt,
+    iv,
+    nonce: nonceStr,
     ciphertext: encodeBase64(new Uint8Array(cipher)),
     expiresAt,
   };
@@ -419,28 +528,48 @@ export async function sealQrTransfer(snapshot: DeviceSnapshot, pin: string, nowM
   if (!Number.isFinite(nowMs)) throw malformed();
   const clean = assertDeviceSnapshot(snapshot);
   const expiresAt = Math.trunc(nowMs) + QR_TRANSFER_TTL_MS;
+  const nonce = encodeBase64(randomBytes(platformCrypto(), QR_TRANSFER_NONCE_BYTES));
   return encryptQrPlaintext({
     v: QR_TRANSFER_VERSION,
+    nonce,
     expiresAt,
     deploymentMode: clean.deploymentMode,
     profiles: clean.profiles,
     columns: clean.columns,
-  }, pin, expiresAt);
+  }, pin, expiresAt, nonce);
 }
 
-export async function openQrTransfer(envelope: unknown, pin: string, nowMs = Date.now()): Promise<DeviceSnapshot> {
+export async function openQrTransfer(
+  envelope: unknown,
+  pin: string,
+  nowMs = Date.now(),
+  options?: OpenQrTransferOptions,
+): Promise<DeviceSnapshot> {
   assertPin(pin);
   if (!Number.isFinite(nowMs)) throw malformed();
   const packed = readEnvelope(envelope);
   if (nowMs >= packed.expiresAt) {
     throw new QrTransferError('expired', 'Pairing payload expired');
   }
+  const cache = options?.replayCache === undefined ? defaultReplayCache : options.replayCache;
+  if (cache && cache.has(packed.nonce, nowMs)) {
+    throw new QrTransferError('rejected', 'Pairing payload has already been used');
+  }
   const cryptoApi = platformCrypto();
   const salt = decodeBase64(packed.salt, QR_TRANSFER_SALT_BYTES);
   const iv = decodeBase64(packed.iv, QR_TRANSFER_IV_BYTES);
   const ciphertext = decodeBase64(packed.ciphertext, null);
   const key = await deriveKey(cryptoApi, pin, salt);
-  const aad = new TextEncoder().encode(QR_TRANSFER_AAD_PREFIX + String(packed.expiresAt));
+  const aad = buildQrAad({
+    v: packed.v,
+    alg: packed.alg,
+    kdf: packed.kdf,
+    iterations: packed.iterations,
+    salt: packed.salt,
+    iv: packed.iv,
+    nonce: packed.nonce,
+    expiresAt: packed.expiresAt,
+  });
   let plain: ArrayBuffer;
   try {
     plain = await cryptoApi.subtle.decrypt(
@@ -461,7 +590,14 @@ export async function openQrTransfer(envelope: unknown, pin: string, nowMs = Dat
   } catch {
     throw malformed();
   }
-  return readRecord(parsed, packed.expiresAt);
+  const snapshot = readRecord(parsed, packed.expiresAt, packed.nonce);
+  if (packed.expiresAt - nowMs > QR_TRANSFER_TTL_MS + QR_TRANSFER_MAX_CLOCK_SKEW_MS) {
+    throw malformed();
+  }
+  if (cache && !cache.consume(packed.nonce, packed.expiresAt, nowMs)) {
+    throw new QrTransferError('rejected', 'Pairing payload has already been used');
+  }
+  return snapshot;
 }
 
 export async function exportSessionQr(vault: QrSessionVault, pin: string, nowMs = Date.now()): Promise<QrTransferEnvelope> {
@@ -473,8 +609,9 @@ export async function importSessionQr(
   envelope: unknown,
   pin: string,
   nowMs = Date.now(),
+  options?: OpenQrTransferOptions,
 ): Promise<DeviceSnapshot> {
-  const snapshot = await openQrTransfer(envelope, pin, nowMs);
+  const snapshot = await openQrTransfer(envelope, pin, nowMs, options);
   vault.applyDeviceSnapshot(snapshot);
   return vault.captureDeviceSnapshot();
 }
