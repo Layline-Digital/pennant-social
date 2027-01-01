@@ -25,7 +25,7 @@ import {
   stripAttributionFooter,
   type AttributionProtocol,
 } from '../attribution/protocol-badge.ts';
-import { redactSecrets, validateNostrRelayUrl } from '../security/ssrf-guard.ts';
+import { mapActionableError, redactSecrets, validateNostrRelayUrl, type ActionableErrorInfo } from '../security/ssrf-guard.ts';
 import { revokeAccountRemote } from '../onboarding/protocol-onboarding.ts';
 
 
@@ -270,10 +270,21 @@ export function formatLivePostUrl(
   return undefined;
 }
 
+export interface DestinationSendState {
+  profileId: string;
+  protocol: string;
+  state: 'pending' | 'sending' | 'succeeded' | 'failed';
+  liveUrl?: string;
+  reason?: string;
+  actionable?: ActionableErrorInfo;
+  statusCode?: number;
+}
+
 export interface JobDispatchResult {
   queueId: number;
   finalStatus: QueueStatus;
   results: EndpointDispatchResult[];
+  skippedTargets?: Array<{ protocol: string; profileId: string }>;
 }
 
 export interface QueueBatchItem {
@@ -726,12 +737,16 @@ export class BroadcastDaemon {
         .map((entry) => `${String(entry.protocol).toLowerCase()}::${String(entry.profile_id).toLowerCase()}`),
     );
 
+    const skippedTargets = allTargets
+      .filter((t) => succeededKeys.has(`${String(t.protocol).toLowerCase()}::${String(t.profileId).toLowerCase()}`))
+      .map((t) => ({ protocol: t.protocol, profileId: t.profileId }));
+
     const pendingTargets = allTargets.filter(
       (t) => !succeededKeys.has(`${String(t.protocol).toLowerCase()}::${String(t.profileId).toLowerCase()}`),
     );
 
     if (pendingTargets.length === 0) {
-      return { queueId: jobId, finalStatus: 'dispatched', results: [] };
+      return { queueId: jobId, finalStatus: 'dispatched', results: [], skippedTargets };
     }
 
     const endpointResults: EndpointDispatchResult[] = [];
@@ -761,7 +776,62 @@ export class BroadcastDaemon {
       WHERE id = ?
     `).run(finalStatus, lastError, jobId);
 
-    return { queueId: jobId, finalStatus, results: endpointResults };
+    return { queueId: jobId, finalStatus, results: endpointResults, skippedTargets };
+  }
+
+  /**
+   * Returns explicit per-destination send state (pending, succeeded with live URL,
+   * or failed with plain-English actionable error) for a queued or dispatched job.
+   */
+  public getDestinationStates(jobId: number): DestinationSendState[] {
+    const job = this.getJob(jobId);
+    if (!job) return [];
+    const payload = JSON.parse(job.payload_json) as BroadcastPayload & Record<string, unknown>;
+    const targets = normalizeBroadcastTargets(payload);
+    const ledger = this.getLedgerEntries(jobId);
+
+    return targets.map((target) => {
+      const matching = ledger.filter(
+        (e) =>
+          String(e.protocol).toLowerCase() === String(target.protocol).toLowerCase() &&
+          String(e.profile_id).toLowerCase() === String(target.profileId).toLowerCase(),
+      );
+      const latest = matching[matching.length - 1];
+      if (!latest) {
+        return {
+          profileId: target.profileId,
+          protocol: target.protocol,
+          state: job.status === 'staging' ? 'sending' : 'pending',
+        };
+      }
+      if (latest.status_code >= 200 && latest.status_code < 300) {
+        return {
+          profileId: target.profileId,
+          protocol: target.protocol,
+          state: 'succeeded',
+          statusCode: latest.status_code,
+          liveUrl: formatLivePostUrl(
+            latest.protocol,
+            latest.target_endpoint,
+            latest.response_id || undefined,
+            target.profileId,
+          ),
+        };
+      }
+      const actionable = mapActionableError({
+        status: latest.status_code,
+        message: latest.error_message || undefined,
+        protocol: target.protocol,
+      });
+      return {
+        profileId: target.profileId,
+        protocol: target.protocol,
+        state: 'failed',
+        statusCode: latest.status_code,
+        reason: actionable.title,
+        actionable,
+      };
+    });
   }
 
   private recordLedgerEntry(queueId: number, res: EndpointDispatchResult): void {

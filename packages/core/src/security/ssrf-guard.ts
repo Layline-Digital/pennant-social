@@ -340,3 +340,208 @@ export function redactSecrets(input: unknown): string {
   text = text.replace(/\b[0-9a-f]{64}\b/gi, (match) => match.slice(0, 6) + '...[REDACTED]');
   return text;
 }
+
+export interface SecretLeakMatch {
+  kind: 'api_key' | 'bearer_token' | 'private_key' | 'env_line' | 'high_entropy_token';
+  label: string;
+  preview: string;
+}
+
+function shannonEntropy(value: string): number {
+  if (!value) return 0;
+  const counts = new Map<string, number>();
+  for (const ch of value) {
+    counts.set(ch, (counts.get(ch) || 0) + 1);
+  }
+  let entropy = 0;
+  for (const count of counts.values()) {
+    const p = count / value.length;
+    entropy -= p * Math.log2(p);
+  }
+  return entropy;
+}
+
+function maskPreview(raw: string): string {
+  const clean = String(raw || '').trim();
+  if (clean.length <= 10) return '[REDACTED]';
+  return `${clean.slice(0, 4)}...${clean.slice(-4)}`;
+}
+
+/**
+ * Scans outbound composer text for accidental API keys, bearer tokens,
+ * private keys, .env assignment lines, or high-entropy token-like strings.
+ */
+export function scanForSecretLeaks(text: string): SecretLeakMatch[] {
+  const input = String(text || '');
+  if (!input.trim()) return [];
+
+  const matches: SecretLeakMatch[] = [];
+  const seen = new Set<string>();
+  const addMatch = (kind: SecretLeakMatch['kind'], label: string, raw: string) => {
+    const key = `${kind}:${raw}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    matches.push({ kind, label, preview: maskPreview(raw) });
+  };
+
+  const patterns: Array<{ kind: SecretLeakMatch['kind']; label: string; regex: RegExp }> = [
+    { kind: 'private_key', label: 'Nostr nsec private key', regex: /\bnsec1[02-9ac-hj-np-z]{20,}\b/gi },
+    { kind: 'private_key', label: 'PEM private key block', regex: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g },
+    { kind: 'bearer_token', label: 'Bearer authorization token', regex: /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/gi },
+    { kind: 'api_key', label: 'API key or access token', regex: /\b(?:sk_live_|sk_test_|rk_live_|pk_live_|ghp_|gho_|github_pat_|xoxb-|xoxp-|AKIA|syt_)[A-Za-z0-9._-]{10,}\b/g },
+    { kind: 'env_line', label: '.env secret assignment', regex: /^\s*[A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|DSN|AUTH)[A-Z0-9_]*\s*=\s*\S{6,}/gm },
+  ];
+
+  for (const { kind, label, regex } of patterns) {
+    for (const m of input.matchAll(regex)) {
+      if (m[0]) addMatch(kind, label, m[0]);
+    }
+  }
+
+  // High-entropy token check on standalone non-URL, non-whitespace tokens >= 28 chars
+  const tokens = input.split(/\s+/);
+  for (const rawTok of tokens) {
+    const tok = rawTok.replace(/^["'`([{]+|["'`)\]},.;:!?]+$/g, '');
+    if (tok.length < 28 || /^https?:\/\//i.test(tok) || /^nostr:/i.test(tok)) continue;
+    if (!/[A-Za-z]/.test(tok) || !/[0-9]/.test(tok)) continue;
+    if (/^[A-Za-z0-9._~+/=-]{28,}$/.test(tok) && shannonEntropy(tok) >= 4.2) {
+      addMatch('high_entropy_token', 'High-entropy secret-like token', tok);
+    }
+  }
+
+  return matches;
+}
+
+export interface ActionableErrorInfo {
+  title: string;
+  action: string;
+  raw: string;
+  code: string;
+}
+
+/**
+ * Maps HTTP, OAuth, and Nostr/WebSocket relay error codes to plain-English
+ * actionable guidance while keeping redacted raw details available.
+ */
+export function mapActionableError(input: {
+  status?: number;
+  code?: string;
+  message?: string;
+  protocol?: string;
+}): ActionableErrorInfo {
+  const status = Number(input.status || 0);
+  const rawMessage = redactSecrets(input.message || '');
+  const code = String(input.code || '').trim().toLowerCase();
+  const combined = `${code} ${rawMessage}`.toLowerCase();
+
+  if (code === 'invalid_grant' || combined.includes('invalid_grant') || code === 'expired_token' || combined.includes('expired')) {
+    return {
+      title: 'Session or OAuth token expired',
+      action: 'Reconnect this account in Accounts to refresh your sign-in token, then tap Retry Failed Only.',
+      raw: rawMessage || `code=${code || status}`,
+      code: code || String(status || 'expired_token'),
+    };
+  }
+  if (code === 'access_denied' || combined.includes('access_denied')) {
+    return {
+      title: 'Authorization was denied',
+      action: 'Approve the requested posting permissions in your account settings and reconnect.',
+      raw: rawMessage || 'access_denied',
+      code: 'access_denied',
+    };
+  }
+  if (code === 'invalid_client' || code === 'pkce_mismatch' || combined.includes('pkce')) {
+    return {
+      title: 'OAuth client check failed',
+      action: 'Restart the sign-in flow from Accounts so a fresh PKCE challenge is created.',
+      raw: rawMessage || code,
+      code: code || 'oauth_client_error',
+    };
+  }
+  if (status === 401 || combined.includes('unauthorized')) {
+    return {
+      title: 'Authentication rejected (HTTP 401)',
+      action: 'Verify your app password, access token, or session in Accounts and retry.',
+      raw: rawMessage || 'HTTP 401 Unauthorized',
+      code: '401',
+    };
+  }
+  if (status === 403 || combined.includes('forbidden')) {
+    return {
+      title: 'Permission denied (HTTP 403)',
+      action: 'Confirm this account has write/post scope or room permission on the target server.',
+      raw: rawMessage || 'HTTP 403 Forbidden',
+      code: '403',
+    };
+  }
+  if (status === 404) {
+    return {
+      title: 'Endpoint or room not found (HTTP 404)',
+      action: 'Check the instance URL, PDS host, or Matrix room ID in Accounts.',
+      raw: rawMessage || 'HTTP 404 Not Found',
+      code: '404',
+    };
+  }
+  if (status === 413 || combined.includes('too large')) {
+    return {
+      title: 'Media or payload too large (HTTP 413)',
+      action: 'Attach a smaller image or enable client-side media resize before sending.',
+      raw: rawMessage || 'HTTP 413 Payload Too Large',
+      code: '413',
+    };
+  }
+  if (status === 429 || combined.includes('rate-limited') || combined.includes('rate limit')) {
+    return {
+      title: 'Rate limit reached (429)',
+      action: 'Wait a minute before tapping Retry Failed Only so the server window resets.',
+      raw: rawMessage || 'HTTP 429 Rate Limited',
+      code: '429',
+    };
+  }
+  if (combined.includes('pow:')) {
+    return {
+      title: 'Relay requires Proof-of-Work',
+      action: 'Remove the relay or switch to a relay that does not require NIP-13 PoW.',
+      raw: rawMessage,
+      code: 'relay_pow',
+    };
+  }
+  if (combined.includes('blocked:') || combined.includes('restricted:')) {
+    return {
+      title: 'Relay rejected this note',
+      action: 'Check whether the relay requires registration or paid admission, or try another relay.',
+      raw: rawMessage,
+      code: 'relay_blocked',
+    };
+  }
+  if (combined.includes('duplicate')) {
+    return {
+      title: 'Duplicate post rejected',
+      action: 'This exact note was already accepted by the server or relay.',
+      raw: rawMessage,
+      code: 'duplicate',
+    };
+  }
+  if (combined.includes('econnrefused') || combined.includes('etimedout') || status === 502 || status === 503 || status === 504) {
+    return {
+      title: 'Server or relay unreachable',
+      action: 'Check your network connection or remote server status, then tap Retry Failed Only.',
+      raw: rawMessage || `HTTP ${status}`,
+      code: String(status || 'network_unreachable'),
+    };
+  }
+  if (status >= 500) {
+    return {
+      title: `Remote server error (HTTP ${status})`,
+      action: 'The destination server returned an internal error. Retry failed destinations shortly.',
+      raw: rawMessage || `HTTP ${status}`,
+      code: String(status),
+    };
+  }
+  return {
+    title: input.protocol ? `${input.protocol} delivery failed` : 'Delivery failed',
+    action: 'Review the raw error details below, adjust the account or post, and tap Retry Failed Only.',
+    raw: rawMessage || 'Unknown error',
+    code: code || String(status || 'unknown'),
+  };
+}

@@ -42,10 +42,12 @@ import {
   DEFAULT_RELAY_URL,
   HostedRelayError,
 } from './packages/core/src/scheduler/edge-bridge.ts';
-import { redactSecrets } from './packages/core/src/security/ssrf-guard.ts';
+import { redactSecrets, scanForSecretLeaks } from './packages/core/src/security/ssrf-guard.ts';
 import {
   encryptBackupAes256Gcm,
   decryptBackupAes256Gcm,
+  exportAccountConfigEnvelope,
+  importAccountConfigEnvelope,
   redactProfileForExport,
 } from './packages/core/src/security/encrypted-backup.ts';
 import {
@@ -1039,13 +1041,34 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // v0.6.0 Credential Storage Indicator (OS Keychain/Keystore vs Encrypted Local Vault)
+  if (parsedUrl.pathname === '/api/security/storage-status' && req.method === 'GET') {
+    const hasTauriRuntime = Boolean(process.env.TAURI_ENV_PLATFORM || process.env.PENNANT_OS_KEYCHAIN === '1');
+    const backend = hasTauriRuntime ? 'os-keychain' : 'encrypted-vault';
+    const label = hasTauriRuntime ? 'OS Keychain / Keystore' : 'Encrypted Local Vault';
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({
+      ok: true,
+      backend,
+      label,
+      platform: process.platform,
+    }));
+    return;
+  }
+
   // v0.5.0 Backup Export (default redacted; AES-256-GCM when passphrase provided)
   if (parsedUrl.pathname === '/api/backup/export' && req.method === 'POST') {
     readJsonBody(req).then((payload) => {
-      const rawProfiles = Array.from(uiVaultProfiles.values());
+      const vaultProfiles = Array.from(uiVaultProfiles.values());
+      const clientProfiles = Array.isArray(payload.profiles) ? payload.profiles : [];
+      const rawProfiles = vaultProfiles.length > 0 ? vaultProfiles : clientProfiles;
+      const presets = Array.isArray(payload.presets) ? payload.presets : [];
+      const columns = Array.isArray(payload.columns) ? payload.columns : [];
       const passphrase = typeof payload.passphrase === 'string' ? payload.passphrase : '';
       if (passphrase) {
-        const envelope = encryptBackupAes256Gcm({ profiles: rawProfiles }, passphrase);
+        const envelope = (presets.length > 0 || columns.length > 0 || clientProfiles.length > 0)
+          ? exportAccountConfigEnvelope({ profiles: rawProfiles, presets, columns }, passphrase)
+          : encryptBackupAes256Gcm({ profiles: rawProfiles }, passphrase);
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({ ok: true, encrypted: true, backup: envelope }));
         return;
@@ -1062,9 +1085,17 @@ const server = http.createServer((req, res) => {
 
   if (parsedUrl.pathname === '/api/backup/import' && req.method === 'POST') {
     readJsonBody(req).then((payload) => {
-      const decrypted = decryptBackupAes256Gcm(payload.backup, String(payload.passphrase || ''));
+      const passphrase = String(payload.passphrase || '');
+      const decrypted = payload.backup?.format === 'pennant-backup-v1' && Array.isArray(payload.backup?.profiles) === false
+        ? importAccountConfigEnvelope(payload.backup, passphrase)
+        : decryptBackupAes256Gcm(payload.backup, passphrase);
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ ok: true, decrypted: true, count: Array.isArray(decrypted?.profiles) ? decrypted.profiles.length : 0 }));
+      res.end(JSON.stringify({
+        ok: true,
+        decrypted: true,
+        count: Array.isArray(decrypted?.profiles) ? decrypted.profiles.length : 0,
+        config: decrypted,
+      }));
     }).catch((err) => {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: redactSecrets(err.message) }));
@@ -1289,6 +1320,21 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // v0.6.0 Per-Destination Send States for a Queue Job
+  const statesMatch = parsedUrl.pathname.match(/^\/api\/broadcast\/queue\/(\d+)\/states$/);
+  if (statesMatch && req.method === 'GET') {
+    if (!broadcastDaemon) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Broadcast Daemon is offline' }));
+      return;
+    }
+    const jobId = Number(statesMatch[1]);
+    const states = broadcastDaemon.getDestinationStates(jobId);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, queueId: jobId, states }));
+    return;
+  }
+
   // v0.5.0 Retry Failed Targets Only (never resend succeeded targets)
   const retryMatch = parsedUrl.pathname.match(/^\/api\/broadcast\/queue\/(\d+)\/retry-failed$/);
   if (retryMatch && req.method === 'POST') {
@@ -1496,12 +1542,33 @@ const server = http.createServer((req, res) => {
         try {
           const payload = JSON.parse(body);
           const entries = Array.isArray(payload) ? payload : [payload];
+
+          // v0.6.0 Safe Preview Send (Dry-Run Mode): validate without queuing or dispatching
+          const isDryRun = Boolean((!Array.isArray(payload) && (payload.dry_run || payload.dryRun)) || entries.some((e) => e && (e.dry_run || e.dryRun)));
+          if (isDryRun) {
+            const plan = entries.filter((e) => e && e.message).map((item) => {
+              const targetList = Array.isArray(item.targets)
+                ? item.targets
+                : (typeof item.targets === 'string' ? item.targets.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean) : ['bluesky', 'mastodon']);
+              return {
+                account: String(item.account || 'pennant').trim() || 'pennant',
+                targets: targetList,
+                secretWarnings: scanForSecretLeaks(String(item.message || '')),
+                scheduledAt: item.scheduled_at || item.scheduled_for || new Date().toISOString(),
+              };
+            });
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ status: 'DRY_RUN', dryRun: true, count: plan.length, plan }));
+            return;
+          }
+
           const insertStmt = db.prepare(`
             INSERT INTO broadcast_queue (account, message, url, image_path, targets, scheduled_at, scheduled_for, status, payload_json)
             VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)
           `);
 
           let count = 0;
+          const queueIds = [];
           const hostedJobs = [];
           for (const item of entries) {
             if (!item.message) continue;
@@ -1526,6 +1593,7 @@ const server = http.createServer((req, res) => {
             count++;
 
             const queueId = Number(info.lastInsertRowid);
+            queueIds.push(queueId);
             if (item.hosted_relay || item.hostedRelay || item.sendViaHostedRelay) {
               hostedJobs.push({ id: queueId, item });
               continue;
@@ -1575,7 +1643,7 @@ const server = http.createServer((req, res) => {
           }
 
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ status: 'QUEUED', count: count }));
+          res.end(JSON.stringify({ status: 'QUEUED', count: count, queueIds }));
         } catch (e) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: e.message }));

@@ -31,6 +31,7 @@ import {
   type MixedBrandCheck,
 } from '../../../../../packages/core/src/onboarding/brand-workspaces.ts';
 import { countGraphemes } from '../../../../../packages/core/src/text/grapheme.ts';
+import { scanForSecretLeaks, type SecretLeakMatch } from '../../../../../packages/core/src/security/ssrf-guard.ts';
 
 export { countGraphemes };
 
@@ -126,11 +127,68 @@ export interface CheckoutOffer {
   iosUsa: CheckoutRoutePreview;
 }
 
+export interface LinkCardPreview {
+  url: string;
+  domain: string;
+  title: string;
+}
+
+export interface NetworkPreview {
+  profileId: string;
+  protocol: TargetProtocol;
+  label: string;
+  limit: number;
+  length: number;
+  remaining: number;
+  isOverLimit: boolean;
+  text: string;
+  linkCard?: LinkCardPreview;
+  contentWarning?: string;
+  renderedHtml?: string;
+  threadParts?: ThreadPost[];
+}
+
+export interface LocalDraft {
+  id: string;
+  title: string;
+  text: string;
+  targets: TargetProfile[];
+  contentWarning?: string;
+  scheduledFor?: string;
+  savedAt: string;
+}
+
+export interface DestinationPreset {
+  id: string;
+  name: string;
+  targets: TargetProfile[];
+  createdAt: string;
+}
+
+export interface MediaResizePlan {
+  protocol: TargetProtocol;
+  needsResize: boolean;
+  targetWidth: number;
+  targetHeight: number;
+  maxBytes: number;
+  quality: number;
+}
+
+export interface DestinationSignalResult {
+  protocol: string;
+  profileId: string;
+  state: 'pending' | 'sending' | 'succeeded' | 'failed';
+  liveUrl?: string;
+  reason?: string;
+}
+
 export interface ComposerSnapshot {
   baseText: string;
   media: PreStagedMedia[];
   targets: TargetProfile[];
   splitThread: boolean;
+  dryRun: boolean;
+  stripExif: boolean;
   contentWarning: string;
   scheduledFor?: string;
   syncToEdge: boolean;
@@ -138,6 +196,8 @@ export interface ComposerSnapshot {
   hostedRelayAllowed: boolean;
   hostedRelayTier: string | null;
   validations: TargetValidation[];
+  previews: NetworkPreview[];
+  secretWarnings: SecretLeakMatch[];
   isSubmittable: boolean;
   appendAttributionBadge: boolean;
   attributionDismissed: boolean;
@@ -366,11 +426,78 @@ export function calculateThreadSplit(
 /**
  * Composer State Machine
  */
+export function extractFirstLinkCard(text: string): LinkCardPreview | undefined {
+  const match = String(text || '').match(/https?:\/\/[^\s<>"']+/i);
+  if (!match) return undefined;
+  try {
+    const parsed = new URL(match[0]);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    return {
+      url: parsed.href,
+      domain: parsed.hostname,
+      title: parsed.pathname && parsed.pathname !== '/' ? `${parsed.hostname}${parsed.pathname}` : parsed.hostname,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+const MEDIA_PROTOCOL_LIMITS: Record<TargetProtocol, { maxDim: number; maxBytes: number }> = {
+  bluesky: { maxDim: 2000, maxBytes: 976 * 1024 },
+  mastodon: { maxDim: 2048, maxBytes: 8 * 1024 * 1024 },
+  nostr: { maxDim: 2048, maxBytes: 10 * 1024 * 1024 },
+  matrix: { maxDim: 2048, maxBytes: 10 * 1024 * 1024 },
+  x: { maxDim: 2048, maxBytes: 5 * 1024 * 1024 },
+};
+
+export function computeMediaResizeTarget(
+  width: number,
+  height: number,
+  byteSize: number,
+  protocol: TargetProtocol,
+): MediaResizePlan {
+  const limits = MEDIA_PROTOCOL_LIMITS[protocol] || MEDIA_PROTOCOL_LIMITS.mastodon;
+  const safeW = Math.max(1, Math.round(Number(width) || 1));
+  const safeH = Math.max(1, Math.round(Number(height) || 1));
+  const maxSide = Math.max(safeW, safeH);
+  const scale = maxSide > limits.maxDim ? limits.maxDim / maxSide : 1;
+  const targetWidth = Math.max(1, Math.round(safeW * scale));
+  const targetHeight = Math.max(1, Math.round(safeH * scale));
+  const needsResize = scale < 1 || Number(byteSize) > limits.maxBytes;
+  return {
+    protocol,
+    needsResize,
+    targetWidth,
+    targetHeight,
+    maxBytes: limits.maxBytes,
+    quality: byteSize > limits.maxBytes ? 0.82 : 0.9,
+  };
+}
+
+export function formatSignalSummary(
+  results: readonly DestinationSignalResult[],
+  timestamp: string = new Date().toISOString(),
+): string {
+  const succeeded = results.filter((r) => r.state === 'succeeded');
+  const lines = [`Signal Summary (${timestamp})`];
+  if (succeeded.length === 0) {
+    lines.push('No live mirror URLs recorded yet.');
+    return lines.join('\n');
+  }
+  for (const item of succeeded) {
+    const label = item.protocol.toUpperCase();
+    lines.push(`- ${label} (${item.profileId}): ${item.liveUrl || 'Delivered'}`);
+  }
+  return lines.join('\n');
+}
+
 export class ComposerStateMachine {
   private baseText = '';
   private media: PreStagedMedia[] = [];
   private targets: TargetProfile[] = [];
   private splitThread = false;
+  private dryRun = false;
+  private stripExif = true;
   private contentWarning = '';
   private scheduledFor?: string;
   private syncToEdge = true;
@@ -754,6 +881,90 @@ export class ComposerStateMachine {
     return parts.join(' | ');
   }
 
+  public setDryRun(enabled: boolean): void {
+    this.dryRun = Boolean(enabled);
+    this.notify();
+  }
+
+  public setStripExif(enabled: boolean): void {
+    this.stripExif = Boolean(enabled);
+    this.notify();
+  }
+
+  public applyOneClickThreadSplit(): boolean {
+    const validations = this.targets.map((t) => this.getValidationForTarget(t));
+    const needs = validations.some((v) => v.isOverLimit);
+    if (!needs) return false;
+    this.splitThread = true;
+    this.notify();
+    return true;
+  }
+
+  public exportDraft(title?: string): LocalDraft {
+    const trimmed = this.baseText.trim();
+    const fallbackTitle = trimmed ? trimmed.slice(0, 48) : 'Untitled Draft';
+    return {
+      id: `draft_${Date.now()}`,
+      title: (title || fallbackTitle).trim(),
+      text: this.baseText,
+      targets: this.targets.map((t) => ({ ...t })),
+      contentWarning: this.contentWarning || undefined,
+      scheduledFor: this.scheduledFor,
+      savedAt: new Date().toISOString(),
+    };
+  }
+
+  public loadDraft(draft: LocalDraft): void {
+    this.baseText = String(draft.text || '');
+    this.targets = Array.isArray(draft.targets) ? draft.targets.map((t) => ({ ...t })) : [];
+    this.contentWarning = String(draft.contentWarning || '');
+    this.scheduledFor = draft.scheduledFor;
+    this.notify();
+  }
+
+  public applyPreset(preset: DestinationPreset): void {
+    this.targets = Array.isArray(preset.targets) ? preset.targets.map((t) => ({ ...t })) : [];
+    this.notify();
+  }
+
+  public getNetworkPreviews(): NetworkPreview[] {
+    const labels: Record<TargetProtocol, string> = {
+      bluesky: 'Bluesky',
+      mastodon: 'Mastodon / GoToSocial',
+      nostr: 'Nostr',
+      matrix: 'Matrix Room',
+      x: 'X',
+    };
+    return this.targets.map((target) => {
+      const validation = this.getValidationForTarget(target);
+      const effectiveText = validation.effectiveText;
+      const preview: NetworkPreview = {
+        profileId: target.profileId,
+        protocol: target.protocol,
+        label: labels[target.protocol] || target.protocol,
+        limit: validation.limit,
+        length: validation.length,
+        remaining: validation.remaining,
+        isOverLimit: validation.isOverLimit,
+        text: target.protocol === 'nostr' ? mapNostrMentions(effectiveText) : effectiveText,
+      };
+      if (target.protocol === 'bluesky') {
+        preview.linkCard = extractFirstLinkCard(effectiveText);
+      }
+      if (target.protocol === 'mastodon') {
+        const cw = (target.contentWarning ?? this.contentWarning).trim();
+        if (cw) preview.contentWarning = cw;
+      }
+      if (target.protocol === 'matrix') {
+        preview.renderedHtml = validation.renderedHtml || renderMatrixHtml(effectiveText);
+      }
+      if (this.splitThread && validation.isOverLimit) {
+        preview.threadParts = calculateThreadSplit(effectiveText, validation.limit);
+      }
+      return preview;
+    });
+  }
+
   public getSnapshot(): ComposerSnapshot {
     const validations = this.targets.map((t) => this.getValidationForTarget(t));
     const isSubmittable = this.targets.length > 0 &&
@@ -768,6 +979,8 @@ export class ComposerStateMachine {
       media: [...this.media],
       targets: [...this.targets],
       splitThread: this.splitThread,
+      dryRun: this.dryRun,
+      stripExif: this.stripExif,
       contentWarning: this.contentWarning,
       scheduledFor: this.scheduledFor,
       syncToEdge: this.syncToEdge,
@@ -775,6 +988,8 @@ export class ComposerStateMachine {
       hostedRelayAllowed: this.isHostedRelayAllowed(),
       hostedRelayTier: canonicalHostedRelayTier(this.licenseTier),
       validations,
+      previews: this.getNetworkPreviews(),
+      secretWarnings: scanForSecretLeaks(this.baseText),
       isSubmittable,
       appendAttributionBadge: this.appendAttributionBadge,
       attributionDismissed: this.attributionDismissed,

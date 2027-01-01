@@ -755,6 +755,61 @@
     />
   </div>
 
+  {#if snapshot.secretWarnings.length > 0}
+    <div class="secret-leak-banner" role="alert" style="margin:8px 0; padding:8px 10px; border:1px solid #f59e0b; background:rgba(245,158,11,0.12); border-radius:4px; font-size:12px;">
+      <strong>Possible secret or token detected:</strong>
+      {#each snapshot.secretWarnings as w}
+        <span style="margin-left:6px;">{w.label} ({w.preview})</span>
+      {/each}
+    </div>
+  {/if}
+
+  {#if snapshot.validations.some((v) => v.isOverLimit) && !snapshot.splitThread}
+    <div style="margin:6px 0;">
+      <button type="button" class="btn-secondary" on:click={() => composer.applyOneClickThreadSplit()}>
+        Split into Thread
+      </button>
+    </div>
+  {/if}
+
+  <div style="display:flex; gap:12px; flex-wrap:wrap; margin:6px 0; font-size:12px;">
+    <label style="display:flex; align-items:center; gap:6px;">
+      <input type="checkbox" checked={snapshot.stripExif} on:change={(e) => composer.setStripExif((e.target as HTMLInputElement).checked)} />
+      <span>Strip EXIF/GPS before upload</span>
+    </label>
+    <label style="display:flex; align-items:center; gap:6px;">
+      <input type="checkbox" checked={snapshot.dryRun} on:change={(e) => composer.setDryRun((e.target as HTMLInputElement).checked)} />
+      <span>Safe Preview Send (Dry Run)</span>
+    </label>
+  </div>
+
+  {#if snapshot.previews.length > 0}
+    <section class="network-preview-panel" aria-label="Per-network preview" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px; margin:8px 0;">
+      {#each snapshot.previews as prev}
+        <div class="network-preview-card" style="padding:8px; border:1px solid #334155; border-radius:4px;">
+          <div style="display:flex; justify-content:space-between; font-size:11px; margin-bottom:4px;">
+            <strong>{prev.label}</strong>
+            <span>{prev.length}/{prev.limit}</span>
+          </div>
+          {#if prev.contentWarning}
+            <div style="font-size:11px; color:#f59e0b; margin-bottom:4px;">CW: {prev.contentWarning}</div>
+          {/if}
+          {#if prev.renderedHtml}
+            <p style="font-size:12px; margin:0; white-space:pre-wrap;">{prev.text}</p>
+          {:else}
+            <p style="font-size:12px; margin:0; white-space:pre-wrap;">{prev.text}</p>
+          {/if}
+          {#if prev.linkCard}
+            <div style="margin-top:6px; padding:4px 6px; border:1px solid #475569; border-radius:3px; font-size:11px;">
+              <div>{prev.linkCard.domain}</div>
+              <div>{prev.linkCard.title}</div>
+            </div>
+          {/if}
+        </div>
+      {/each}
+    </section>
+  {/if}
+
   <!-- qr-sync-start -->
   {#if showQrSync}
     <div class="qr-sync-root" role="dialog" aria-modal="true" aria-labelledby="qr-sync-title">
