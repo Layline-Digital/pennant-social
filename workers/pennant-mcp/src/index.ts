@@ -28,11 +28,33 @@ import {
   signListUnsubscribe,
   verifyListUnsubscribe,
 } from './lists.ts';
-import { formatMonthlyUsageCard, renderLlmsTxt, renderMcpJson, renderShowpiece } from './html-showpiece.ts';
+import { formatMonthlyUsageCard, renderLlmsTxt, renderMcpJson, renderShowpiece, renderSkillMd } from './html-showpiece.ts';
 import { sanitizeCachedStartHereBody, toolsForHandle } from './tenant-zero-tools.ts';
 import { billingFromStripe, executeReap, verifyStripeSignature, type BillingRecord } from './reaper.ts';
 
-export { TenantNodeDO } from './durable-object.ts';
+export {
+  CAPABILITY_GRANT_SCHEMA,
+  CAPABILITY_GRANT_SCOPES,
+  CAPABILITY_GRANT_TARGETS,
+  CapabilityGrantError,
+  HostedWriteIsolationError,
+  TenantNodeDO,
+  assertHostedWriteIsolation,
+  canonicalCapabilityGrant,
+  isHostedWriteTarget,
+  isPrivateVaultWriteArgs,
+  isPrivateVaultWriteCall,
+  parseCapabilityGrant,
+  signCapabilityGrant,
+  verifyCapabilityGrant,
+  verifyCapabilityGrantSignature,
+  type CapabilityGrant,
+  type CapabilityGrantErrorCode,
+  type CapabilityGrantScope,
+  type CapabilityGrantTarget,
+  type VerifyCapabilityGrantOptions,
+} from './durable-object.ts';
+import { HostedWriteIsolationError } from './durable-object.ts';
 
 export interface EdgeKv {
   get(key: string): Promise<string | null>;
@@ -438,8 +460,9 @@ function corsFor(request: Request): Headers {
     headers.set('access-control-allow-origin', origin);
     headers.set('vary', 'origin');
   }
-  headers.set('access-control-allow-methods', 'GET, POST, OPTIONS');
-  headers.set('access-control-allow-headers', 'authorization, content-type, accept');
+  headers.set('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS');
+  headers.set('access-control-allow-headers', 'authorization, content-type, accept, mcp-protocol-version, mcp-session-id, last-event-id');
+  headers.set('access-control-expose-headers', 'mcp-protocol-version, mcp-session-id');
   headers.set('access-control-max-age', '600');
   return headers;
 }
@@ -729,6 +752,43 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     });
   }
 
+  if (request.method === 'DELETE' && (pathname === '/' || pathname === '/mcp')) {
+    return finish(request, new Response(null, {
+      status: 204,
+      headers: {
+        'mcp-protocol-version': '2026-07-28',
+        'x-content-type-options': 'nosniff',
+      },
+    }));
+  }
+
+  if ((request.method === 'GET' || request.method === 'HEAD') && (pathname === '/SKILL.md' || pathname === '/.well-known/skills/SKILL.md')) {
+    const headers = new Headers({
+      'content-type': 'text/markdown; charset=utf-8',
+      'cache-control': cacheControl(),
+      'x-content-type-options': 'nosniff',
+    });
+    if (request.method === 'HEAD') {
+      return finish(request, new Response(null, { status: 200, headers }));
+    }
+    return finish(request, new Response(renderSkillMd(origin, handle), { status: 200, headers }));
+  }
+
+  if (request.method === 'GET' && (pathname === '/' || pathname === '/mcp')) {
+    const accept = (request.headers.get('accept') || '').toLowerCase();
+    if (accept.includes('text/event-stream') && !accept.includes('application/json') && !accept.includes('text/html')) {
+      return finish(request, new Response(JSON.stringify({ error: 'Method Not Allowed' }), {
+        status: 405,
+        headers: {
+          'content-type': 'application/json; charset=utf-8',
+          allow: 'POST, DELETE, OPTIONS',
+          'mcp-protocol-version': '2026-07-28',
+          'x-content-type-options': 'nosniff',
+        },
+      }));
+    }
+  }
+
   const discoveryGet = request.method === 'GET' && (pathname === '/' || pathname === '/mcp' || isWellKnownMcp(pathname) || pathname === '/llms.txt');
   const documentHead = request.method === 'HEAD' && (pathname === '/' || pathname === '/mcp' || isWellKnownMcp(pathname));
   if (discoveryGet || documentHead) {
@@ -759,6 +819,11 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
     const blocked = await postShield(request, env, cache, handle);
     if (blocked) return finish(request, blocked);
     return finish(request, await onboard(request, env, cache, handle, origin));
+  }
+
+  if (request.method === 'POST' && (pathname === '/api/vault/write' || pathname === '/api/private-vault/write' || pathname === '/vault/write')) {
+    const isolation = new HostedWriteIsolationError({ path: pathname });
+    return finish(request, json(isolation.toHttpBody(), isolation.status));
   }
 
   if (request.method === 'POST' && (pathname === '/' || pathname === '/mcp' || pathname === '/api/ingest' || pathname === '/ingest')) {

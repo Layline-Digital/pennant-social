@@ -15,7 +15,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { encodeSupporterToken, signSupporter, type SupporterClaims } from '../workers/pennant-mcp/src/ed25519.ts';
 import { renderShowpiece } from '../workers/pennant-mcp/src/html-showpiece.ts';
-import { TenantNodeDO, createSqlStorage, type SqlStorage } from '../workers/pennant-mcp/src/durable-object.ts';
+import {
+  CapabilityGrantError,
+  TenantNodeDO,
+  createSqlStorage,
+  type SqlStorage,
+} from '../workers/pennant-mcp/src/durable-object.ts';
 import { handleFetch, type EdgeCache, type EdgeKv, type McpEnv } from '../workers/pennant-mcp/src/index.ts';
 import { buildTeaser } from '../workers/pennant-mcp/src/guardrails.ts';
 import {
@@ -298,7 +303,10 @@ async function main(): Promise<void> {
 
   const initialized = await mcp('203.0.113.90', 'initialize');
   assert.strictEqual(initialized.status, 200, initialized.text);
-  assert.ok(initialized.text.includes('"protocolVersion":"2025-06-18"'), initialized.text);
+  assert.ok(initialized.text.includes('"protocolVersion":"2026-07-28"'), initialized.text);
+  const compatInit = await mcp('203.0.113.90', 'initialize', { protocolVersion: '2025-06-18' });
+  assert.strictEqual(compatInit.status, 200, compatInit.text);
+  assert.ok(compatInit.text.includes('"protocolVersion":"2025-06-18"'), compatInit.text);
   assert.ok(initialized.text.includes('Layline Digital'), initialized.text);
   assert.ok(initialized.text.includes('"version":"0.4.0"'), initialized.text);
   assert.strictEqual(initialized.text.includes('"version":"0.1.0"'), false, initialized.text);
@@ -453,7 +461,7 @@ async function main(): Promise<void> {
   const rootInitRaw = JSON.stringify({ jsonrpc: '2.0', id: 'root-init', method: 'initialize', params: {} });
   const rootInit = await postRoot('203.0.113.94', rootInitRaw);
   assert.strictEqual(rootInit.status, 200, rootInit.text);
-  assert.ok(rootInit.text.includes('"protocolVersion":"2025-06-18"'), rootInit.text);
+  assert.ok(rootInit.text.includes('"protocolVersion":"2026-07-28"'), rootInit.text);
   assert.ok(rootInit.text.includes('Layline Digital'), rootInit.text);
 
   const rootStartRaw = JSON.stringify({
@@ -467,6 +475,71 @@ async function main(): Promise<void> {
   assert.ok(rootStart.text.includes('Alan Woodyard'), rootStart.text);
   assert.ok(rootStart.text.includes('Architect Vault'), rootStart.text);
   assert.strictEqual(rootStart.text.includes('VAULT-PAID-BODY'), false);
+
+  // SEP-1865 ui:// citation card and progressive-disclosure SKILL.md via resources/list & resources/read
+  const resListText = await mcp('203.0.113.143', 'resources/list');
+  assert.strictEqual(resListText.status, 200, resListText.text);
+  assert.ok(resListText.text.includes('pennant://alanwoodyard/SKILL.md'), resListText.text);
+  assert.ok(resListText.text.includes('ui://pennant/alanwoodyard/citation-card'), resListText.text);
+  assert.ok(resListText.text.includes('text/html;profile=mcp-app'), resListText.text);
+
+  const skillRead = await mcp('203.0.113.144', 'resources/read', { uri: 'pennant://alanwoodyard/SKILL.md' });
+  assert.strictEqual(skillRead.status, 200, skillRead.text);
+  assert.ok(skillRead.text.includes('disclosure: progressive'), skillRead.text);
+  assert.ok(skillRead.text.includes('protocol: 2026-07-28'), skillRead.text);
+
+  const uiRead = await mcp('203.0.113.145', 'resources/read', { uri: 'ui://pennant/alanwoodyard/citation-card' });
+  assert.strictEqual(uiRead.status, 200, uiRead.text);
+  assert.ok(uiRead.text.includes('text/html;profile=mcp-app'), uiRead.text);
+  assert.ok(uiRead.text.includes('text/plain'), uiRead.text);
+  assert.ok(uiRead.text.includes('textContent'), uiRead.text);
+
+  // 20-query FTS5 baseline assertions on tenant zero
+  const baselineQueries = [
+    'worktree',
+    'sqlite',
+    'github',
+    'bosun',
+    'layline',
+    'outrigger',
+    'pennant',
+    'fixdiyai',
+    'ap-multitool',
+    'workflow',
+    'adr',
+    'hash',
+    'teaser',
+    'vault',
+    'demos',
+    'dispatch',
+    'shipping',
+    'brands',
+    'nugget',
+    'social',
+  ];
+  assert.strictEqual(baselineQueries.length, 20);
+  for (const query of baselineQueries) {
+    const resText = await tool('search', { query });
+    const parsed = JSON.parse(resText) as {
+      result: { structuredContent: { notes: Array<{ id: string; title: string; body?: string }> } };
+    };
+    const notes = parsed.result.structuredContent.notes;
+    assert.ok(notes.length >= 1 && notes.length <= 20, `baseline query "${query}" returned ${notes.length}`);
+    for (const card of notes) {
+      assert.strictEqual('body' in card, false, `body leaked for ${query}`);
+    }
+    assert.strictEqual(resText.includes('VAULT-PAID-BODY'), false, query);
+    assert.strictEqual(resText.toLowerCase().includes('meridian'), false, query);
+    assert.strictEqual(resText.toLowerCase().includes('alanwoodyard.photo'), false, query);
+    assert.strictEqual(resText.toLowerCase().includes('seewhatsticks.store'), false, query);
+  }
+  for (const excludedQuery of ['meridian', 'alanwoodyard.photo', 'seewhatsticks.store']) {
+    const resText = await tool('search', { query: excludedQuery });
+    const parsed = JSON.parse(resText) as {
+      result: { structuredContent: { notes: unknown[] } };
+    };
+    assert.strictEqual(parsed.result.structuredContent.notes.length, 0, excludedQuery);
+  }
 
   const rootSearchRaw = JSON.stringify({
     jsonrpc: '2.0',
@@ -932,6 +1005,51 @@ async function main(): Promise<void> {
     }),
   }), launch.env);
   assert.strictEqual(tokenIngest.status, 200, await tokenIngest.text());
+
+  // Tenant #0 write isolation + DO-persisted grant revocation without mutating state on rejection
+  const tzWriteReject = await handleFetch(new Request('https://mcp.alanwoodyard.com/mcp', {
+    method: 'POST',
+    headers: { host: 'mcp.alanwoodyard.com', 'content-type': 'application/json', accept: 'application/json', 'cf-connecting-ip': '203.0.113.143' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'tz-write-reject',
+      method: 'tools/call',
+      params: { name: 'vault_write', arguments: { vaultId: 'alan-private-vault', body: 'blocked' } },
+    }),
+  }), env);
+  const tzWriteRejectJson = await tzWriteReject.json() as { error?: { code?: number; message?: string; data?: Record<string, unknown> } };
+  assert.strictEqual(tzWriteReject.status, 200);
+  assert.strictEqual(tzWriteRejectJson.error?.code, -32602);
+  assert.strictEqual(tzWriteRejectJson.error?.data?.type, 'HostedWriteIsolationError');
+  assert.ok(String(tzWriteRejectJson.error?.message || '').includes('outrigger-protocol v0.3.0'));
+  assert.ok(String(tzWriteRejectJson.error?.message || '').includes('harbormaster'));
+
+  const revokeDb = new DatabaseSync(':memory:');
+  const revokeNode = new TenantNodeDO({
+    blockConcurrencyWhile: async (fn) => fn(),
+    storage: { sql: createSqlStorage(revokeDb), deleteAll: async () => undefined },
+  }, { now: () => NOW });
+  await revokeNode.fetch(new Request('https://tenant.internal/internal/usage', { headers: { 'x-pennant-handle': 'alanwoodyard' } }));
+  const handoffGrant = {
+    scope: 'private-vault:write',
+    vaultId: 'alan-local-vault',
+    issuer: 'harbormaster',
+    issuedAt: new Date(NOW - 30_000).toISOString(),
+    expiresAt: new Date(NOW + 300_000).toISOString(),
+    revoked: false,
+    nonce: 'tz-nonce-001',
+    target: 'local',
+  };
+  assert.strictEqual(revokeNode.verifyHandoffGrant(handoffGrant).nonce, 'tz-nonce-001');
+  revokeNode.revokeHandoffGrant(handoffGrant);
+  const grantsBeforeReject = Number(revokeDb.prepare('SELECT COUNT(*) AS n FROM capability_grants').get()?.n || 0);
+  const notesBeforeReject = Number(revokeDb.prepare('SELECT COUNT(*) AS n FROM notes').get()?.n || 0);
+  assert.throws(
+    () => revokeNode.verifyHandoffGrant(handoffGrant),
+    (err: unknown) => err instanceof CapabilityGrantError && err.code === 'GRANT_REVOKED' && err.rpcCode === -32602,
+  );
+  assert.strictEqual(Number(revokeDb.prepare('SELECT COUNT(*) AS n FROM capability_grants').get()?.n || 0), grantsBeforeReject);
+  assert.strictEqual(Number(revokeDb.prepare('SELECT COUNT(*) AS n FROM notes').get()?.n || 0), notesBeforeReject);
 
   console.log('[+] Pennant MCP tenant zero passed');
 }

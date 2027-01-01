@@ -145,3 +145,49 @@ export function redactProfileForExport(profile: Record<string, unknown>): Record
   }
   return out;
 }
+
+export interface AccountConfigBackup {
+  schema: 'pennant-account-config-v1';
+  exportedAt: string;
+  profiles: Record<string, unknown>[];
+  presets?: Array<{ id: string; name: string; targets: string[]; createdAt?: string }>;
+  columns?: Array<Record<string, unknown>>;
+}
+
+/**
+ * Packages full local account-config (profiles, presets, and columns) into
+ * an AES-256-GCM + scrypt encrypted envelope for moving between machines.
+ */
+export function exportAccountConfigEnvelope(
+  config: Omit<AccountConfigBackup, 'schema' | 'exportedAt'>,
+  passphrase: string,
+): EncryptedBackupEnvelope {
+  const payload: AccountConfigBackup = {
+    schema: 'pennant-account-config-v1',
+    exportedAt: new Date().toISOString(),
+    profiles: Array.isArray(config.profiles) ? config.profiles : [],
+    presets: Array.isArray(config.presets) ? config.presets : [],
+    columns: Array.isArray(config.columns) ? config.columns : [],
+  };
+  return encryptBackupAes256Gcm(payload, passphrase);
+}
+
+/**
+ * Decrypts and validates an encrypted local account-config envelope.
+ */
+export function importAccountConfigEnvelope(
+  envelope: EncryptedBackupEnvelope,
+  passphrase: string,
+): AccountConfigBackup {
+  const decoded = decryptBackupAes256Gcm<Record<string, unknown>>(envelope, passphrase);
+  if (!decoded || typeof decoded !== 'object' || !Array.isArray(decoded.profiles)) {
+    throw new Error('Decrypted backup does not contain a valid profiles list.');
+  }
+  return {
+    schema: 'pennant-account-config-v1',
+    exportedAt: typeof decoded.exportedAt === 'string' ? decoded.exportedAt : new Date().toISOString(),
+    profiles: decoded.profiles as Record<string, unknown>[],
+    presets: Array.isArray(decoded.presets) ? decoded.presets as AccountConfigBackup['presets'] : [],
+    columns: Array.isArray(decoded.columns) ? decoded.columns as Record<string, unknown>[] : [],
+  };
+}
