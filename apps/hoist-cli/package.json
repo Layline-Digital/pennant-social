@@ -1,6 +1,6 @@
 {
   "name": "@pennant/hoist-cli",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Pennant Hoist Terminal Dashboard (Ratatui style)",
   "type": "module",
   "main": "src/tui.ts",

@@ -15,7 +15,7 @@ function runNode(script, args) {
 const parity = runNode('scripts/check-release-parity.mjs', ['--skip-network']);
 assert.equal(parity.status, 0, parity.stdout + parity.stderr);
 assert.match(parity.stdout, /Network checks: skipped/);
-assert.match(parity.stdout, /PASS  local-versions  all 13 files report 0\.5\.0/);
+assert.match(parity.stdout, /PASS  local-versions  all 13 files report 0\.6\.0/);
 assert.match(parity.stdout, /PASS  landing-html/);
 assert.match(parity.stdout, /PASS  git-drift/);
 assert.match(parity.stdout, /Result: PASS/);
