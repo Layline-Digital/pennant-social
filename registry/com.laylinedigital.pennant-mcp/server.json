@@ -3,7 +3,7 @@
   "name": "com.laylinedigital/pennant-mcp",
   "title": "Pennant MCP",
   "description": "Public notes and tools on a hosted Pennant MCP node by Alan Woodyard.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "websiteUrl": "https://pennant.laylinedigital.com/mcp/",
   "repository": {
     "url": "https://github.com/Layline-Digital/pennant-social",
