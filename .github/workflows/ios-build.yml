@@ -99,8 +99,8 @@ jobs:
           CARGO=$(grep -E '^version = ' apps/hoist-desktop/src-tauri/Cargo.toml | head -n 1 | cut -d '"' -f 2)
           echo "CFBundleShortVersionString candidate: $VERSION"
           echo "Cargo package version: $CARGO"
-          if [ "$VERSION" != "0.5.0" ] || [ "$CARGO" != "0.5.0" ]; then
-            echo "iOS version must be 0.5.0 to clear App Store Connect 90062 and 90186."
+          if [ "$VERSION" != "0.6.0" ] || [ "$CARGO" != "0.6.0" ]; then
+            echo "iOS version must be 0.6.0 to clear App Store Connect 90062 and 90186."
             exit 1
           fi
           if [[ "$REF" == refs/tags/v* ]] && [ "$REF_NAME" != "v$VERSION" ]; then
@@ -424,12 +424,12 @@ jobs:
           SRC_ICON_SHA256=$(shasum -a 256 "$SRC_ICON" | awk '{print $1}')
           echo "[*] SRC_ICON SHA-256: $SRC_ICON_SHA256 ($SRC_ICON)"
           IPA_SHORT_VERSION=$(unzip -p "$IPA_PATH" "$IPA_PLIST_ENTRY" | plutil -extract CFBundleShortVersionString raw -)
-          if [ "$IPA_SHORT_VERSION" != "${EXPECTED_APP_VERSION:-0.5.0}" ]; then
-            echo "[-] Error: IPA $IPA_PLIST_ENTRY has CFBundleShortVersionString='$IPA_SHORT_VERSION', expected '${EXPECTED_APP_VERSION:-0.5.0}'"
+          if [ "$IPA_SHORT_VERSION" != "${EXPECTED_APP_VERSION:-0.6.0}" ]; then
+            echo "[-] Error: IPA $IPA_PLIST_ENTRY has CFBundleShortVersionString='$IPA_SHORT_VERSION', expected '${EXPECTED_APP_VERSION:-0.6.0}'"
             exit 1
           fi
           IPA_BUILD_VERSION=$(unzip -p "$IPA_PATH" "$IPA_PLIST_ENTRY" | plutil -extract CFBundleVersion raw -)
-          if [ "$IPA_BUILD_VERSION" != "$EXPECTED_BUILD_NUMBER" ] && [ "$IPA_BUILD_VERSION" != "${EXPECTED_APP_VERSION:-0.5.0}.$EXPECTED_BUILD_NUMBER" ]; then
+          if [ "$IPA_BUILD_VERSION" != "$EXPECTED_BUILD_NUMBER" ] && [ "$IPA_BUILD_VERSION" != "${EXPECTED_APP_VERSION:-0.6.0}.$EXPECTED_BUILD_NUMBER" ]; then
             echo "[-] Error: IPA $IPA_PLIST_ENTRY has CFBundleVersion='$IPA_BUILD_VERSION', expected '$EXPECTED_BUILD_NUMBER'"
             exit 1
           fi
