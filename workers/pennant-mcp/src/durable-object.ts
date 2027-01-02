@@ -26,10 +26,18 @@ import { verifyL402, verifySupporterToken } from './ed25519.ts';
 import { fetchPublic, notesFromHoistPush, runImport, runOnboardSources, type HoistPush, type ImportSourceState, type OnboardSourceInput } from './importers.ts';
 import type { BackupRow } from './reaper.ts';
 import {
-  formatCitationPlainText,
-  renderCitationCardHtml,
   renderSkillMd,
 } from './html-showpiece.ts';
+import {
+  MCP_APP_CITATION_URI,
+  MCP_APP_CSP_META,
+  MCP_APP_MIME_TYPE,
+  formatCitationPlainText,
+  renderMcpAppCardHtml,
+  sanitizeHttpsUrl,
+  withCitationUiMeta,
+  type CitationData,
+} from './mcp-app-card.ts';
 import {
   boostCreator,
   filterByTag,
@@ -1154,7 +1162,7 @@ export class TenantNodeDO {
       };
     }
     if (message.method === 'tools/list') {
-      return { status: 200, body: { jsonrpc: '2.0', id, result: { tools: toolsForHandle(handle) } } };
+      return { status: 200, body: { jsonrpc: '2.0', id, result: { tools: withCitationUiMeta(toolsForHandle(handle)) } } };
     }
     if (message.method === 'resources/list') {
       const resources = [
@@ -1165,10 +1173,18 @@ export class TenantNodeDO {
           mimeType: 'text/markdown',
         },
         {
+          uri: MCP_APP_CITATION_URI,
+          name: 'Citation Card',
+          description: 'Static SEP-1865 citation card with plain-text fallback.',
+          mimeType: MCP_APP_MIME_TYPE,
+          _meta: { ui: { csp: MCP_APP_CSP_META, prefersBorder: true } },
+        },
+        {
           uri: `ui://pennant/${handle}/citation-card`,
           name: 'Citation Card',
           description: 'Static SEP-1865 citation card with plain-text fallback.',
-          mimeType: 'text/html;profile=mcp-app',
+          mimeType: MCP_APP_MIME_TYPE,
+          _meta: { ui: { csp: MCP_APP_CSP_META, prefersBorder: true } },
         },
         ...this.listCards().map((card) => ({
           uri: `pennant://${handle}/notes/${card.id}`,
@@ -1199,14 +1215,14 @@ export class TenantNodeDO {
           },
         };
       }
-      if (uri === `ui://pennant/${handle}/citation-card` || uri === 'ui://pennant/citation-card') {
+      if (uri === `ui://pennant/${handle}/citation-card` || uri === MCP_APP_CITATION_URI) {
         const fallback = formatCitationPlainText({
           title: 'Pennant MCP Citation',
           source: `pennant://${handle}/notes`,
           offset: 'line 1',
           sha256: '0000000000000000000000000000000000000000000000000000000000000000',
           excerpt: 'Select a note or search result to inspect its cited excerpt, source path, offset, and SHA-256 hash.',
-          url: `${origin}/mcp`,
+          url: sanitizeHttpsUrl(`${origin}/mcp`),
         });
         return {
           status: 200,
@@ -1217,8 +1233,9 @@ export class TenantNodeDO {
               contents: [
                 {
                   uri,
-                  mimeType: 'text/html;profile=mcp-app',
-                  text: renderCitationCardHtml(origin, handle),
+                  mimeType: MCP_APP_MIME_TYPE,
+                  text: renderMcpAppCardHtml(origin, handle),
+                  _meta: { ui: { csp: MCP_APP_CSP_META, prefersBorder: true } },
                 },
                 {
                   uri: `${uri}#fallback`,
@@ -1255,21 +1272,66 @@ export class TenantNodeDO {
     if (!note) {
       return { status: 200, body: rpcResult(id, { error: 'note not found' }, true) };
     }
+    const origin = publicOrigin(request, handle);
+    const source = note.source && note.source !== 'seed' ? note.source : `pennant://${handle}/notes/${note.id}`;
+    const offset = 'line 1';
+    const sha256 = note.content_hash;
+    const excerpt = clearTeaser(note);
     if (note.visibility === 'public' || await this.canReadSupporter(request, handle, note.id, args)) {
-      return { status: 200, body: rpcResult(id, { id: note.id, title: publicTitle(note.title), visibility: note.visibility, body: note.body }) };
+      const url = sanitizeHttpsUrl(note.source) || sanitizeHttpsUrl(`${origin}/mcp`);
+      const citationText = formatCitationPlainText({
+        id: note.id,
+        title: publicTitle(note.title),
+        source,
+        offset,
+        sha256,
+        excerpt,
+        url,
+      });
+      return {
+        status: 200,
+        body: rpcResult(id, {
+          id: note.id,
+          title: publicTitle(note.title),
+          visibility: note.visibility,
+          body: note.body,
+          source,
+          offset,
+          sha256,
+          excerpt,
+          ...(url ? { url } : {}),
+          citationText,
+        }),
+      };
     }
     const secret = this.env.MACAROON_SECRET || '';
     const challenge = secret
       ? (await import('./ed25519.ts')).issueL402({ secret, handle, noteId: note.id, amountCents: 100, purpose: 'read' })
       : null;
+    const support = sanitizeHttpsUrl(supportUrl(handle));
+    const citationText = formatCitationPlainText({
+      id: note.id,
+      title: publicTitle(note.title),
+      source,
+      offset,
+      sha256,
+      excerpt,
+      url: support,
+    });
     const value = {
       id: note.id,
       title: publicTitle(note.title),
       visibility: note.visibility,
-      teaser: clearTeaser(note),
+      teaser: excerpt,
       outline: headingOutline(note),
       supportUrl: supportUrl(handle),
       locked: true,
+      source,
+      offset,
+      sha256,
+      excerpt,
+      ...(support ? { url: support } : {}),
+      citationText,
       ...(challenge ? { l402: challenge.header } : {}),
     };
     return {
@@ -1301,10 +1363,36 @@ export class TenantNodeDO {
     });
   }
 
+  private searchCitations(cards: PublicCard[], handle: string, origin: string): { citations: CitationData[]; citationText: string } {
+    const citations: CitationData[] = cards.map((card) => {
+      const row = this.readRow(card.id);
+      const source = row?.source && row.source !== 'seed' ? row.source : `pennant://${handle}/notes/${card.id}`;
+      const url = sanitizeHttpsUrl(row?.source) || sanitizeHttpsUrl(`${origin}/mcp`);
+      return {
+        id: card.id,
+        title: card.title,
+        source,
+        offset: 'line 1',
+        sha256: row?.content_hash || '',
+        excerpt: card.teaser,
+        ...(url ? { url } : {}),
+      };
+    });
+    const citationText = citations.length > 0
+      ? citations.map((citation) => formatCitationPlainText(citation)).join('\n\n')
+      : 'No matching notes.';
+    return { citations, citationText };
+  }
+
   private async callTool(name: string, args: Record<string, unknown>, handle: string, request: Request): Promise<{ value: unknown; isError?: boolean; authenticate?: string }> {
     const cards = this.listCards();
     if (name === 'start_here') return { value: { author: handle === 'alanwoodyard' ? 'Alan Woodyard' : handle, notes: cards } };
-    if (name === 'search') return { value: { notes: this.search(String(args.query || '')) } };
+    if (name === 'search') {
+      const matched = this.search(String(args.query || ''));
+      const origin = publicOrigin(request, handle);
+      const { citations, citationText } = this.searchCitations(matched, handle, origin);
+      return { value: { notes: matched, citations, citationText } };
+    }
     if (name === 'check_role_fit') return { value: roleFit(String(args.role || ''), cards) };
     if (name === 'guardrail_demo') return { value: { text: guardrailDemoText() } };
     if (name === 'decisions') return { value: { notes: filterByTag(cards, 'adr') } };

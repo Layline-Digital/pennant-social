@@ -29,6 +29,7 @@ import {
   verifyListUnsubscribe,
 } from './lists.ts';
 import { formatMonthlyUsageCard, renderLlmsTxt, renderMcpJson, renderShowpiece, renderSkillMd } from './html-showpiece.ts';
+import { mcpAppCardResponse } from './mcp-app-card.ts';
 import { sanitizeCachedStartHereBody, toolsForHandle } from './tenant-zero-tools.ts';
 import { billingFromStripe, executeReap, verifyStripeSignature, type BillingRecord } from './reaper.ts';
 
@@ -772,6 +773,10 @@ export async function handleFetch(request: Request, env: McpEnv): Promise<Respon
       return finish(request, new Response(null, { status: 200, headers }));
     }
     return finish(request, new Response(renderSkillMd(origin, handle), { status: 200, headers }));
+  }
+
+  if ((request.method === 'GET' || request.method === 'HEAD') && (pathname === '/ui/citation-card' || pathname === '/mcp/ui/citation-card')) {
+    return finish(request, mcpAppCardResponse(origin, handle, request.method === 'HEAD'));
   }
 
   if (request.method === 'GET' && (pathname === '/' || pathname === '/mcp')) {
