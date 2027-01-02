@@ -67,6 +67,7 @@ import {
 import { dripKeyFor, handleFetch, handleScheduled, signUnsubscribe, type EdgeCache, type EdgeKv, type McpEnv } from '../workers/pennant-mcp/src/index.ts';
 import { LIST_IDS, listDripKey, listSubscriberKey, signListUnsubscribe } from '../workers/pennant-mcp/src/lists.ts';
 import { formatMonthlyUsageCard, formatCitationPlainText, renderCitationCardHtml, renderShowpiece, renderSkillMd } from '../workers/pennant-mcp/src/html-showpiece.ts';
+import { MCP_APP_CITATION_URI, MCP_APP_MIME_TYPE, renderMcpAppCardHtml, sanitizeHttpsUrl } from '../workers/pennant-mcp/src/mcp-app-card.ts';
 import { buildSqliteBackup } from '../workers/pennant-mcp/src/reaper.ts';
 
 const NOW = Date.parse('2026-12-13T15:00:00.000Z');
@@ -937,6 +938,24 @@ async function main(): Promise<void> {
   assert.strictEqual(citationHtml.includes('&mdash;'), false);
   for (const word of BANNED_BUZZWORDS) assert.strictEqual(citationHtml.toLowerCase().includes(word), false, word);
   for (const domain of EXCLUDED_DOMAINS) assert.strictEqual(citationHtml.toLowerCase().includes(domain), false, domain);
+
+  // Static ui://pennant/citation-card endpoint, sandbox CSP, and https:-only validation
+  const wakesBeforeUi = edge.wakes.n;
+  const uiCardRes = await send(edge.env, 'https://mcp.alanwoodyard.com/ui/citation-card', { headers: { host: 'mcp.alanwoodyard.com' } });
+  assert.strictEqual(uiCardRes.status, 200);
+  assert.strictEqual(uiCardRes.headers.get('content-type'), MCP_APP_MIME_TYPE);
+  assert.ok((uiCardRes.headers.get('content-security-policy') || '').includes("default-src 'none'"));
+  assert.ok((uiCardRes.headers.get('content-security-policy') || '').includes("connect-src 'none'"));
+  assert.strictEqual(edge.wakes.n, wakesBeforeUi, 'Static citation card route must not wake DO');
+  const appCardHtml = renderMcpAppCardHtml('https://mcp.alanwoodyard.com', 'alanwoodyard');
+  assert.ok(appCardHtml.includes('node.textContent = String(value || \'\')'));
+  assert.strictEqual(/\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b/.test(appCardHtml), false);
+  assert.strictEqual(sanitizeHttpsUrl('http://example.com'), undefined);
+  assert.strictEqual(sanitizeHttpsUrl('javascript:alert(1)'), undefined);
+  assert.strictEqual(sanitizeHttpsUrl('https://mcp.alanwoodyard.com/mcp'), 'https://mcp.alanwoodyard.com/mcp');
+  for (const word of BANNED_BUZZWORDS) assert.strictEqual(appCardHtml.toLowerCase().includes(word), false, word);
+  for (const domain of EXCLUDED_DOMAINS) assert.strictEqual(appCardHtml.toLowerCase().includes(domain), false, domain);
+  assert.strictEqual(MCP_APP_CITATION_URI, 'ui://pennant/citation-card');
 
   // V1 write isolation + scoped, revocable capability grants for local/tailnet handoffs.
   const isolationDb = new DatabaseSync(':memory:');
