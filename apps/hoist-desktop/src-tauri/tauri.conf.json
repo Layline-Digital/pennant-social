@@ -37,10 +37,10 @@
     "iOS": {
       "developmentTeam": "WR4H6TS27R"
     },
-    "publisher": "Alan Woodyard",
-    "copyright": "Copyright 2026 Alan Woodyard",
+    "publisher": "Layline Digital",
+    "copyright": "Copyright 2026 Layline Digital",
     "category": "SocialNetworking",
     "shortDescription": "Local command deck for Bluesky, Mastodon, Nostr, and Matrix.",
-    "longDescription": "Pennant Social schedules and sends posts across Bluesky, Mastodon, Nostr, and Matrix. Credentials stay on the workstation. A loopback API at 127.0.0.1:7420 accepts scripted draft, queue, and blast commands. Published by Alan Woodyard."
+    "longDescription": "Pennant Social schedules and sends posts across Bluesky, Mastodon, Nostr, and Matrix. Credentials stay on the workstation. A loopback API at 127.0.0.1:7420 accepts scripted draft, queue, and blast commands. Published by Layline Digital."
   }
 }
