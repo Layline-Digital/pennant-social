@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Waitlist intake, release checksum copy, and Hoist onboarding checks.
  *
  * Copyright (c) 2026 Alan Woodyard <alan@alanwoodyard.com>
@@ -928,7 +928,7 @@ async function main(): Promise<void> {
   assert.strictEqual(checkoutBody.error, 'checkout_unavailable');
   assert.strictEqual((checkoutPost.headers.get('content-type') || '').includes('text/html'), false);
   const registry = JSON.parse(read('registry/com.laylinedigital.pennant-mcp/server.json')) as { version?: string; remotes?: Array<{ url?: string }> };
-  assert.strictEqual(registry.version, '0.5.0');
+  assert.strictEqual(registry.version, '0.6.0');
   assert.strictEqual(registry.remotes?.[0]?.url, 'https://mcp.laylinedigital.com/mcp');
 
   const releasePages = [
