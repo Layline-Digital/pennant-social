@@ -1,0 +1,43 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.laylinedigital/pennant-mcp-bundle",
+  "title": "Pennant MCP Directory Bundle",
+  "description": "Remote Streamable HTTP connector, Cloudflare Worker plugin, and progressive-disclosure skills pack for isolated SQLite FTS5 knowledge nodes by Layline Digital.",
+  "version": "0.5.0",
+  "publisher": "Layline Digital",
+  "websiteUrl": "https://pennant.laylinedigital.com/mcp/",
+  "repository": {
+    "url": "https://github.com/Layline-Digital/pennant-social",
+    "source": "github",
+    "subfolder": "workers/pennant-mcp"
+  },
+  "acceptsStandaloneMcpb": false,
+  "remoteConnector": {
+    "type": "streamable-http",
+    "url": "https://mcp.laylinedigital.com/mcp",
+    "serverName": "com.laylinedigital/pennant-mcp"
+  },
+  "plugin": {
+    "id": "pennant-mcp",
+    "name": "Pennant MCP",
+    "description": "Isolated Cloudflare Durable Object worker with SQLite FTS5 search and Streamable HTTP JSON-RPC.",
+    "configPath": "workers/pennant-mcp/wrangler.toml"
+  },
+  "skills": [
+    {
+      "name": "pennant-creator-archive",
+      "path": "skills/pennant-creator-archive/SKILL.md",
+      "description": "Search, read, and cite public and supporter-unlocked notes on a Pennant MCP node."
+    },
+    {
+      "name": "pennant-club-rulebook",
+      "path": "skills/pennant-club-rulebook/SKILL.md",
+      "description": "Look up club bylaws, governance decisions, ADRs, and operational guardrails."
+    },
+    {
+      "name": "pennant-transcript-kb",
+      "path": "skills/pennant-transcript-kb/SKILL.md",
+      "description": "Query and cite indexed podcast, video, and meeting transcript knowledge bases."
+    }
+  ]
+}
