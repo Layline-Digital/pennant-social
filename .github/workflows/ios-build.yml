@@ -367,7 +367,7 @@ jobs:
             echo "[-] Error: Invalid IOS_BUILD_NUMBER='$EXPECTED_BUILD_NUMBER'"
             exit 1
           fi
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] && { [ "$REF_NAME" = "v0.5.0" ] || [ "$REF_NAME" = "main" ]; }; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && { [ "$REF_NAME" = "v0.6.0" ] || [ "$REF_NAME" = "main" ]; }; then
             if [ "$EXPECTED_BUILD_NUMBER" != "$RUN_NUMBER" ]; then
               echo "[-] Error: Dispatched on $REF_NAME requires CFBundleVersion=$RUN_NUMBER, got $EXPECTED_BUILD_NUMBER"
               exit 1
